@@ -1,0 +1,454 @@
+/**
+ * JIVEXA Centralized Admin Panel — Comprehensive Security & Integration Test Suite
+ * Covers:
+ * - No public Admin registration (403)
+ * - Super Admin initialization & bcrypt password hashing
+ * - Dedicated Admin login (valid, invalid, rate-limiting, suspended rejection)
+ * - Strict RBAC: Unauthenticated (401), Patient (403), Doctor (403) blocked from Admin APIs
+ * - Granular Admin sub-roles (VERIFICATION_ADMIN vs SUPER_ADMIN)
+ * - Doctor verification lifecycle (PENDING -> INFO_REQUESTED -> APPROVED -> visible in Find Doctor, REJECTED -> hidden)
+ * - Patient management & suspension enforcement
+ * - Appointment management, Health Records metadata-only oversight, AI Monitoring (no key leaks)
+ * - Support tickets, Notifications, Analytics, Security logs, System Settings
+ */
+
+const { PassThrough } = require('stream');
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+const localDbPath = path.resolve(__dirname, '.local_db.json');
+const hadLocalDb = fs.existsSync(localDbPath);
+const backupLocalDb = hadLocalDb ? fs.readFileSync(localDbPath, 'utf8') : null;
+if (hadLocalDb) fs.unlinkSync(localDbPath);
+
+const { app } = require('./src/server');
+const { initializeSuperAdmin } = require('./src/services/adminBootstrapService');
+
+let passed = 0;
+let failed = 0;
+
+const assert = (cond, name, details = '') => {
+  if (cond) {
+    console.log(`  ✓ [PASS] ${name}${details ? ` (${details})` : ''}`);
+    passed++;
+  } else {
+    console.error(`  ✗ [FAIL] ${name}${details ? ` (${details})` : ''}`);
+    failed++;
+  }
+};
+
+const invokeApp = (method, urlPath, { headers = {}, body = null, ip = '127.0.0.1' } = {}) => {
+  return new Promise((resolve, reject) => {
+    const rawBody = body !== null ? JSON.stringify(body) : '';
+    const socket = new PassThrough();
+    socket.remoteAddress = ip;
+
+    const req = new http.IncomingMessage(socket);
+    req.method = method.toUpperCase();
+    req.url = urlPath;
+    req.originalUrl = urlPath;
+    req.headers = {
+      host: 'localhost:4000',
+      'content-type': 'application/json',
+      'content-length': String(Buffer.byteLength(rawBody)),
+      ...Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]))
+    };
+    if (rawBody) req.push(rawBody);
+    req.push(null);
+
+    const res = new http.ServerResponse(req);
+    const chunks = [];
+    const origWrite = res.write.bind(res);
+    const origEnd = res.end.bind(res);
+
+    res.write = (chunk, ...args) => {
+      if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      return origWrite(chunk, ...args);
+    };
+
+    res.end = (chunk, ...args) => {
+      if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      origEnd(chunk, ...args);
+      const rawRes = Buffer.concat(chunks).toString('utf8');
+      let data = null;
+      try {
+        data = JSON.parse(rawRes);
+      } catch (e) {
+        data = rawRes;
+      }
+      resolve({ status: res.statusCode, headers: res.getHeaders(), data });
+    };
+
+    app(req, res, (err) => {
+      if (err) reject(err);
+    });
+  });
+};
+
+const run = async () => {
+  console.log('\n==============================================================');
+  console.log('JIVEXA CENTRALIZED ADMIN PANEL — SECURITY & WORKFLOW TEST SUITE');
+  console.log('==============================================================\n');
+
+  try {
+    const rand = Math.floor(1000 + Math.random() * 9000);
+    const superAdminEmail = `super.admin.${rand}@jivexa.in`;
+    const superAdminPass = 'SuperAdmin@2026!';
+    const verifAdminEmail = `verif.admin.${rand}@jivexa.in`;
+    const verifAdminPass = 'VerifAdmin@2026!';
+    const patEmail = `pat.adm.${rand}@jivexa.in`;
+    const docEmail = `doc.adm.${rand}@jivexa.in`;
+    const docRejectedEmail = `doc.rej.${rand}@jivexa.in`;
+    const userPass = 'UserPass@2026!';
+
+    // 1. Public ADMIN registration must fail
+    const pubAdminReg = await invokeApp('POST', '/api/auth/signup', {
+      body: { name: 'Hacker Admin', email: `hacker.${rand}@jivexa.in`, password: userPass, role: 'ADMIN' }
+    });
+    assert(pubAdminReg.status === 403, 'Public ADMIN signup is blocked (HTTP 403)');
+
+    // 2. Initialize Super Admin & test invalid + valid + rate-limited login
+    const bootRes = await initializeSuperAdmin({
+      email: superAdminEmail,
+      password: superAdminPass,
+      name: 'JIVEXA Root Super Admin'
+    });
+    assert(bootRes.initialized && bootRes.action === 'created', 'Super Admin initialized via bootstrap service');
+
+    const badPassRes = await invokeApp('POST', '/api/admin/auth/login', {
+      body: { email: superAdminEmail, password: 'WrongPassword1!' },
+      ip: '10.10.10.1'
+    });
+    assert(badPassRes.status === 401, 'Invalid Admin credentials rejected (HTTP 401)');
+
+    // Trigger rate limiting from separate IP after 8 failures on nonexistent email
+    let rateLimitedStatus = 0;
+    for (let i = 0; i < 9; i++) {
+      const r = await invokeApp('POST', '/api/admin/auth/login', {
+        body: { email: `brute.${rand}@jivexa.in`, password: 'WrongPassword1!' },
+        ip: '10.10.10.99'
+      });
+      rateLimitedStatus = r.status;
+    }
+    assert(rateLimitedStatus === 429, 'Admin login rate limiter blocks brute force attempts (HTTP 429)');
+
+    const adminLoginRes = await invokeApp('POST', '/api/admin/auth/login', {
+      body: { email: superAdminEmail, password: superAdminPass },
+      ip: '10.10.10.2'
+    });
+    assert(
+      adminLoginRes.status === 200 &&
+        adminLoginRes.data?.token &&
+        adminLoginRes.data?.user?.adminRole === 'SUPER_ADMIN',
+      'Super Admin logs in successfully via /api/admin/auth/login'
+    );
+    const superToken = adminLoginRes.data.token;
+
+    // 3. Register Patient MVP & Doctors (must still work seamlessly)
+    const patReg = await invokeApp('POST', '/api/auth/signup', {
+      body: { name: 'Riya Patient', email: patEmail, password: userPass, phone: '+91 98111 00001', role: 'PATIENT' }
+    });
+    assert(patReg.status === 201 && patReg.data?.user?.role === 'PATIENT', 'Existing Patient MVP signup preserved');
+    const patToken = patReg.data.token;
+    const patId = patReg.data.user.id;
+
+    // Patient login fails on Admin portal
+    const patAdminLogin = await invokeApp('POST', '/api/admin/auth/login', {
+      body: { email: patEmail, password: userPass },
+      ip: '10.10.10.3'
+    });
+    assert(patAdminLogin.status === 401, 'Patient account rejected on /api/admin/auth/login');
+
+    const docReg = await invokeApp('POST', '/api/auth/signup', {
+      body: {
+        name: 'Dr. Kavita Iyer',
+        email: docEmail,
+        password: userPass,
+        phone: '+91 98111 00002',
+        role: 'DOCTOR',
+        professionalDetails: {
+          specialization: 'Cardiology',
+          qualifications: 'MBBS, DM (Cardiology)',
+          experienceYears: 11,
+          clinicName: 'Iyer Heart Center',
+          clinicAddress: 'MG Road',
+          city: 'Bengaluru',
+          consultationFee: 900,
+          nmcRegistrationNumber: `NMC-CARD-${rand}`,
+          stateMedicalCouncil: 'Karnataka Medical Council'
+        }
+      }
+    });
+    assert(docReg.status === 201, 'Doctor 1 registered with PENDING verification');
+    const docToken = docReg.data.token;
+    const docId = docReg.data.user.id;
+
+    const doc2Reg = await invokeApp('POST', '/api/auth/signup', {
+      body: {
+        name: 'Dr. Fake Doc',
+        email: docRejectedEmail,
+        password: userPass,
+        phone: '+91 98111 00003',
+        role: 'DOCTOR',
+        professionalDetails: {
+          specialization: 'Dermatology',
+          qualifications: 'MBBS',
+          experienceYears: 2,
+          clinicName: 'Skin Care Clinic',
+          clinicAddress: 'Sector 18',
+          city: 'Noida',
+          consultationFee: 500,
+          nmcRegistrationNumber: `NMC-FAKE-${rand}`
+        }
+      }
+    });
+    const doc2Id = doc2Reg.data.user.id;
+
+    // 4. Unauthenticated, Patient, and Doctor blocked from Admin APIs
+    const unauthOverview = await invokeApp('GET', '/api/admin/overview');
+    assert(unauthOverview.status === 401, 'Unauthenticated request to /api/admin/overview blocked (HTTP 401)');
+
+    const patOverview = await invokeApp('GET', '/api/admin/overview', {
+      headers: { Authorization: `Bearer ${patToken}` }
+    });
+    assert(patOverview.status === 403, 'Patient blocked from Admin overview API (HTTP 403)');
+
+    const docOverview = await invokeApp('GET', '/api/admin/overview', {
+      headers: { Authorization: `Bearer ${docToken}` }
+    });
+    assert(docOverview.status === 403, 'Doctor blocked from Admin overview API (HTTP 403)');
+
+    // 5. Super Admin creates Verification Admin & verifies RBAC boundaries
+    const createVerif = await invokeApp('POST', '/api/admin/roles/admins', {
+      headers: { Authorization: `Bearer ${superToken}` },
+      body: {
+        name: 'Verif Officer',
+        email: verifAdminEmail,
+        password: verifAdminPass,
+        adminRole: 'VERIFICATION_ADMIN'
+      }
+    });
+    assert(createVerif.status === 201 && createVerif.data?.admin?.adminRole === 'VERIFICATION_ADMIN', 'Super Admin provisions VERIFICATION_ADMIN');
+
+    const verifLogin = await invokeApp('POST', '/api/admin/auth/login', {
+      body: { email: verifAdminEmail, password: verifAdminPass },
+      ip: '10.10.10.4'
+    });
+    const verifToken = verifLogin.data.token;
+    assert(verifLogin.status === 200, 'VERIFICATION_ADMIN logs in via Admin portal');
+
+    // Verification Admin CANNOT access AI monitoring, settings, or create admins
+    const verifAiBlocked = await invokeApp('GET', '/api/admin/ai-monitoring', {
+      headers: { Authorization: `Bearer ${verifToken}` }
+    });
+    assert(verifAiBlocked.status === 403, 'VERIFICATION_ADMIN blocked from AI monitoring endpoint (HTTP 403)');
+
+    const verifCreateAdminBlocked = await invokeApp('POST', '/api/admin/roles/admins', {
+      headers: { Authorization: `Bearer ${verifToken}` },
+      body: { name: 'Rogue', email: `rogue.${rand}@jivexa.in`, password: userPass, adminRole: 'SUPER_ADMIN' }
+    });
+    assert(verifCreateAdminBlocked.status === 403, 'Non-Super Admin blocked from creating Admin accounts (HTTP 403)');
+
+    // 6. Doctor Verification Workflow (INFO_REQUESTED -> APPROVED vs REJECTED)
+    const reqInfoRes = await invokeApp('PATCH', `/api/admin/doctors/${docId}/verify`, {
+      headers: { Authorization: `Bearer ${verifToken}` },
+      body: { status: 'INFO_REQUESTED', notes: 'Please verify KMC certificate number.' }
+    });
+    assert(
+      reqInfoRes.status === 200 &&
+        reqInfoRes.data?.doctor?.doctorVerification?.status === 'INFO_REQUESTED',
+      'VERIFICATION_ADMIN requests additional info with audit trail'
+    );
+
+    const approveDocRes = await invokeApp('PATCH', `/api/admin/doctors/${docId}/verify`, {
+      headers: { Authorization: `Bearer ${verifToken}` },
+      body: { status: 'APPROVED', notes: 'KMC verified' }
+    });
+    assert(approveDocRes.status === 200 && approveDocRes.data?.doctor?.verificationStatus === 'APPROVED', 'Doctor 1 approved');
+
+    const rejectDoc2Res = await invokeApp('PATCH', `/api/admin/doctors/${doc2Id}/verify`, {
+      headers: { Authorization: `Bearer ${verifToken}` },
+      body: { status: 'REJECTED', notes: 'Invalid NMC registration' }
+    });
+    assert(rejectDoc2Res.status === 200 && rejectDoc2Res.data?.doctor?.verificationStatus === 'REJECTED', 'Doctor 2 rejected');
+
+    // Check Find Doctor public endpoint
+    const findDocs = await invokeApp('GET', '/api/doctors');
+    assert(
+      findDocs.status === 200 &&
+        findDocs.data.doctors.some((d) => d.id === docId) &&
+        !findDocs.data.doctors.some((d) => d.id === doc2Id),
+      'Approved doctor visible in Find Doctor; rejected doctor hidden'
+    );
+
+    // 7. Book Appointment & Save Report + Health Records Privacy Oversight
+    const repSave = await invokeApp('POST', '/api/ai/reports', {
+      headers: { Authorization: `Bearer ${patToken}` },
+      body: {
+        id: `rep_priv_${rand}`,
+        fileName: 'Secret_Blood_Work.pdf',
+        reportTitle: 'Private Blood Panel',
+        healthScore: 76,
+        summary: 'CONFIDENTIAL_RAW_LAB_TEXT_SHOULD_NOT_LEAK_TO_ADMIN'
+      }
+    });
+    assert(repSave.status === 201, 'Patient saves medical report to vault');
+    const repId = repSave.data.report.id || repSave.data.report._id;
+
+    const futureDate = '2026-12-10';
+    const apptBook = await invokeApp('POST', '/api/appointments', {
+      headers: { Authorization: `Bearer ${patToken}` },
+      body: {
+        doctorId: docId,
+        date: futureDate,
+        time: '10:00 AM',
+        consultationType: 'In-Person',
+        reason: 'Cardiology consultation',
+        sharedReportIds: [repId]
+      }
+    });
+    assert(apptBook.status === 201, 'Patient books appointment with approved doctor');
+    const bookedApptId = apptBook.data.appointment.id || apptBook.data.appointment._id;
+
+    const adminAppts = await invokeApp('GET', '/api/admin/appointments', {
+      headers: { Authorization: `Bearer ${superToken}` }
+    });
+    assert(adminAppts.status === 200 && adminAppts.data.count >= 1, 'Admin views platform appointments');
+
+    // Reschedule appointment with schedule slot validation
+    const badResched = await invokeApp('PATCH', `/api/admin/appointments/${bookedApptId}/status`, {
+      headers: { Authorization: `Bearer ${superToken}` },
+      body: { status: 'Confirmed', date: '2026-12-10', time: '03:00 AM', note: 'Invalid off-hours' }
+    });
+    assert(badResched.status === 400, 'Admin appointment reschedule rejects off-schedule time slot (HTTP 400)');
+
+    const goodResched = await invokeApp('PATCH', `/api/admin/appointments/${bookedApptId}/status`, {
+      headers: { Authorization: `Bearer ${superToken}` },
+      body: { status: 'Confirmed', date: '2026-12-11', time: '11:30 AM', note: 'Moved by clinic desk' }
+    });
+    assert(
+      goodResched.status === 200 &&
+        goodResched.data.appointment?.date === '2026-12-11' &&
+        goodResched.data.appointment?.time === '11:30 AM',
+      'Admin appointment reschedule validates slot and updates date/time'
+    );
+
+    // Health Records Oversight must NOT leak raw summary or parameters
+    const oversightRes = await invokeApp('GET', '/api/admin/health-records-oversight', {
+      headers: { Authorization: `Bearer ${superToken}` }
+    });
+    const oversightRaw = JSON.stringify(oversightRes.data || {});
+    assert(
+      oversightRes.status === 200 &&
+        oversightRes.data.oversight.activeConsentedSharesCount >= 1 &&
+        !oversightRaw.includes('CONFIDENTIAL_RAW_LAB_TEXT_SHOULD_NOT_LEAK_TO_ADMIN'),
+      'Health records oversight exposes consent metadata only (no raw clinical report data)'
+    );
+
+    // 8. Patient Management & Account Suspension Enforcement
+    const patListRes = await invokeApp('GET', '/api/admin/patients?search=Riya', {
+      headers: { Authorization: `Bearer ${superToken}` }
+    });
+    assert(patListRes.status === 200 && patListRes.data.patients.length === 1, 'Admin searches patients list');
+
+    const suspendPat = await invokeApp('PATCH', `/api/admin/patients/${patId}/status`, {
+      headers: { Authorization: `Bearer ${superToken}` },
+      body: { status: 'SUSPENDED', reason: 'Test suspension' }
+    });
+    assert(suspendPat.status === 200 && suspendPat.data.patient.status === 'Suspended', 'Admin suspends patient account');
+
+    const suspendedAccess = await invokeApp('GET', '/api/appointments', {
+      headers: { Authorization: `Bearer ${patToken}` }
+    });
+    assert(suspendedAccess.status === 403, 'Suspended patient blocked from protected routes (HTTP 403)');
+
+    const reactivatePat = await invokeApp('PATCH', `/api/admin/patients/${patId}/status`, {
+      headers: { Authorization: `Bearer ${superToken}` },
+      body: { status: 'ACTIVE', reason: 'Restored after test' }
+    });
+    assert(reactivatePat.status === 200 && reactivatePat.data.patient.status === 'Active', 'Admin reactivates patient account');
+
+    // 9. Support Tickets, Notifications, AI Monitoring, Analytics, Security Logs, Settings
+    const tktCreate = await invokeApp('POST', '/api/support/tickets', {
+      headers: { Authorization: `Bearer ${patToken}` },
+      body: { category: 'Appointment', subject: 'Need invoice copy', description: 'Please send receipt', priority: 'HIGH' }
+    });
+    assert(tktCreate.status === 201, 'Patient submits support ticket');
+    const tktId = tktCreate.data.ticket.id || tktCreate.data.ticket._id;
+
+    const tktRespond = await invokeApp('PATCH', `/api/admin/support/tickets/${tktId}`, {
+      headers: { Authorization: `Bearer ${superToken}` },
+      body: { status: 'RESOLVED', adminResponse: 'Receipt emailed to registered address.' }
+    });
+    assert(tktRespond.status === 200 && tktRespond.data.ticket.status === 'RESOLVED', 'Admin resolves support ticket with response');
+
+    const notifCreate = await invokeApp('POST', '/api/admin/notifications', {
+      headers: { Authorization: `Bearer ${superToken}` },
+      body: { title: 'Scheduled Upgrade', message: 'Database index maintenance at 02:00 IST.', type: 'MAINTENANCE', targetAudience: 'ALL' }
+    });
+    assert(notifCreate.status === 201, 'Admin broadcasts maintenance notification');
+
+    const aiMonRes = await invokeApp('GET', '/api/admin/ai-monitoring', {
+      headers: { Authorization: `Bearer ${superToken}` }
+    });
+    const aiMonRaw = JSON.stringify(aiMonRes.data || {});
+    const svcStatus = aiMonRes.data?.monitoring?.serviceStatus || {};
+    assert(
+      aiMonRes.status === 200 &&
+        svcStatus.primaryModel === 'gemini-2.5-flash' &&
+        ['OPERATIONAL', 'DEGRADED', 'UNAVAILABLE'].includes(svcStatus.geminiApiStatus) &&
+        ['OPERATIONAL', 'DEGRADED', 'UNAVAILABLE'].includes(svcStatus.aiChatbotStatus) &&
+        ['OPERATIONAL', 'DEGRADED', 'UNAVAILABLE'].includes(svcStatus.aiReportAnalyzerStatus) &&
+        ['CONNECTED', 'DISCONNECTED'].includes(svcStatus.databaseStatus) &&
+        typeof svcStatus.resilientModeActive === 'boolean' &&
+        !aiMonRaw.includes('AIza'),
+      'AI monitoring returns model/telemetry status and service flags without leaking API keys'
+    );
+
+    // 10. Security Hardening: NoSQL operator injection neutralization + Security headers
+    const nosqlProbe = await invokeApp('POST', '/api/admin/auth/login', {
+      body: { email: { $gt: '' }, password: { $ne: '' } },
+      ip: '10.0.0.88'
+    });
+    assert(
+      (nosqlProbe.status === 400 || nosqlProbe.status === 401) &&
+        !nosqlProbe.data?.token &&
+        nosqlProbe.headers['x-frame-options'] === 'DENY' &&
+        nosqlProbe.headers['x-content-type-options'] === 'nosniff',
+      'Security middleware blocks NoSQL operator objects on login and sets security headers'
+    );
+
+    const analyticsRes = await invokeApp('GET', '/api/admin/analytics', {
+      headers: { Authorization: `Bearer ${superToken}` }
+    });
+    assert(analyticsRes.status === 200 && analyticsRes.data.analytics?.summary?.totalUsers >= 4, 'Admin analytics endpoint aggregates real database records');
+
+    const secLogsRes = await invokeApp('GET', '/api/admin/security-logs?category=FAILED_LOGINS', {
+      headers: { Authorization: `Bearer ${superToken}` }
+    });
+    assert(secLogsRes.status === 200 && secLogsRes.data.logs.length >= 1, 'Security logs capture failed admin logins');
+
+    const settingsUpdate = await invokeApp('PATCH', '/api/admin/settings', {
+      headers: { Authorization: `Bearer ${superToken}` },
+      body: { maintenanceMode: false, requireNmcVerification: true }
+    });
+    assert(settingsUpdate.status === 200 && settingsUpdate.data.settings.requireNmcVerification === true, 'Super Admin updates operational settings');
+
+  } finally {
+    if (fs.existsSync(localDbPath)) fs.unlinkSync(localDbPath);
+    if (hadLocalDb && backupLocalDb !== null) {
+      fs.writeFileSync(localDbPath, backupLocalDb, 'utf8');
+    }
+  }
+
+  console.log('\n==============================================================');
+  console.log(`TOTAL PASSED: ${passed} | TOTAL FAILED: ${failed}`);
+  console.log('==============================================================\n');
+  process.exit(failed > 0 ? 1 : 0);
+};
+
+run().catch((err) => {
+  console.error('Admin test runner crashed:', err);
+  process.exit(1);
+});

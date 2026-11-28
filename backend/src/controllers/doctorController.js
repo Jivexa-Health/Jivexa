@@ -8,6 +8,7 @@ const ACTIVE_APPT_STATUSES = ['Pending', 'Confirmed', 'Upcoming', 'In Consultati
 
 const isDoctorApproved = (user) => {
   if (!user || user.role !== 'DOCTOR') return false;
+  if (user.accountStatus === 'SUSPENDED') return false;
   return user.doctorVerification?.status === 'APPROVED';
 };
 
@@ -606,10 +607,10 @@ const adminVerifyDoctor = async (req, res) => {
     const { status, notes = '' } = req.body;
     const nextStatus = String(status || '').toUpperCase();
 
-    if (!['APPROVED', 'REJECTED', 'PENDING'].includes(nextStatus)) {
+    if (!['APPROVED', 'REJECTED', 'PENDING', 'INFO_REQUESTED'].includes(nextStatus)) {
       return res.status(400).json({
         success: false,
-        error: 'Verification status must be APPROVED, REJECTED, or PENDING'
+        error: 'Verification status must be APPROVED, REJECTED, INFO_REQUESTED, or PENDING'
       });
     }
 
@@ -618,16 +619,57 @@ const adminVerifyDoctor = async (req, res) => {
       return res.status(404).json({ success: false, error: 'Doctor account not found' });
     }
 
+    const existingVerif = docUser.doctorVerification || {};
+    const existingHistory = Array.isArray(existingVerif.verificationHistory)
+      ? existingVerif.verificationHistory
+      : [];
+
+    const reviewEntry = {
+      status: nextStatus,
+      notes: String(notes || '').trim(),
+      reviewedBy: String(req.user._id || req.user.id),
+      reviewedByName: req.user.name || 'Admin',
+      reviewedAt: new Date()
+    };
+
     docUser.doctorVerification = {
-      ...(docUser.doctorVerification || {}),
+      ...existingVerif,
       status: nextStatus,
       verifiedAt: nextStatus === 'APPROVED' ? new Date() : null,
       verifiedBy: String(req.user._id || req.user.id),
-      rejectionReason: nextStatus === 'REJECTED' ? String(notes || 'Verification rejected') : ''
+      rejectionReason: nextStatus === 'REJECTED' ? String(notes || 'Verification rejected') : '',
+      requestedInfoReason: nextStatus === 'INFO_REQUESTED' ? String(notes || 'Additional verification details required') : '',
+      infoRequestedAt: nextStatus === 'INFO_REQUESTED' ? new Date() : existingVerif.infoRequestedAt || null,
+      verificationHistory: [...existingHistory, reviewEntry]
     };
-    docUser.accountStatus = nextStatus === 'APPROVED' ? 'VERIFIED' : (nextStatus === 'REJECTED' ? 'REJECTED' : 'PENDING_VERIFICATION');
+    docUser.accountStatus =
+      nextStatus === 'APPROVED'
+        ? 'VERIFIED'
+        : nextStatus === 'REJECTED'
+          ? 'REJECTED'
+          : nextStatus === 'INFO_REQUESTED'
+            ? 'INFO_REQUESTED'
+            : 'PENDING_VERIFICATION';
+
+    if (typeof docUser.markModified === 'function') {
+      docUser.markModified('doctorVerification');
+    }
 
     await docUser.save();
+
+    await MongoDb.platformNotifications.create({
+      title: `Doctor Verification Update: ${nextStatus.replace('_', ' ')}`,
+      message:
+        nextStatus === 'APPROVED'
+          ? `Dr. ${docUser.name}'s credentials have been approved and listed in Patient Find Doctor.`
+          : nextStatus === 'INFO_REQUESTED'
+            ? `Additional verification information requested from Dr. ${docUser.name}${notes ? `: ${notes}` : '.'}`
+            : `Doctor verification for Dr. ${docUser.name} was marked ${nextStatus}${notes ? `: ${notes}` : '.'}`,
+      type: 'VERIFICATION',
+      targetAudience: 'USER',
+      targetUserId: String(docUser._id || docUser.id),
+      createdBy: String(req.user._id || req.user.id)
+    }).catch(() => {});
 
     await recordAuditLog({
       actorId: req.user._id || req.user.id,
@@ -654,6 +696,128 @@ const adminVerifyDoctor = async (req, res) => {
   }
 };
 
+// @desc    Admin: List all registered platform users with status
+// @route   GET /api/admin/users
+// @access  Private (ADMIN)
+const adminListUsers = async (req, res) => {
+  try {
+    const allUsers = await MongoDb.users.find({});
+    const safeUsers = allUsers.map((u) => ({
+      id: String(u._id || u.id),
+      name: u.name,
+      email: u.email,
+      role: u.role,
+      status: u.accountStatus === 'SUSPENDED' ? 'Suspended' : 'Active',
+      accountStatus: u.accountStatus || 'ACTIVE',
+      createdAt: u.createdAt
+    }));
+
+    return res.status(200).json({
+      success: true,
+      count: safeUsers.length,
+      users: safeUsers
+    });
+  } catch (error) {
+    console.error('[Admin List Users Error]:', error);
+    return res.status(500).json({ success: false, error: 'Failed to list platform users' });
+  }
+};
+
+// @desc    Admin: Toggle or update user account status (Active / Suspended)
+// @route   PATCH /api/admin/users/:id/status
+// @access  Private (ADMIN)
+const adminUpdateUserStatus = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status } = req.body;
+    const targetStatus = String(status || '').toUpperCase();
+
+    if (!['ACTIVE', 'SUSPENDED', 'ACTIVE_VERIFIED', 'VERIFIED'].includes(targetStatus)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid status. Allowed values: ACTIVE, SUSPENDED'
+      });
+    }
+
+    const targetUser = await MongoDb.users.findById(id);
+    if (!targetUser) {
+      return res.status(404).json({ success: false, error: 'User account not found' });
+    }
+
+    if (targetUser.role === 'ADMIN' && String(targetUser._id || targetUser.id) === String(req.user._id || req.user.id)) {
+      return res.status(403).json({ success: false, error: 'Admin cannot suspend their own account' });
+    }
+
+    const newAccountStatus = targetStatus === 'SUSPENDED' ? 'SUSPENDED' : 'ACTIVE';
+    targetUser.accountStatus = newAccountStatus;
+    await targetUser.save();
+
+    await recordAuditLog({
+      actorId: req.user._id || req.user.id,
+      actorRole: req.user.role,
+      action: 'ADMIN_USER_STATUS_UPDATED',
+      targetType: 'User',
+      targetId: String(targetUser._id || targetUser.id),
+      details: { accountStatus: newAccountStatus },
+      req
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: `User account status updated to ${newAccountStatus}`,
+      user: {
+        id: String(targetUser._id || targetUser.id),
+        name: targetUser.name,
+        email: targetUser.email,
+        role: targetUser.role,
+        status: newAccountStatus === 'SUSPENDED' ? 'Suspended' : 'Active',
+        accountStatus: newAccountStatus
+      }
+    });
+  } catch (error) {
+    console.error('[Admin Update User Status Error]:', error);
+    return res.status(500).json({ success: false, error: 'Failed to update user account status' });
+  }
+};
+
+// @desc    Admin: Get system statistics and activity audit logs
+// @route   GET /api/admin/metrics
+// @access  Private (ADMIN)
+const adminGetMetrics = async (req, res) => {
+  try {
+    const [allUsers, allAppts, logs] = await Promise.all([
+      MongoDb.users.find({}),
+      MongoDb.appointments.find({}),
+      MongoDb.auditLogs.find({}).then(res => (Array.isArray(res) ? res.slice(0, 30) : []))
+    ]);
+
+    const stats = {
+      totalUsers: allUsers.length,
+      patients: allUsers.filter(u => u.role === 'PATIENT').length,
+      doctors: allUsers.filter(u => u.role === 'DOCTOR').length,
+      approvedDoctors: allUsers.filter(u => u.role === 'DOCTOR' && isDoctorApproved(u)).length,
+      pendingDoctors: allUsers.filter(u => u.role === 'DOCTOR' && u.doctorVerification?.status === 'PENDING').length,
+      appointments: {
+        total: allAppts.length,
+        pending: allAppts.filter(a => a.status === 'Pending').length,
+        confirmed: allAppts.filter(a => a.status === 'Confirmed').length,
+        completed: allAppts.filter(a => a.status === 'Completed').length,
+        rejected: allAppts.filter(a => a.status === 'Rejected').length,
+        cancelled: allAppts.filter(a => a.status === 'Cancelled').length
+      }
+    };
+
+    return res.status(200).json({
+      success: true,
+      stats,
+      auditLogs: logs
+    });
+  } catch (error) {
+    console.error('[Admin Get Metrics Error]:', error);
+    return res.status(500).json({ success: false, error: 'Failed to fetch admin metrics' });
+  }
+};
+
 module.exports = {
   isDoctorApproved,
   formatPublicDoctor,
@@ -667,5 +831,8 @@ module.exports = {
   getDoctorDashboard,
   getSharedRecordsForPatient,
   adminListDoctors,
-  adminVerifyDoctor
+  adminVerifyDoctor,
+  adminListUsers,
+  adminUpdateUserStatus,
+  adminGetMetrics
 };

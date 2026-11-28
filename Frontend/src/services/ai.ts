@@ -1,3 +1,26 @@
+export interface DailyUsageLimitItem {
+  used: number;
+  limit: number;
+  remaining: number;
+  percentage: number;
+  limitReached: boolean;
+}
+
+export interface AIDailyUsageSummary {
+  userId: string;
+  dateKey: string;
+  istTime: string;
+  resetAt: string;
+  msRemaining: number;
+  formattedRemaining: string;
+  reportAnalysis: DailyUsageLimitItem;
+  chatbot: DailyUsageLimitItem;
+  reportChat: DailyUsageLimitItem;
+  tokensUsedThisPeriod?: number;
+  maxTokens?: number;
+  subscriptionStatus?: string;
+}
+
 export interface MedicalSource {
   organization: string;
   title: string;
@@ -593,36 +616,36 @@ export const streamAIHealthAssistant = async (
       let errorMsg = '';
       let errorCode = 'BACKEND_ERROR';
 
+      const FRIENDLY_AI_ERROR =
+        "We're experiencing a temporary issue with our AI service. Please try again in a little while.";
+
       if (response.status === 400) {
         errorCode = errorBody?.oversized ? 'INPUT_TOO_LARGE' : 'BAD_REQUEST';
-        errorMsg = errorBody?.error || 'Invalid request format or input. Please check your message.';
+        errorMsg = errorBody?.error || 'Please check your message and try again.';
       } else if (response.status === 401) {
         errorCode = 'UNAUTHORIZED';
-        errorMsg = errorBody?.message || 'Authentication session expired or invalid. Please login again.';
+        errorMsg = errorBody?.message || 'Your session has expired. Please sign in again to continue.';
       } else if (response.status === 403) {
         errorCode = 'FORBIDDEN';
         errorMsg = errorBody?.message || 'You do not have permission to access this healthcare service.';
       } else if (response.status === 429) {
         errorCode = 'RATE_LIMIT_EXCEEDED';
-        errorMsg = errorBody?.error || 'Rate limit reached: You have sent too many requests. Please wait a moment before sending another message.';
+        errorMsg = FRIENDLY_AI_ERROR;
       } else if (response.status === 502 || response.status === 503 || response.status === 504) {
         errorCode = 'AI_TEMPORARILY_UNAVAILABLE';
-        const backendDetail = typeof errorBody === 'object' ? (errorBody?.error || errorBody?.message) : '';
-        errorMsg = backendDetail && !String(backendDetail).includes('overloaded')
-          ? `${backendDetail} Please retry in a few moments.`
-          : 'JIVEXA AI service is temporarily overloaded or reconnecting. Please retry in a few moments.';
+        errorMsg = FRIENDLY_AI_ERROR;
       } else {
         errorCode = 'BACKEND_ERROR';
-        errorMsg = errorBody?.error || `JIVEXA backend error (${response.status}). Please try again.`;
+        errorMsg = FRIENDLY_AI_ERROR;
       }
 
-      onChunk(errorMsg, 'JIVEXA Error Notice', false);
+      onChunk(errorMsg, 'JIVEXA Health AI', false);
       return {
         text: errorMsg,
         isEmergency: false,
         suggestions: [],
-        disclaimer: 'System status notice.',
-        provider: 'JIVEXA Error Notice',
+        disclaimer: '',
+        provider: 'JIVEXA Health AI',
         errorCode
       };
     }
@@ -634,7 +657,7 @@ export const streamAIHealthAssistant = async (
       let doneReading = false;
       let buffer = '';
       let isEmergencyStream = false;
-      let responseProvider = 'JIVEXA AI (Google Gemini)';
+      let responseProvider = 'JIVEXA Health AI';
       let streamSuggestions: string[] = [];
       let streamErrorCode: string | undefined;
       let streamStructuredData: StructuredMedicalData | undefined;
@@ -722,16 +745,14 @@ export const streamAIHealthAssistant = async (
     }
 
     const isTimeout = backendErr?.name === 'AbortError';
-    const networkMsg = isTimeout
-      ? 'The response timed out. Please try again in a moment.'
-      : `Cannot connect to the JIVEXA backend service (${getApiBaseUrl()}). Please ensure the backend server is running and try again.`;
-    onChunk(networkMsg, 'JIVEXA Connection Notice', false);
+    const networkMsg = "We're experiencing a temporary issue with our AI service. Please try again in a little while.";
+    onChunk(networkMsg, 'JIVEXA Health AI', false);
     return {
       text: networkMsg,
       isEmergency: false,
       suggestions: [],
-      disclaimer: 'Connection status notice.',
-      provider: 'JIVEXA Connection Notice',
+      disclaimer: '',
+      provider: 'JIVEXA Health AI',
       errorCode: isTimeout ? 'AI_TIMEOUT' : 'NETWORK_DISCONNECTED'
     };
   } finally {
@@ -739,7 +760,7 @@ export const streamAIHealthAssistant = async (
   }
 
   // Safe fallback when stream yields empty content without error
-  const emptyFallback = 'JIVEXA AI completed the request without generating content. Please try rephrasing your question.';
+  const emptyFallback = "We're experiencing a temporary issue with our AI service. Please try again in a little while.";
   onChunk(emptyFallback, 'JIVEXA Health AI', false);
   return {
     text: emptyFallback,
@@ -929,5 +950,28 @@ export const clearAllBackendConversations = async () => {
     });
   } catch (err) {
     console.warn('[AI Client] Failed to clear conversations from backend:', err);
+  }
+};
+
+/**
+ * Fetch current user daily AI usage statistics and IST reset schedule
+ */
+export const fetchAiDailyUsage = async (): Promise<AIDailyUsageSummary | null> => {
+  try {
+    const apiBase = getApiBaseUrl();
+    const token = typeof localStorage !== 'undefined' ? localStorage.getItem('jivexa_node_jwt_token') : null;
+
+    const res = await fetch(`${apiBase}/usage`, {
+      headers: {
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      },
+      credentials: 'include'
+    });
+
+    if (!res.ok) return null;
+    return await res.json();
+  } catch (err) {
+    console.warn('[AI Client] Failed to fetch AI usage statistics:', err);
+    return null;
   }
 };

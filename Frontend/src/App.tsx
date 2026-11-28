@@ -1,9 +1,10 @@
 import React from 'react';
 import {
-  HashRouter as Router,
+  BrowserRouter as Router,
   Routes,
   Route,
   useLocation,
+  useNavigate,
   Navigate,
 } from 'react-router-dom';
 
@@ -73,9 +74,36 @@ import { PharmacyDashboard } from './pages/pharmacy/Dashboard';
 // Ambulance Partner platform views
 import { AmbulancePartnerDashboard } from './pages/partner/AmbulancePartnerDashboard';
 
-// Admin platform views
-import { AdminDashboard } from './pages/admin/Dashboard';
-import { DoctorOnboardingAdmin } from './pages/admin/DoctorOnboardingAdmin';
+// Admin platform views (Restricted — accessed only via /admin/login)
+import { AdminLogin } from './pages/admin/AdminLogin';
+import { AdminLayout } from './pages/admin/AdminLayout';
+import { AdminOverview } from './pages/admin/AdminOverview';
+import { AdminPatients } from './pages/admin/AdminPatients';
+import { AdminDoctors } from './pages/admin/AdminDoctors';
+import { AdminDoctorVerification } from './pages/admin/AdminDoctorVerification';
+import { AdminAppointments } from './pages/admin/AdminAppointments';
+import { AdminHealthRecords } from './pages/admin/AdminHealthRecords';
+import { AdminAiMonitoring } from './pages/admin/AdminAiMonitoring';
+import { AdminSupport } from './pages/admin/AdminSupport';
+import { AdminNotifications } from './pages/admin/AdminNotifications';
+import { AdminAnalytics } from './pages/admin/AdminAnalytics';
+import { AdminSecurityLogs } from './pages/admin/AdminSecurityLogs';
+import { AdminRoles } from './pages/admin/AdminRoles';
+import { AdminSettings } from './pages/admin/AdminSettings';
+
+// Backward-compatible redirect if a user lands on a legacy HashRouter URL (/#/path)
+const HashLegacyRedirect: React.FC = () => {
+  const navigate = useNavigate();
+
+  React.useEffect(() => {
+    if (window.location.hash && window.location.hash.startsWith('#/')) {
+      const targetPath = window.location.hash.slice(1);
+      navigate(targetPath, { replace: true });
+    }
+  }, [navigate]);
+
+  return null;
+};
 
 
 // ============================================================
@@ -144,7 +172,7 @@ const NotFound: React.FC = () => {
       </p>
 
       <Button
-        onClick={() => (window.location.href = '#/')}
+        onClick={() => (window.location.href = '/')}
         style={{ marginTop: '12px' }}
       >
         Return to Safety
@@ -163,13 +191,6 @@ export const App: React.FC = () => {
     return !sessionStorage.getItem('jivexa_splash_shown');
   });
 
-  React.useEffect(() => {
-    // Normalize external auth redirects (e.g. Supabase email verification) to HashRouter path
-    if (window.location.pathname.startsWith('/login') && !window.location.hash) {
-      window.location.replace(`/#/login${window.location.search}`);
-    }
-  }, []);
-
   return (
     <ErrorBoundary>
       {showSplash && (
@@ -182,6 +203,8 @@ export const App: React.FC = () => {
       )}
 
       <Router>
+        {/* Support any legacy hash-routed links seamlessly */}
+        <HashLegacyRedirect />
         {/* Automatically scroll to top on route change */}
         <ScrollToTop />
 
@@ -733,16 +756,30 @@ export const App: React.FC = () => {
 
 
           {/* ================================================== */}
-          {/* PROTECTED ADMIN PLATFORM */}
+          {/* PROTECTED CENTRALIZED ADMIN PLATFORM               */}
           {/* ================================================== */}
+
+          <Route path="/admin/login" element={<AdminLogin />} />
+          <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
 
           <Route
             path="/admin/dashboard"
             element={
-              <ProtectedRoute allowedRoles={['ADMIN']}>
-                <DashboardLayout>
-                  <AdminDashboard />
-                </DashboardLayout>
+              <ProtectedRoute allowedRoles={['ADMIN']} redirectTo="/admin/login">
+                <AdminLayout>
+                  <AdminOverview />
+                </AdminLayout>
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/admin/patients"
+            element={
+              <ProtectedRoute allowedRoles={['ADMIN']} redirectTo="/admin/login">
+                <AdminLayout>
+                  <AdminPatients />
+                </AdminLayout>
               </ProtectedRoute>
             }
           />
@@ -750,10 +787,120 @@ export const App: React.FC = () => {
           <Route
             path="/admin/doctors"
             element={
-              <ProtectedRoute allowedRoles={['ADMIN']}>
-                <DashboardLayout>
-                  <DoctorOnboardingAdmin />
-                </DashboardLayout>
+              <ProtectedRoute allowedRoles={['ADMIN']} redirectTo="/admin/login">
+                <AdminLayout>
+                  <AdminDoctors />
+                </AdminLayout>
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/admin/doctor-verification"
+            element={
+              <ProtectedRoute allowedRoles={['ADMIN']} redirectTo="/admin/login">
+                <AdminLayout>
+                  <AdminDoctorVerification />
+                </AdminLayout>
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/admin/appointments"
+            element={
+              <ProtectedRoute allowedRoles={['ADMIN']} redirectTo="/admin/login">
+                <AdminLayout>
+                  <AdminAppointments />
+                </AdminLayout>
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/admin/health-records"
+            element={
+              <ProtectedRoute allowedRoles={['ADMIN']} redirectTo="/admin/login">
+                <AdminLayout>
+                  <AdminHealthRecords />
+                </AdminLayout>
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/admin/ai-monitoring"
+            element={
+              <ProtectedRoute allowedRoles={['ADMIN']} redirectTo="/admin/login">
+                <AdminLayout>
+                  <AdminAiMonitoring />
+                </AdminLayout>
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/admin/support"
+            element={
+              <ProtectedRoute allowedRoles={['ADMIN']} redirectTo="/admin/login">
+                <AdminLayout>
+                  <AdminSupport />
+                </AdminLayout>
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/admin/notifications"
+            element={
+              <ProtectedRoute allowedRoles={['ADMIN']} redirectTo="/admin/login">
+                <AdminLayout>
+                  <AdminNotifications />
+                </AdminLayout>
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/admin/analytics"
+            element={
+              <ProtectedRoute allowedRoles={['ADMIN']} redirectTo="/admin/login">
+                <AdminLayout>
+                  <AdminAnalytics />
+                </AdminLayout>
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/admin/security-logs"
+            element={
+              <ProtectedRoute allowedRoles={['ADMIN']} redirectTo="/admin/login">
+                <AdminLayout>
+                  <AdminSecurityLogs />
+                </AdminLayout>
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/admin/roles"
+            element={
+              <ProtectedRoute allowedRoles={['ADMIN']} redirectTo="/admin/login">
+                <AdminLayout>
+                  <AdminRoles />
+                </AdminLayout>
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/admin/settings"
+            element={
+              <ProtectedRoute allowedRoles={['ADMIN']} redirectTo="/admin/login">
+                <AdminLayout>
+                  <AdminSettings />
+                </AdminLayout>
               </ProtectedRoute>
             }
           />

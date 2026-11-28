@@ -56,6 +56,14 @@ const protect = async (req, res, next) => {
       });
     }
 
+    if (user.accountStatus === 'SUSPENDED') {
+      return res.status(403).json({
+        success: false,
+        message: 'This account has been suspended by an administrator.',
+        error: 'ACCOUNT_SUSPENDED'
+      });
+    }
+
     // Server-side Session Revocation & Expiration Check
     if (decoded.sessionId) {
       const session = await MongoDb.sessions.findOne({ sessionId: decoded.sessionId });
@@ -134,6 +142,8 @@ const optionalProtect = async (req, res, next) => {
   }
 };
 
+const { hasAdminPermission } = require('../config/adminPermissions');
+
 // Role authorization guard
 const authorize = (...roles) => {
   return (req, res, next) => {
@@ -147,8 +157,30 @@ const authorize = (...roles) => {
   };
 };
 
+// Granular Admin Permission Guard
+const authorizeAdminPermission = (permission) => {
+  return (req, res, next) => {
+    if (!req.user || req.user.role !== 'ADMIN') {
+      return res.status(403).json({
+        success: false,
+        error: 'Administrator authorization required',
+        message: 'Administrator authorization required'
+      });
+    }
+    if (!hasAdminPermission(req.user, permission)) {
+      return res.status(403).json({
+        success: false,
+        error: `Admin role '${req.user.adminRole || 'ADMIN'}' lacks required permission: ${permission}`,
+        message: `Insufficient admin permission (${permission})`
+      });
+    }
+    next();
+  };
+};
+
 module.exports = {
   protect,
   optionalProtect,
-  authorize
+  authorize,
+  authorizeAdminPermission
 };

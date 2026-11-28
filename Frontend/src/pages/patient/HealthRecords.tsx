@@ -328,7 +328,7 @@ export const HealthRecordsExplorer: React.FC = () => {
 
               <div style={{ borderTop: '1px solid #f1f5f9', paddingTop: '16px', marginTop: '18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <a
-                  href="#/patient/report-analyzer"
+                  href="/patient/ai-report-analyzer"
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',

@@ -856,6 +856,35 @@ export const processAndAnalyzeReport = async (
       body: JSON.stringify({ fileName, documentText: textToAnalyze })
     });
 
+    if (res.status === 429) {
+      const errData = await res.json().catch(() => ({}));
+      const limitMsg = errData.error || 'Daily report analysis limit reached. Your allowance resets at 12:00 AM IST.';
+      return {
+        id: `rep_${Date.now()}`,
+        reportId: `rep_${Date.now()}`,
+        reportTitle: fileName,
+        reportDate: detectedDate,
+        healthScore: null,
+        scoreStatus: 'Daily Limit Reached',
+        extractionStatus: 'DAILY_LIMIT_EXCEEDED',
+        aiStatus: 'AI_TEMPORARILY_UNAVAILABLE',
+        summary: `⏳ ${limitMsg}`,
+        parameters: [],
+        normalFindings: [],
+        abnormalFindings: [],
+        attentionParameters: [],
+        withinRange: [],
+        aboveRange: [],
+        belowRange: [],
+        needsReview: [],
+        possibleFactors: ['Daily free report analysis limit reached.'],
+        questionsForDoctor: ['You can review previous reports in your Report Vault while waiting for reset.'],
+        lifestyleSuggestions: ['Allowance resets automatically at 12:00 AM IST.'],
+        disclaimer: 'JIVEXA AI daily usage management.',
+        analyzedAt: new Date().toLocaleDateString()
+      };
+    }
+
     if (res.ok) {
       const data = await res.json();
       

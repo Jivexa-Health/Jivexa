@@ -9,6 +9,8 @@ import {
   saveBackendConversation,
   deleteBackendConversation,
   clearAllBackendConversations,
+  fetchAiDailyUsage,
+  AIDailyUsageSummary,
   StructuredMedicalData
 } from '../../services/ai';
 import { 
@@ -48,6 +50,18 @@ export const AIAssistantChat: React.FC = () => {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [isClearConfirmOpen, setIsClearConfirmOpen] = useState(false);
+  const [dailyUsage, setDailyUsage] = useState<AIDailyUsageSummary | null>(null);
+
+  const refreshUsage = async () => {
+    try {
+      const summary = await fetchAiDailyUsage();
+      if (summary) setDailyUsage(summary);
+    } catch (e) {}
+  };
+
+  useEffect(() => {
+    refreshUsage();
+  }, [user?.id]);
   
   const chatEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -253,7 +267,7 @@ export const AIAssistantChat: React.FC = () => {
 
     const aiMsgId = `msg_ai_${Date.now()}`;
     let streamingText = '';
-    let currentProvider = 'JIVEXA AI (Google Gemini)';
+    let currentProvider = 'JIVEXA Health AI';
     let isEmergencyFlag = false;
 
     // Insert initial "Thinking..." placeholder
@@ -365,7 +379,7 @@ export const AIAssistantChat: React.FC = () => {
       const errorAiMsg: ChatMessage = {
         id: aiMsgId,
         sender: 'ai',
-        text: streamingText || 'JIVEXA Assistant is temporarily unable to connect to the backend server. Please verify the backend is running and try again.',
+        text: streamingText || "We're experiencing a temporary issue with our AI service. Please try again in a little while.",
         timestamp: new Date(),
         provider: currentProvider,
         isStreaming: false,
@@ -663,6 +677,24 @@ export const AIAssistantChat: React.FC = () => {
             </div>
 
             <div className="viewport-controls">
+              {dailyUsage && dailyUsage.chatbot && (
+                <div style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  backgroundColor: dailyUsage.chatbot.limitReached ? '#fee2e2' : '#f0fdf4',
+                  border: dailyUsage.chatbot.limitReached ? '1px solid #fecaca' : '1px solid #bbf7d0',
+                  borderRadius: '20px',
+                  padding: '4px 12px',
+                  fontSize: '0.75rem',
+                  fontWeight: 700,
+                  color: dailyUsage.chatbot.limitReached ? '#b91c1c' : '#166534'
+                }}>
+                  <Activity size={13} />
+                  <span>{dailyUsage.chatbot.used} / {dailyUsage.chatbot.limit} chats today</span>
+                  <span style={{ color: '#64748b', fontSize: '0.7rem' }}>({dailyUsage.formattedRemaining} to 12AM IST)</span>
+                </div>
+              )}
               {activeConv && activeConv.messages.length > 0 && (
                 <button
                   type="button"

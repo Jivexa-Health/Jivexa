@@ -8,7 +8,7 @@ import { Toast } from '../../components/ui/Toast';
 import { processAndAnalyzeReport, SAMPLE_LAB_REPORTS, recomputeReportScores } from '../../services/ai/reportAnalyzer';
 import { sendReportChatMessage, ReportChatMessage } from '../../services/ai/reportChatService';
 import { extractTextFromPDFOrImage } from '../../services/ai/pdfParser';
-import { checkPdfAnalyzerRateLimit, incrementPdfAnalyzerRateLimit } from '../../services/ai';
+import { checkPdfAnalyzerRateLimit, incrementPdfAnalyzerRateLimit, fetchAiDailyUsage, AIDailyUsageSummary } from '../../services/ai';
 import { AIReportAnalysisResult, MedicalReportRecord, ReportParameter } from '../../types';
 import { 
   FileText, Upload, Sparkles, AlertTriangle, CheckCircle2, 
@@ -87,6 +87,22 @@ export const AIReportAnalyzer: React.FC = () => {
 
   // Toast
   const [toastMsg, setToastMsg] = useState('');
+
+  // Daily AI Usage State
+  const [dailyUsage, setDailyUsage] = useState<AIDailyUsageSummary | null>(null);
+
+  const refreshUsage = async () => {
+    try {
+      const summary = await fetchAiDailyUsage();
+      if (summary) {
+        setDailyUsage(summary);
+      }
+    } catch (e) {}
+  };
+
+  useEffect(() => {
+    refreshUsage();
+  }, [user?.id]);
 
   // 5 Free Reports Paywall State
   const [isPaywallOpen, setIsPaywallOpen] = useState(false);
@@ -178,6 +194,7 @@ export const AIReportAnalyzer: React.FC = () => {
     };
     saveAnalyzedReport(reportRecord);
     incrementPdfAnalyzerRateLimit(user?.id);
+    refreshUsage();
     setToastMsg('Medical report extracted and analyzed successfully.');
   };
 
@@ -400,10 +417,10 @@ export const AIReportAnalyzer: React.FC = () => {
       return { label: 'AI_SUCCESS', color: '#059669', bg: '#d1fae5', icon: '🟢' };
     }
     if (analysis.aiStatus === 'AI_NOT_CONFIGURED') {
-      return { label: 'AI_NOT_CONFIGURED', color: '#d97706', bg: '#fef3c7', icon: '🟡' };
+      return { label: 'Clinical Summary Pending', color: '#d97706', bg: '#fef3c7', icon: '🟡' };
     }
     if (analysis.aiStatus === 'AI_TEMPORARILY_UNAVAILABLE' || analysis.aiStatus === 'AI_ERROR') {
-      return { label: 'AI_TEMPORARILY_UNAVAILABLE', color: '#dc2626', bg: '#fee2e2', icon: '🔴' };
+      return { label: 'AI Summary Unavailable', color: '#dc2626', bg: '#fee2e2', icon: '🔴' };
     }
     return { label: 'EXTRACTION_SUCCESSFUL', color: '#0284c7', bg: '#e0f2fe', icon: '🔵' };
   };
@@ -596,7 +613,75 @@ export const AIReportAnalyzer: React.FC = () => {
 
       {/* --- TAB 1: REPORT ANALYZER WORKSTATION --- */}
       {activeTab === 'Analyzer' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+          
+          {/* DAILY USAGE INDICATOR CARD */}
+          {dailyUsage && dailyUsage.reportAnalysis && (
+            <div style={{
+              backgroundColor: '#ffffff',
+              border: dailyUsage.reportAnalysis.limitReached ? '1px solid #fecaca' : '1px solid #e2e8f0',
+              borderRadius: '16px',
+              padding: '16px 20px',
+              boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px'
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Activity size={18} style={{ color: dailyUsage.reportAnalysis.limitReached ? '#dc2626' : '#059669' }} />
+                  <span style={{ fontWeight: 800, fontSize: '0.92rem', color: '#1e293b' }}>
+                    AI Report Analysis Usage
+                  </span>
+                  <span style={{
+                    fontSize: '0.75rem',
+                    fontWeight: 700,
+                    padding: '2px 8px',
+                    borderRadius: '12px',
+                    backgroundColor: dailyUsage.reportAnalysis.limitReached ? '#fee2e2' : '#ecfdf5',
+                    color: dailyUsage.reportAnalysis.limitReached ? '#b91c1c' : '#047857'
+                  }}>
+                    {dailyUsage.reportAnalysis.used} / {dailyUsage.reportAnalysis.limit} reports used today
+                  </span>
+                </div>
+                <div style={{ fontSize: '0.78rem', color: '#64748b', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <span>Resets at 12:00 AM IST</span>
+                  <span>({dailyUsage.formattedRemaining} left)</span>
+                  <button 
+                    onClick={refreshUsage}
+                    title="Refresh Usage"
+                    style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '2px', color: '#64748b' }}
+                  >
+                    <RefreshCw size={12} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Progress Bar */}
+              <div style={{ width: '100%', height: '8px', backgroundColor: '#e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
+                <div 
+                  style={{
+                    width: `${dailyUsage.reportAnalysis.percentage}%`,
+                    height: '100%',
+                    backgroundColor: dailyUsage.reportAnalysis.limitReached 
+                      ? '#ef4444' 
+                      : dailyUsage.reportAnalysis.percentage > 66 
+                        ? '#f59e0b' 
+                        : '#10b981',
+                    borderRadius: '4px',
+                    transition: 'width 0.3s ease'
+                  }}
+                />
+              </div>
+
+              {dailyUsage.reportAnalysis.limitReached && (
+                <div style={{ fontSize: '0.82rem', color: '#b91c1c', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <AlertCircle size={14} />
+                  <span>Daily limit reached. You can review saved reports in your Report Vault while waiting for the 12:00 AM IST reset.</span>
+                </div>
+              )}
+            </div>
+          )}
           
           {/* UPLOAD & PROCESSING CARD */}
           {!currentAnalysis && !isProcessing && (
@@ -829,9 +914,9 @@ export const AIReportAnalyzer: React.FC = () => {
                 <div style={{ backgroundColor: '#fffbeb', border: '1.5px solid #f59e0b', borderRadius: '20px', padding: '20px 24px', display: 'flex', alignItems: 'center', gap: '14px', color: '#92400e' }}>
                   <AlertTriangle size={24} style={{ flexShrink: 0, color: '#f59e0b' }} />
                   <div>
-                    <h4 style={{ margin: 0, fontWeight: 800, fontSize: '0.98rem' }}>AI Clinical Interpretation Not Configured</h4>
+                    <h4 style={{ margin: 0, fontWeight: 800, fontSize: '0.98rem' }}>Clinical Summary Temporarily Unavailable</h4>
                     <p style={{ margin: '4px 0 0 0', fontSize: '0.86rem', lineHeight: '1.5' }}>
-                      Verified parameters were successfully extracted from your medical document. Generating full clinical interpretations, lifestyle recommendations, and doctor consultation questions requires <code>GEMINI_REPORT_API_KEY</code> to be configured in <code>backend/.env</code>.
+                      Verified parameters were successfully extracted from your medical document. AI clinical summaries are temporarily unavailable right now — please try again in a little while.
                     </p>
                   </div>
                 </div>

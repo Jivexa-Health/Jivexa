@@ -418,6 +418,36 @@ const updateAppointment = async (req, res) => {
           error: 'Rescheduled date cannot be in the past'
         });
       }
+
+      // Validate rescheduled date & slot against doctor's configured schedule
+      const docUser = await MongoDb.users.findById(appointment.doctorId);
+      if (docUser) {
+        const slotInfo = await computeSlotsForDate(docUser, nextDate);
+        if (!slotInfo.dayAvailable) {
+          return res.status(400).json({
+            success: false,
+            error: `Dr. ${docUser.name} does not accept appointments on ${slotInfo.dayName}`
+          });
+        }
+        const matchedSlot = slotInfo.slots.find(
+          (s) => s.time.trim().toLowerCase() === String(nextTime).trim().toLowerCase()
+        );
+        if (!matchedSlot) {
+          return res.status(400).json({
+            success: false,
+            error: 'Selected time slot is not in this doctor\'s schedule'
+          });
+        }
+        const isSameSlot = String(appointment.date) === String(nextDate) &&
+          String(appointment.time).trim().toLowerCase() === String(nextTime).trim().toLowerCase();
+        if (!isSameSlot && !matchedSlot.available) {
+          return res.status(409).json({
+            success: false,
+            error: 'The selected date/time slot is already booked. Please choose another available slot.'
+          });
+        }
+      }
+
       updates.date = nextDate;
       updates.time = nextTime;
       updates.status = 'Pending';

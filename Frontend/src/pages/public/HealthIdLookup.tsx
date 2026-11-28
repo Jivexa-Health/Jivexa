@@ -678,7 +678,7 @@ export const HealthIdLookup: React.FC = () => {
                 </div>
               </div>
 
-              <Button onClick={() => window.location.href = '#/ambulance/booking'} style={{ backgroundColor: '#ef4444', fontWeight: 900, borderRadius: '14px', padding: '12px 24px', fontSize: '0.92rem' }}>
+              <Button onClick={() => window.location.href = '/patient/ambulance'} style={{ backgroundColor: '#ef4444', fontWeight: 900, borderRadius: '14px', padding: '12px 24px', fontSize: '0.92rem' }}>
                 <Siren size={18} style={{ marginRight: '8px' }} />
                 Dispatch Emergency Ambulance 108
               </Button>
@@ -714,7 +714,7 @@ export const HealthIdLookup: React.FC = () => {
                 <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 600 }}>
                   Are you an authorized medical practitioner? Sign in to your verified workstation to request patient consent.
                 </span>
-                <a href="#/login?role=DOCTOR" style={{ fontSize: '0.86rem', fontWeight: 900, color: 'var(--primary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: 'var(--primary-light)', padding: '8px 16px', borderRadius: '10px' }}>
+                <a href="/login?role=DOCTOR" style={{ fontSize: '0.86rem', fontWeight: 900, color: 'var(--primary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: 'var(--primary-light)', padding: '8px 16px', borderRadius: '10px' }}>
                   <UserCheck size={16} /> Doctor Login & Verification ↗
                 </a>
               </div>

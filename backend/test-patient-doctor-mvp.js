@@ -18,6 +18,7 @@ if (hadLocalDb) fs.unlinkSync(localDbPath);
 
 const { app } = require('./src/server');
 const { MongoDb } = require('./src/services/mongoDbService');
+const { initializeSuperAdmin } = require('./src/services/adminBootstrapService');
 
 let passed = 0;
 let failed = 0;
@@ -287,9 +288,10 @@ const run = async () => {
       });
       assert(bookUnverified.status === 400, 'Patient cannot book an unverified doctor');
 
-      // Create Admin and verify authorization
-      const adminReg = await invokeApp('POST', '/api/auth/signup', {
-        body: { name: 'Root Admin', email: adminEmail, password, role: 'ADMIN' }
+      // Bootstrap Super Admin and verify authorization
+      await initializeSuperAdmin({ email: adminEmail, password, name: 'Root Admin' });
+      const adminReg = await invokeApp('POST', '/api/admin/auth/login', {
+        body: { email: adminEmail, password }
       });
       adminToken = adminReg.data.token;
 

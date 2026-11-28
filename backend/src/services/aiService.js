@@ -20,6 +20,13 @@ const {
   STANDARD_AMBIGUOUS_CLARIFICATION
 } = require('./healthGuardrail');
 const { executeClinicalAiPipeline } = require('./medicalAi/clinicalAiEngine');
+const {
+  PRIMARY_GEMINI_MODEL,
+  FALLBACK_GEMINI_MODEL,
+  FRIENDLY_AI_UNAVAILABLE_MESSAGE,
+  sanitizeApiErrorMessage,
+  executeWithGeminiQuotaFallback
+} = require('./medicalAi/geminiFallbackExecutor');
 const { 
   screenEmergency, 
   buildEmergencyStructuredResponse 
@@ -1646,10 +1653,7 @@ const categorizeAndLogGeminiError = (err, context = 'General Chatbot') => {
   }
 
   // Sanitize message: strip any accidental keys, tokens, or query parameters
-  const sanitizedMessage = msg
-    .replace(/key=[^&\s]+/gi, 'key=***')
-    .replace(/AIza[0-9A-Za-z-_]+/gi, '***')
-    .replace(/Bearer\s+[^\s]+/gi, 'Bearer ***');
+  const sanitizedMessage = sanitizeApiErrorMessage(msg);
 
   console.error(`[JIVEXA AI] [${context}] Gemini Failure [Category: ${category}] [Status: ${status || 'N/A'}]: ${sanitizedMessage}`);
 
@@ -2026,10 +2030,15 @@ const analyzeReportWithAI = async (documentText, fileName, patientName = 'Patien
   }
 
   // 3. AI Interpretation Stage (when GEMINI_REPORT_API_KEY is configured)
-  const configuredReportModel = config.reportAi.model || 'gemini-3.5-flash-lite';
-  const reportModelCandidates = getModelCandidates(configuredReportModel);
+  const configuredReportModel = config.reportAi.model || PRIMARY_GEMINI_MODEL;
   let parsed = null;
   let lastReportAnalysisError = null;
+  let reportExecMeta = {
+    modelUsed: configuredReportModel,
+    primaryModel: configuredReportModel,
+    fallbackUsed: false,
+    fallbackReason: null
+  };
 
   const prompt = `You are JIVEXA Clinical Education Assistant.
 The following laboratory parameters have been DETECTED and VALIDATED from a patient report named "${fileName}":
@@ -2055,35 +2064,40 @@ Return ONLY valid JSON matching this structure:
   "lifestyleRecommendations": ["Tip 1", "Tip 2"]
 }`;
 
-  for (const modelName of reportModelCandidates) {
-    try {
-      const model = getReportGeminiModel({
-        model: modelName,
-        responseMimeType: 'application/json',
-        temperature: 0.1,
-        maxOutputTokens: 2000
-      });
+  try {
+    const execResult = await executeWithGeminiQuotaFallback({
+      feature: 'report_analyzer',
+      configuredPrimaryModel: configuredReportModel,
+      maxTransientRetries: 0,
+      executeAttempt: async (modelName) => {
+        const model = getReportGeminiModel({
+          model: modelName,
+          responseMimeType: 'application/json',
+          temperature: 0.1,
+          maxOutputTokens: 2000
+        });
 
-      const geminiPromise = model.generateContent(prompt);
-      const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('Gemini Report Analysis timed out (15s)')), 15000)
-      );
+        const geminiPromise = model.generateContent(prompt);
+        const timeoutPromise = new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('Gemini Report Analysis timed out (15s)')), 15000)
+        );
 
-      const result = await Promise.race([geminiPromise, timeoutPromise]);
-      const responseText = result.response.text();
-      parsed = JSON.parse(responseText.match(/\{[\s\S]*\}/)?.[0] || responseText);
-      aiMetrics.geminiSuccesses++;
-      lastReportAnalysisError = null;
-      break;
-    } catch (geminiErr) {
-      lastReportAnalysisError = geminiErr;
-      const errMsg = String(geminiErr?.message || '');
-      if (geminiErr?.status === 404 || errMsg.includes('404') || errMsg.includes('not found') || errMsg.includes('is not supported') || isTransientError(geminiErr)) {
-        console.warn(`[Report Analyzer AI] Model ${modelName} transiently failed or unavailable on API. Cascading to next candidate...`);
-        continue;
+        const result = await Promise.race([geminiPromise, timeoutPromise]);
+        const responseText = result.response.text();
+        const candidateJson = JSON.parse(responseText.match(/\{[\s\S]*\}/)?.[0] || responseText);
+        if (!candidateJson || typeof candidateJson !== 'object') {
+          throw new Error('Invalid JSON report interpretation');
+        }
+        return candidateJson;
       }
-      break;
-    }
+    });
+
+    parsed = execResult.result;
+    reportExecMeta = execResult.metadata;
+    aiMetrics.geminiSuccesses++;
+    lastReportAnalysisError = null;
+  } catch (geminiErr) {
+    lastReportAnalysisError = geminiErr;
   }
 
   if (parsed) {
@@ -2092,6 +2106,7 @@ Return ONLY valid JSON matching this structure:
       invalidReason: '',
       extractionStatus: 'REPORT_INTERPRETATION_COMPLETE',
       aiStatus: 'AI_SUCCESS',
+      metadata: reportExecMeta,
       reportTitle: fileName || 'Clinical Lab Report',
       patientName,
       reportDate: extracted.reportDate || '',
@@ -2121,12 +2136,14 @@ Return ONLY valid JSON matching this structure:
   const errorDetails = categorizeAndLogGeminiError(lastReportAnalysisError || new Error(`Report analysis model ${configuredReportModel} failed`), 'Report Analyzer AI');
   aiMetrics.errors++;
 
-  // Explicit error response - never present a fake success!
+  // Explicit error response - never present a fake success or expose technical error details!
   return {
     isValidReport: true,
     invalidReason: '',
     extractionStatus: 'REPORT_EXTRACTION_COMPLETE',
     aiStatus: 'AI_TEMPORARILY_UNAVAILABLE',
+    errorCode: errorDetails.errorCode,
+    metadata: reportExecMeta,
     reportTitle: fileName || 'Clinical Lab Report',
     patientName,
     reportDate: extracted.reportDate || '',
@@ -2136,7 +2153,7 @@ Return ONLY valid JSON matching this structure:
     scoreMethodology: scoreResult.scoreMethodology || '',
     dataCompleteness: scoreResult.dataCompleteness,
     summaryCounts: scoreResult.summaryCounts,
-    summary: `⚠️ AI Interpretation Unavailable: The report analysis service was unable to complete clinical interpretation (${errorDetails.userFriendlyMsg}). Verified extracted parameters are preserved below.`,
+    summary: `${FRIENDLY_AI_UNAVAILABLE_MESSAGE} Verified extracted parameters are preserved below.`,
     parameters: extracted.parameters,
     normalFindings: extracted.normal,
     abnormalFindings: extracted.abnormal,
@@ -2260,11 +2277,11 @@ const streamGeneralChatbot = async (userMessage, history = [], onChunk = () => {
   } catch (geminiErr) {
     const errorDetails = categorizeAndLogGeminiError(geminiErr, 'Chatbot A (General Health)');
     aiMetrics.errors++;
-    const formattedError = `${errorDetails.errorCode}: ${errorDetails.userFriendlyMsg}`;
-    onChunk(formattedError);
+    const friendlyMessage = FRIENDLY_AI_UNAVAILABLE_MESSAGE;
+    onChunk(friendlyMessage);
     return {
-      provider: 'JIVEXA Error Notice',
-      text: formattedError,
+      provider: 'JIVEXA Health AI',
+      text: friendlyMessage,
       errorCode: errorDetails.errorCode,
       errorCategory: errorDetails.category,
       suggestions: [],
@@ -2355,90 +2372,97 @@ const streamReportChatbot = async (userMessage, history = [], reportContext = nu
     };
   }
 
-  // 5. Streaming Gemini Execution with Bounded Transient Retries & Timeout
-  const configuredModel = config.reportAi.model || 'gemini-3.5-flash-lite';
-  const modelCandidates = getModelCandidates(configuredModel);
-  const MAX_TRANSIENT_RETRIES = 2;
+  // 5. Streaming Gemini Execution with Bounded Same-Model Retries & Single Quota Fallback
+  const configuredModel = config.reportAi.model || PRIMARY_GEMINI_MODEL;
   let lastError = null;
+  let reportEmittedChunks = 0;
 
-  for (const modelName of modelCandidates) {
-    for (let attempt = 0; attempt <= MAX_TRANSIENT_RETRIES; attempt++) {
-      try {
-        if (attempt > 0) {
-          const backoffMs = attempt * 500;
-          await new Promise(r => setTimeout(r, backoffMs));
-        }
-
+  try {
+    const execResult = await executeWithGeminiQuotaFallback({
+      feature: 'report_chatbot',
+      configuredPrimaryModel: configuredModel,
+      hasEmittedChunks: () => reportEmittedChunks > 0,
+      maxTransientRetries: 2,
+      executeAttempt: async (modelName) => {
+        reportEmittedChunks = 0;
         const model = getReportGeminiModel({ model: modelName }, reportContext, userProfile);
         const contents = buildGeminiContents(cleanMessage, history);
 
-        const streamPromise = model.generateContentStream({ contents });
-        const timeoutPromise = new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('Report Chatbot request timed out (20s limit)')), 20000)
-        );
-
-        const responseStream = await Promise.race([streamPromise, timeoutPromise]);
-
         let fullText = '';
-        for await (const chunk of responseStream.stream) {
-          const chunkText = chunk.text();
-          if (chunkText) {
-            fullText += chunkText;
-            onChunk(chunkText);
+        if (typeof model.generateContentStream === 'function') {
+          const streamPromise = model.generateContentStream({ contents });
+          const timeoutPromise = new Promise((_, reject) =>
+            setTimeout(() => reject(new Error('Report Chatbot request timed out (20s limit)')), 20000)
+          );
+
+          const responseStream = await Promise.race([streamPromise, timeoutPromise]);
+          for await (const chunk of responseStream.stream) {
+            const chunkText = typeof chunk?.text === 'function' ? chunk.text() : '';
+            if (chunkText) {
+              fullText += chunkText;
+              onChunk(chunkText);
+              reportEmittedChunks++;
+            }
+          }
+        } else {
+          const timeoutPromise = new Promise((_, reject) =>
+            setTimeout(() => reject(new Error('Report Chatbot request timed out (20s limit)')), 20000)
+          );
+          const result = await Promise.race([model.generateContent({ contents }), timeoutPromise]);
+          fullText = result.response.text();
+          if (fullText) {
+            onChunk(fullText);
+            reportEmittedChunks++;
           }
         }
 
-        if (fullText) {
-          const outputValidation = validateAiOutput(fullText);
-          if (!outputValidation.isValid) {
-            const suppressed = "I am the JIVEXA Report Assistant. I can only assist you with questions about your medical report, lab values, and health guidance.";
-            return {
-              provider: `JIVEXA Report Guardrail (${configuredModel})`,
-              text: suppressed,
-              inputTokens: estimateTokens(JSON.stringify(contents)),
-              outputTokens: estimateTokens(suppressed)
-            };
-          }
-
-          aiMetrics.geminiSuccesses++;
-          const suggestions = predictFollowupQuestions(cleanMessage, fullText, history);
-          return {
-            provider: `JIVEXA Report AI (${configuredModel})`,
-            text: fullText,
-            suggestions,
-            inputTokens: estimateTokens(JSON.stringify(contents)),
-            outputTokens: estimateTokens(fullText)
-          };
-        }
-      } catch (modelErr) {
-        lastError = modelErr;
-        console.warn(`[Report Chatbot Warning] Attempt ${attempt + 1} with model ${modelName} failed:`, modelErr.message);
-
-        const errMsg = String(modelErr?.message || '');
-        if (modelErr?.status === 404 || errMsg.includes('404') || errMsg.includes('not found') || errMsg.includes('is not supported')) {
-          console.warn(`[Report Chatbot] Model ${modelName} is not available on Google API. Cascading to next supported model...`);
-          break;
+        if (!fullText || !fullText.trim()) {
+          throw new Error('Gemini API returned an empty stream response');
         }
 
-        if (!isTransientError(modelErr) || attempt === MAX_TRANSIENT_RETRIES) {
-          break;
-        }
+        return { fullText, contents };
       }
+    });
+
+    const { fullText, contents } = execResult.result;
+    const outputValidation = validateAiOutput(fullText);
+    if (!outputValidation.isValid) {
+      const suppressed = "I am the JIVEXA Report Assistant. I can only assist you with questions about your medical report, lab values, and health guidance.";
+      return {
+        provider: 'JIVEXA Report AI',
+        modelUsed: execResult.modelUsed,
+        fallbackUsed: execResult.fallbackUsed,
+        metadata: execResult.metadata,
+        text: suppressed,
+        inputTokens: estimateTokens(JSON.stringify(contents)),
+        outputTokens: estimateTokens(suppressed)
+      };
     }
 
-    const errMsg = String(lastError?.message || '');
-    if (lastError && !isTransientError(lastError) && lastError?.status !== 404 && !errMsg.includes('404') && !errMsg.includes('not found')) {
-      break;
-    }
+    aiMetrics.geminiSuccesses++;
+    const suggestions = predictFollowupQuestions(cleanMessage, fullText, history);
+    return {
+      provider: 'JIVEXA Report AI',
+      modelUsed: execResult.modelUsed,
+      primaryModel: execResult.primaryModel,
+      fallbackUsed: execResult.fallbackUsed,
+      metadata: execResult.metadata,
+      text: fullText,
+      suggestions,
+      inputTokens: estimateTokens(JSON.stringify(contents)),
+      outputTokens: estimateTokens(fullText)
+    };
+  } catch (err) {
+    lastError = err;
   }
 
   const errorDetails = categorizeAndLogGeminiError(lastError || new Error(`Report Chatbot model ${configuredModel} failed`), 'Chatbot B (Report Assistant)');
   aiMetrics.errors++;
-  const errorMsg = `${errorDetails.errorCode}: ${errorDetails.userFriendlyMsg}`;
-  onChunk(errorMsg);
+  const friendlyMessage = FRIENDLY_AI_UNAVAILABLE_MESSAGE;
+  onChunk(friendlyMessage);
   return {
-    provider: 'JIVEXA Report Assistant Error',
-    text: errorMsg,
+    provider: 'JIVEXA Report AI',
+    text: friendlyMessage,
     errorCode: errorDetails.errorCode,
     errorCategory: errorDetails.category,
     suggestions: [],

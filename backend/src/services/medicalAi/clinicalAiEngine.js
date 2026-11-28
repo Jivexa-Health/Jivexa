@@ -32,19 +32,13 @@ const {
   STANDARD_REFUSAL_MESSAGE
 } = require('../healthGuardrail');
 
-const OFFICIAL_MODEL_FALLBACKS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
-const GEMINI_TIMEOUT_MS = 15000;
+const {
+  PRIMARY_GEMINI_MODEL,
+  sanitizeApiErrorMessage,
+  executeWithGeminiQuotaFallback
+} = require('./geminiFallbackExecutor');
 
-const getClinicalModelCandidates = (configuredModel) => {
-  const req = String(configuredModel || '').trim();
-  const list = [];
-  if (req && req !== 'gemini-3.5-flash-lite') list.push(req);
-  for (const m of OFFICIAL_MODEL_FALLBACKS) {
-    if (!list.includes(m)) list.push(m);
-  }
-  if (req === 'gemini-3.5-flash-lite') list.unshift('gemini-3.5-flash-lite');
-  return [...new Set(list)];
-};
+const GEMINI_TIMEOUT_MS = 15000;
 
 /**
  * Instant, zero-token conversational reply for pure greetings, thanks, farewells, and identity/name checks.
@@ -324,8 +318,7 @@ const executeClinicalAiPipeline = async ({
   }
 
   // 5. Initialize Gemini Model & Compact Prompt
-  const configuredModel = config.chatbotAi.model || 'gemini-2.5-flash';
-  const modelCandidates = getClinicalModelCandidates(configuredModel);
+  const configuredModel = config.chatbotAi.model || PRIMARY_GEMINI_MODEL;
   const genAI = new GoogleGenerativeAI(apiKey);
 
   const systemInstruction = buildClinicalSystemPrompt({
@@ -339,37 +332,37 @@ const executeClinicalAiPipeline = async ({
   });
   const contents = formatGeminiHistory(cleanMessage, history);
 
-  // 6. Execute True Streaming Call with 15s Timeout, Bounded Retries & Fallback Cascade
+  // 6. Execute True Streaming Call with Bounded Same-Model Retries & Single Quota Fallback
   let rawResponseText = '';
   let usedModel = configuredModel;
-  let lastApiErr = null;
+  let fallbackUsed = false;
+  let fallbackReason = null;
   let geminiStart = 0;
   let geminiTtftMs = null;
   let geminiDurationMs = 0;
   let streamedChunks = 0;
-  const MAX_RETRIES = 2;
 
-  for (const modelName of modelCandidates) {
-    usedModel = modelName;
-    const model = genAI.getGenerativeModel({
-      model: modelName,
-      systemInstruction,
-      generationConfig: {
-        temperature: 0.25,
-        maxOutputTokens: 1600
-      }
-    });
+  try {
+    const execResult = await executeWithGeminiQuotaFallback({
+      feature: 'general_health_chatbot',
+      configuredPrimaryModel: configuredModel,
+      hasEmittedChunks: () => streamedChunks > 0,
+      maxTransientRetries: 2,
+      executeAttempt: async (modelName) => {
+        usedModel = modelName;
+        rawResponseText = '';
+        geminiTtftMs = null;
+        streamedChunks = 0;
+        let pendingTail = '';
 
-    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-      rawResponseText = '';
-      geminiTtftMs = null;
-      streamedChunks = 0;
-      let pendingTail = '';
-
-      try {
-        if (attempt > 0) {
-          await new Promise(r => setTimeout(r, attempt * 350));
-        }
+        const model = genAI.getGenerativeModel({
+          model: modelName,
+          systemInstruction,
+          generationConfig: {
+            temperature: 0.25,
+            maxOutputTokens: 1600
+          }
+        });
 
         geminiStart = performance.now();
 
@@ -436,66 +429,39 @@ const executeClinicalAiPipeline = async ({
         if (!rawResponseText.trim()) {
           throw new Error('Gemini API returned an empty stream response');
         }
-        lastApiErr = null;
-        break;
-      } catch (apiErr) {
-        geminiDurationMs = Math.round((performance.now() - geminiStart) * 100) / 100;
-        lastApiErr = apiErr;
-        const errMsg = String(apiErr.message || '').toLowerCase();
-        const status = apiErr.status || apiErr.statusCode;
-
-        // Never retry after partial chunks were already streamed to client (prevents duplicate response text)
-        if (streamedChunks > 0) {
-          break;
-        }
-
-        if (status === 404 || errMsg.includes('404') || errMsg.includes('not found') || errMsg.includes('is not supported')) {
-          break;
-        }
-
-        const isTransient = status === 503 || status === 502 || status === 504 ||
-          errMsg.includes('503') || errMsg.includes('fetch failed') ||
-          errMsg.includes('unavailable') || errMsg.includes('timed out') || errMsg.includes('empty stream');
-
-        if (!isTransient || attempt === MAX_RETRIES) {
-          break;
-        }
+        return rawResponseText;
       }
-    }
+    });
 
-    if (!lastApiErr && rawResponseText) {
-      break;
-    }
-
-    const lastMsg = String(lastApiErr?.message || '').toLowerCase();
-    const isModelMissing = lastApiErr?.status === 404 || lastMsg.includes('404') || lastMsg.includes('not found');
-    const isAuthOrQuota = lastApiErr?.status === 401 || lastApiErr?.status === 403 || lastApiErr?.status === 429 ||
-      lastMsg.includes('429') || lastMsg.includes('quota') || lastMsg.includes('api key');
-
-    if (isAuthOrQuota || !isModelMissing) {
-      break;
-    }
-  }
-
-  if (lastApiErr) {
-    const safeErrMsg = String(lastApiErr.message || '').replace(/key=[^&\s]+/gi, 'key=***');
+    usedModel = execResult.modelUsed;
+    fallbackUsed = execResult.fallbackUsed;
+    fallbackReason = execResult.fallbackReason;
+  } catch (apiErr) {
+    geminiDurationMs = geminiStart ? Math.round((performance.now() - geminiStart) * 100) / 100 : 0;
+    const safeErrMsg = sanitizeApiErrorMessage(apiErr);
     const totalMs = Math.round((performance.now() - pipelineStart) * 100) / 100;
-    console.error(`[JIVEXA AI Latency] status=error model=${usedModel} intent=${intentResult.intent} geminiMs=${geminiDurationMs} totalMs=${totalMs} err=${safeErrMsg}`);
+    console.error(
+      `[JIVEXA AI Latency] status=error primaryModel=${configuredModel} lastModel=${usedModel} intent=${intentResult.intent} geminiMs=${geminiDurationMs} totalMs=${totalMs} err=${safeErrMsg}`
+    );
 
-    if (lastApiErr.message && lastApiErr.message.includes('timed out')) {
-      const timeoutText = 'AI_TIMEOUT: The response took too long. Please try again in a moment.';
+    if (apiErr?.message && apiErr.message.includes('timed out')) {
+      const timeoutText = "We're experiencing a temporary issue with our AI service. Please try again in a little while.";
       onChunk(timeoutText);
       return {
-        provider: 'JIVEXA Timeout Notice',
+        provider: 'JIVEXA Health AI',
         text: timeoutText,
         errorCode: 'AI_TIMEOUT',
+        modelUsed: usedModel,
+        primaryModel: configuredModel,
+        fallbackUsed,
+        metadata: { modelUsed: usedModel, primaryModel: configuredModel, fallbackUsed, fallbackReason },
         structuredData: createSafeFallback(cleanMessage, timeoutText),
         suggestions: [],
         timing: { totalMs, geminiMs: geminiDurationMs, ttftMs: geminiTtftMs || 0, contextMs }
       };
     }
 
-    throw lastApiErr;
+    throw apiErr;
   }
 
   // 7. Post-Generation Validation & Safety Audit
@@ -543,11 +509,21 @@ const executeClinicalAiPipeline = async ({
   const totalMs = Math.round((performance.now() - pipelineStart) * 100) / 100;
 
   console.log(
-    `[JIVEXA AI Latency] status=success model=${usedModel} intent=${intentResult.intent} clsMs=${classificationMs} ctxMs=${contextMs} ttftMs=${geminiTtftMs ?? geminiDurationMs} geminiMs=${geminiDurationMs} postMs=${postValidationMs} totalMs=${totalMs} promptChars=${systemInstruction.length} outputChars=${finalSafeText.length} chunks=${streamedChunks}`
+    `[JIVEXA AI Latency] status=success model=${usedModel} fallbackUsed=${fallbackUsed} intent=${intentResult.intent} clsMs=${classificationMs} ctxMs=${contextMs} ttftMs=${geminiTtftMs ?? geminiDurationMs} geminiMs=${geminiDurationMs} postMs=${postValidationMs} totalMs=${totalMs} promptChars=${systemInstruction.length} outputChars=${finalSafeText.length} chunks=${streamedChunks}`
   );
 
   return {
-    provider: `JIVEXA Health AI (${usedModel})`,
+    provider: 'JIVEXA Health AI',
+    modelUsed: usedModel,
+    primaryModel: configuredModel,
+    fallbackUsed,
+    fallbackReason,
+    metadata: {
+      modelUsed: usedModel,
+      primaryModel: configuredModel,
+      fallbackUsed,
+      fallbackReason
+    },
     text: finalSafeText,
     replaceText: finalSafeText,
     structuredData,

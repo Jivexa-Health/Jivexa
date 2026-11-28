@@ -74,7 +74,7 @@ export const getBackendUrls = (): string[] => {
   }
 
   const defaults = isLocalDev
-    ? ['http://localhost:4000', 'http://127.0.0.1:4000', '', 'https://jivexa-main.onrender.com']
+    ? ['http://127.0.0.1:4000', 'http://localhost:4000', '', 'https://jivexa-main.onrender.com']
     : ['https://jivexa-main.onrender.com'];
 
   for (const d of defaults) {
@@ -134,13 +134,17 @@ export const safeFetchWithFallback = async (
     const res = await safeFetchJson(fullUrl, options);
     lastResult = { ...res, usedUrl: baseUrl };
 
-    const isProxyGatewayError = res.status === 502 || res.status === 504;
+    const isProxyOffline503 =
+      res.status === 503 &&
+      typeof res.data?.error === 'string' &&
+      res.data.error.toLowerCase().includes('offline or unreachable');
+    const isProxyGatewayError = res.status === 502 || res.status === 504 || isProxyOffline503;
     if (res.status > 0 && !isProxyGatewayError) {
       return lastResult;
     }
   }
 
-  if (lastResult.status === 0 || lastResult.status === 502 || lastResult.status === 504) {
+  if (lastResult.status === 0 || lastResult.status === 502 || lastResult.status === 503 || lastResult.status === 504) {
     lastResult = {
       ok: false,
       status: lastResult.status || 0,

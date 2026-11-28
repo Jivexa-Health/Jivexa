@@ -8,6 +8,7 @@ const mongoose = require('mongoose');
 
 const { connectDB, isMongoConfigured, checkDatabaseHealth, isDatabaseConnected } = require('./config/db');
 const { MongoDb } = require('./services/mongoDbService');
+const { initializeSuperAdmin } = require('./services/adminBootstrapService');
 
 const app = express();
 
@@ -73,6 +74,34 @@ app.use((err, req, res, next) => {
 
 app.use(cookieParser());
 
+// Security Headers & Recursive NoSQL Operator Sanitization
+const sanitizeObjectKeys = (val) => {
+  if (!val || typeof val !== 'object') return val;
+  if (Array.isArray(val)) return val.map(sanitizeObjectKeys);
+  const clean = {};
+  for (const [k, v] of Object.entries(val)) {
+    if (k.startsWith('$') || k === '__proto__' || k === 'constructor' || k === 'prototype') {
+      continue;
+    }
+    clean[k] = sanitizeObjectKeys(v);
+  }
+  return clean;
+};
+
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-XSS-Protection', '1; mode=block');
+  if (req.body && typeof req.body === 'object') {
+    req.body = sanitizeObjectKeys(req.body);
+  }
+  if (req.query && typeof req.query === 'object') {
+    req.query = sanitizeObjectKeys(req.query);
+  }
+  next();
+});
+
 // Database connection guard middleware for auth endpoints
 const requireDbConnection = (req, res, next) => {
   if (!isDatabaseConnected() && (!MongoDb || !MongoDb.isAvailable || !MongoDb.isAvailable())) {
@@ -92,6 +121,7 @@ app.use('/user', requireDbConnection, authRoutes);
 app.use('/api/doctors', requireDbConnection, require('./routes/doctorRoutes'));
 app.use('/api/doctor', requireDbConnection, require('./routes/doctorAuthRoutes'));
 app.use('/api/admin', requireDbConnection, require('./routes/adminRoutes'));
+app.use('/api/support', requireDbConnection, require('./routes/supportRoutes'));
 app.use('/api/health-id', require('./routes/healthIdRoutes'));
 app.use('/api/appointments', require('./routes/appointmentRoutes'));
 app.use('/api/prescriptions', require('./routes/prescriptionRoutes'));
@@ -205,8 +235,8 @@ const startServer = async () => {
       );
     };
 
-    const bindHost = HOST || '0.0.0.0';
-    const server = app.listen(PORT, bindHost, listenCallback);
+    const bindHost = HOST && HOST !== '0.0.0.0' ? HOST : undefined;
+    const server = bindHost ? app.listen(PORT, bindHost, listenCallback) : app.listen(PORT, listenCallback);
 
     server.on('error', (err) => {
       if (err.code === 'EADDRINUSE') {
@@ -239,9 +269,19 @@ const startServer = async () => {
         if (!isDatabaseConnected()) {
           console.warn('[MongoDB] Failed to connect to MongoDB after 3 attempts. Server will run in degraded mode.');
         }
+        // Bootstrap Super Admin if configured via ADMIN_EMAIL & ADMIN_PASSWORD
+        const bootstrapRes = await initializeSuperAdmin();
+        if (bootstrapRes.initialized) {
+          console.log(`[JIVEXA Admin] Super Admin bootstrap ${bootstrapRes.action}.`);
+        }
       })();
     } else {
       console.warn('[MongoDB] Database URI (MONGO_URI / MONGO_URL) is not set in backend/.env. Server will run in degraded mode until configured.');
+      initializeSuperAdmin().then((bootstrapRes) => {
+        if (bootstrapRes.initialized) {
+          console.log(`[JIVEXA Admin] Super Admin bootstrap ${bootstrapRes.action}.`);
+        }
+      }).catch(() => {});
     }
   } catch (error) {
     console.error('[JIVEXA Backend] Unexpected startup error:', error);

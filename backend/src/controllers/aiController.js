@@ -7,6 +7,14 @@
 const { performance } = require('perf_hooks');
 const { streamGeneralChatbot, streamReportChatbot, streamLiveAiResponse, analyzeReportWithAI, aiMetrics } = require('../services/aiService');
 const { getUserUsage, checkTokenLimit, recordTokenUsage, upgradeSubscription, FREE_TIER_TOKEN_LIMIT } = require('../services/tokenUsageService');
+const {
+  checkAndReserveReportAnalysis,
+  releaseReportAnalysisReservation,
+  checkAndIncrementChatbot,
+  checkAndIncrementReportChat,
+  recordServiceMetrics,
+  getFullUsageSummary
+} = require('../services/aiUsageService');
 const { MongoDb } = require('../services/mongoDbService');
 const { isDatabaseConnected } = require('../config/db');
 const User = require('../models/User');
@@ -112,6 +120,21 @@ const handleChatRequest = async (req, res) => {
     return res.status(429).json({
       error: 'Too many requests. Please wait a moment before sending another message.',
       rateLimited: true
+    });
+  }
+
+  // 1b. Daily Report Chat Limit Check (Resets at 12:00 AM IST)
+  const dailyReportChatCheck = await checkAndIncrementReportChat(userId);
+  if (!dailyReportChatCheck.allowed) {
+    return res.status(429).json({
+      error: dailyReportChatCheck.message,
+      errorCode: 'DAILY_REPORT_CHAT_LIMIT_EXCEEDED',
+      dailyLimitReached: true,
+      limit: dailyReportChatCheck.limit,
+      used: dailyReportChatCheck.used,
+      remaining: 0,
+      resetAt: dailyReportChatCheck.resetAt,
+      formattedReset: dailyReportChatCheck.formattedReset
     });
   }
 
@@ -247,7 +270,7 @@ const handleChatRequest = async (req, res) => {
       }
     }
 
-    console.log(`[JIVEXA Chat Request] requestMs=${totalRequestMs} geminiMs=${geminiMs} ttftMs=${aiResult.timing?.ttftMs ?? 0} status=${aiResult.errorCode || 'ok'}`);
+    console.log(`[JIVEXA Chat Request] requestMs=${totalRequestMs} geminiMs=${geminiMs} ttftMs=${aiResult.timing?.ttftMs ?? 0} usedModel=${aiResult.modelUsed || 'none'} fallbackUsed=${Boolean(aiResult.fallbackUsed)} status=${aiResult.errorCode || 'ok'}`);
 
     if (isResponseActive && !res.writableEnded) {
       res.end();
@@ -258,7 +281,7 @@ const handleChatRequest = async (req, res) => {
     aiMetrics.errors++;
     if (isResponseActive && !res.writableEnded) {
       res.write(`data: ${JSON.stringify({
-        error: 'AI_TEMPORARILY_UNAVAILABLE: JIVEXA Assistant is temporarily unavailable, please try again in a moment.',
+        error: "We're experiencing a temporary issue with our AI service. Please try again in a little while.",
         errorCode: 'AI_TEMPORARILY_UNAVAILABLE',
         suggestions: [],
         done: true
@@ -309,6 +332,21 @@ const handleReportChatRequest = async (req, res) => {
     return res.status(429).json({
       error: 'Too many requests. Please wait a moment before sending another message.',
       rateLimited: true
+    });
+  }
+
+  // 1b. Daily Report Chat Limit Check (Resets at 12:00 AM IST)
+  const dailyReportChatCheck = await checkAndIncrementReportChat(userId);
+  if (!dailyReportChatCheck.allowed) {
+    return res.status(429).json({
+      error: dailyReportChatCheck.message,
+      errorCode: 'DAILY_REPORT_CHAT_LIMIT_EXCEEDED',
+      dailyLimitReached: true,
+      limit: dailyReportChatCheck.limit,
+      used: dailyReportChatCheck.used,
+      remaining: 0,
+      resetAt: dailyReportChatCheck.resetAt,
+      formattedReset: dailyReportChatCheck.formattedReset
     });
   }
 
@@ -381,8 +419,14 @@ const handleReportChatRequest = async (req, res) => {
       userProfile
     );
 
-    // Record token usage
+    // Record token usage and daily metrics
     const updatedUsage = recordTokenUsage(userId, aiResult.inputTokens, aiResult.outputTokens);
+    recordServiceMetrics(userId, 'REPORT_CHAT', {
+      inputTokens: aiResult.inputTokens,
+      outputTokens: aiResult.outputTokens,
+      exactRecorded: Boolean(aiResult.exactRecorded),
+      modelUsed: aiResult.modelUsed || 'gemini-2.5-flash'
+    }).catch(() => {});
 
     // Send final payload
     if (isResponseActive && !res.writableEnded) {
@@ -398,12 +442,13 @@ const handleReportChatRequest = async (req, res) => {
       })}\n\n`);
       res.end();
     }
+    console.log(`[JIVEXA Report Chat] usedModel=${aiResult.modelUsed || 'none'} fallbackUsed=${Boolean(aiResult.fallbackUsed)} status=${aiResult.errorCode || 'ok'}`);
   } catch (error) {
     console.error('[JIVEXA Report Chat Controller Error]', error.message);
     aiMetrics.errors++;
     if (isResponseActive && !res.writableEnded) {
       res.write(`data: ${JSON.stringify({
-        error: 'AI_TEMPORARILY_UNAVAILABLE: JIVEXA Report Assistant is temporarily unavailable, please try again in a moment.',
+        error: "We're experiencing a temporary issue with our AI service. Please try again in a little while.",
         errorCode: 'AI_TEMPORARILY_UNAVAILABLE',
         suggestions: [],
         done: true
@@ -427,8 +472,40 @@ const handleAnalyzeReport = async (req, res) => {
     return res.status(400).json({ error: 'Document text exceeds maximum size limit of 50,000 characters' });
   }
 
+  // 1. Enforce Daily Report Analysis Limit (3 reports/user/day, resets at 12:00 AM IST)
+  // Deduplication check: Same report analyzed on the same IST day does not consume additional allowance
+  const usageUserId = patientId || `anonymous_${req.ip || 'local'}`;
+  const reportReservation = await checkAndReserveReportAnalysis(usageUserId, documentText);
+  if (!reportReservation.allowed) {
+    return res.status(429).json({
+      error: reportReservation.message,
+      errorCode: 'DAILY_REPORT_LIMIT_EXCEEDED',
+      dailyLimitReached: true,
+      limit: reportReservation.limit,
+      used: reportReservation.used,
+      remaining: 0,
+      resetAt: reportReservation.resetAt,
+      formattedReset: reportReservation.formattedReset
+    });
+  }
+
   try {
     const analysisResult = await analyzeReportWithAI(documentText, fileName, patientName);
+
+    // If report is rejected as invalid/fake non-medical document before clinical analysis, release the reservation
+    if (analysisResult.isValidReport === false) {
+      if (!reportReservation.isDuplicate) {
+        await releaseReportAnalysisReservation(usageUserId, reportReservation.hash).catch(() => {});
+      }
+    } else {
+      // Record actual token metrics and model used
+      recordServiceMetrics(usageUserId, 'REPORT_ANALYZER', {
+        inputTokens: analysisResult.inputTokens,
+        outputTokens: analysisResult.outputTokens,
+        exactRecorded: Boolean(analysisResult.exactRecorded),
+        modelUsed: analysisResult.modelUsed || 'gemini-2.5-flash'
+      }).catch(() => {});
+    }
 
     // Auto-save to MongoDB Atlas if user is authenticated and DB is connected
     let savedReport = null;
@@ -736,18 +813,27 @@ const deleteMedicalReport = async (req, res) => {
 };
 
 /**
- * Get User Token Usage & Subscription Status
+ * Get User Daily AI Usage, Token Metrics & Subscription Status
+ * Returns granular IST-aligned daily limits for Report Analysis, Chatbot, and Report Chat
  */
-const getUserUsageStats = (req, res) => {
-  const userId = req.user?.id || req.query.userId || 'anonymous_user';
-  const usage = getUserUsage(userId);
-  res.json({
-    userId,
-    tokensUsedThisPeriod: usage.tokensUsedThisPeriod,
-    maxTokens: FREE_TIER_TOKEN_LIMIT,
-    subscriptionStatus: usage.subscriptionStatus,
-    periodResetDate: usage.periodResetDate
-  });
+const getUserUsageStats = async (req, res) => {
+  try {
+    const userId = req.user ? String(req.user._id || req.user.id) : (req.query.userId || 'anonymous_user');
+    const legacyUsage = getUserUsage(userId);
+    const dailySummary = await getFullUsageSummary(userId);
+
+    res.json({
+      ...dailySummary,
+      // Legacy backward-compatibility fields
+      tokensUsedThisPeriod: legacyUsage.tokensUsedThisPeriod,
+      maxTokens: FREE_TIER_TOKEN_LIMIT,
+      subscriptionStatus: legacyUsage.subscriptionStatus,
+      periodResetDate: legacyUsage.periodResetDate
+    });
+  } catch (error) {
+    console.error('[AI Controller Get Usage Stats Error]:', error);
+    res.status(500).json({ error: 'Failed to retrieve AI usage statistics' });
+  }
 };
 
 /**

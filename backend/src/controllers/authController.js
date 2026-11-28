@@ -117,6 +117,13 @@ const registerUser = async (req, res) => {
 
     const { name, age, email, password, role } = validationResult.data;
     const userRole = (role || 'PATIENT').toUpperCase();
+    if (userRole === 'ADMIN') {
+      return res.status(403).json({
+        success: false,
+        error: 'Public administrator registration is disabled. Admin accounts can only be provisioned by an authorized Super Admin.',
+        message: 'Public administrator registration is disabled. Admin accounts can only be provisioned by an authorized Super Admin.'
+      });
+    }
     if (userRole === 'AMBULANCE_PARTNER' || userRole === 'PHARMACY') {
       return res.status(403).json({
         success: false,
@@ -564,6 +571,24 @@ const loginUser = async (req, res) => {
       });
     }
 
+    // Check suspended status
+    if (user.accountStatus === 'SUSPENDED') {
+      await recordAuditLog({
+        actorId: user._id || user.id,
+        actorRole: user.role,
+        action: 'SUSPENDED_LOGIN_BLOCKED',
+        targetType: 'User',
+        targetId: user._id || user.id,
+        details: { email: cleanEmail },
+        req
+      });
+      return res.status(403).json({
+        success: false,
+        error: 'Your account has been suspended by an administrator. Please contact support.',
+        message: 'Your account has been suspended by an administrator.'
+      });
+    }
+
     // Check brute-force lockout
     if (user.isLocked()) {
       const remainingMins = Math.ceil((new Date(user.lockUntil).getTime() - Date.now()) / (60 * 1000));
@@ -580,12 +605,30 @@ const loginUser = async (req, res) => {
       if (user.failedLoginAttempts >= MAX_FAILED_LOGINS) {
         user.lockUntil = new Date(Date.now() + LOCK_TIME_MS);
         await user.save();
+        await recordAuditLog({
+          actorId: user._id || user.id,
+          actorRole: user.role,
+          action: `${user.role}_LOGIN_LOCKED`,
+          targetType: 'User',
+          targetId: user._id || user.id,
+          details: { email: cleanEmail, reason: 'MAX_FAILED_ATTEMPTS' },
+          req
+        });
         return res.status(423).json({
           success: false,
           error: 'Account locked due to 5 consecutive failed login attempts. Please try again in 15 minutes.'
         });
       }
       await user.save();
+      await recordAuditLog({
+        actorId: user._id || user.id,
+        actorRole: user.role,
+        action: `${user.role}_LOGIN_FAILED`,
+        targetType: 'User',
+        targetId: user._id || user.id,
+        details: { email: cleanEmail, attempts: user.failedLoginAttempts },
+        req
+      });
       return res.status(401).json({
         success: false,
         error: 'Invalid email or password credentials',

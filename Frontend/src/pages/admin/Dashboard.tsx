@@ -1,44 +1,62 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Toast } from '../../components/ui/Toast';
-import { Shield, Users, Calendar, Activity, Check, AlertOctagon, Heart, Terminal, Stethoscope } from 'lucide-react';
+import { Shield, Users, Calendar, Activity, Check, AlertOctagon, Heart, Terminal, Stethoscope, RefreshCw } from 'lucide-react';
+import { adminListUsersApi, adminUpdateUserStatusApi, adminGetMetricsApi } from '../../services/doctorService';
 
-interface MockUserAdmin {
+interface UserAdminRecord {
   id: string;
   name: string;
   email: string;
-  role: 'PATIENT' | 'DOCTOR' | 'PHARMACY' | 'ADMIN';
+  role: 'PATIENT' | 'DOCTOR' | 'PHARMACY' | 'ADMIN' | 'AMBULANCE_PARTNER';
   status: 'Active' | 'Suspended';
 }
 
 export const AdminDashboard: React.FC = () => {
-  const [usersList, setUsersList] = useState<MockUserAdmin[]>([
-    { id: 'usr_1', name: 'Mayank Gangwar', email: 'patient@jivexa.in', role: 'PATIENT', status: 'Active' },
-    { id: 'usr_2', name: 'Dr. Anand Sen', email: 'doctor@jivexa.in', role: 'DOCTOR', status: 'Active' },
-    { id: 'usr_3', name: 'Jivexa Pharmacy Hub', email: 'pharmacy@jivexa.in', role: 'PHARMACY', status: 'Active' },
-    { id: 'usr_4', name: 'System Root Admin', email: 'admin@jivexa.in', role: 'ADMIN', status: 'Active' },
-    { id: 'usr_5', name: 'Amit Gangwar', email: 'amit@gmail.com', role: 'PATIENT', status: 'Active' },
-    { id: 'usr_6', name: 'Dr. Priya Sharma', email: 'priya@jivexa.in', role: 'DOCTOR', status: 'Active' }
-  ]);
-
+  const [usersList, setUsersList] = useState<UserAdminRecord[]>([]);
+  const [metrics, setMetrics] = useState<any>(null);
+  const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [toastMsg, setToastMsg] = useState('');
 
-  const handleToggleStatus = (id: string, currentStatus: string) => {
-    const nextStatus = currentStatus === 'Active' ? 'Suspended' as const : 'Active' as const;
-    const updated = usersList.map((u) => u.id === id ? { ...u, status: nextStatus } : u);
-    setUsersList(updated);
-    
-    const targetUser = usersList.find((u) => u.id === id);
-    setToastMsg(`User account for ${targetUser?.name} is now: ${nextStatus.toUpperCase()}`);
-  };
+  const loadData = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const [usersRes, metricsRes] = await Promise.all([
+        adminListUsersApi(),
+        adminGetMetricsApi()
+      ]);
 
-  const securityLogs = [
-    { time: '23:14:02', message: 'Database at-rest encryption validation: PASSED', type: 'info' },
-    { time: '22:45:10', message: 'Digital signature authenticated for prescription pres_1', type: 'success' },
-    { time: '20:10:45', message: 'Backup synchronization completed successfully', type: 'info' },
-    { time: '18:30:12', message: 'API validation test for /api/health-records: code 200', type: 'info' }
-  ];
+      if (usersRes.success && Array.isArray(usersRes.users)) {
+        setUsersList(usersRes.users);
+      }
+      if (metricsRes.success) {
+        if (metricsRes.stats) setMetrics(metricsRes.stats);
+        if (metricsRes.auditLogs) setAuditLogs(metricsRes.auditLogs);
+      }
+    } catch (e) {
+      console.warn('[Admin Dashboard] Failed to load data:', e);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const handleToggleStatus = async (id: string, currentStatus: string) => {
+    const nextStatus = currentStatus === 'Active' ? 'Suspended' : 'Active';
+    const res = await adminUpdateUserStatusApi(id, nextStatus);
+    if (res.success) {
+      setUsersList((prev) => prev.map((u) => u.id === id ? { ...u, status: nextStatus } : u));
+      const targetUser = usersList.find((u) => u.id === id);
+      setToastMsg(`User account for ${targetUser?.name || 'user'} is now: ${nextStatus.toUpperCase()}`);
+    } else {
+      setToastMsg(`Error: ${res.error || 'Failed to update user status'}`);
+    }
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
@@ -51,25 +69,31 @@ export const AdminDashboard: React.FC = () => {
             Platform metrics, registered user audits, and compliance logs.
           </p>
         </div>
-        <a 
-          href="#/admin/doctors"
-          style={{
-            backgroundColor: 'var(--primary)',
-            color: 'white',
-            borderRadius: '12px',
-            padding: '12px 24px',
-            fontWeight: 800,
-            fontSize: '0.9rem',
-            textDecoration: 'none',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            boxShadow: '0 4px 14px rgba(15, 118, 110, 0.3)'
-          }}
-        >
-          <Stethoscope size={18} />
-          Practo Doctor Verification Admin
-        </a>
+        <div style={{ display: 'flex', gap: '10px' }}>
+          <Button variant="outline" onClick={loadData}>
+            <RefreshCw size={15} className={isLoading ? 'animate-spin' : ''} />
+            Refresh
+          </Button>
+          <a 
+            href="#/admin/doctors"
+            style={{
+              backgroundColor: 'var(--primary)',
+              color: 'white',
+              borderRadius: '12px',
+              padding: '12px 24px',
+              fontWeight: 800,
+              fontSize: '0.9rem',
+              textDecoration: 'none',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              boxShadow: '0 4px 14px rgba(15, 118, 110, 0.3)'
+            }}
+          >
+            <Stethoscope size={18} />
+            Doctor Verification Admin
+          </a>
+        </div>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '20px' }} className="grid-2-mobile">
@@ -79,7 +103,7 @@ export const AdminDashboard: React.FC = () => {
           </div>
           <div>
             <span style={{ fontSize: '0.75rem', color: 'var(--text-light)', fontWeight: 600 }}>TOTAL USERS</span>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: 700, marginTop: '2px' }}>{usersList.length}</h3>
+            <h3 style={{ fontSize: '1.25rem', fontWeight: 700, marginTop: '2px' }}>{metrics?.totalUsers ?? usersList.length}</h3>
           </div>
         </div>
 
@@ -89,7 +113,7 @@ export const AdminDashboard: React.FC = () => {
           </div>
           <div>
             <span style={{ fontSize: '0.75rem', color: 'var(--text-light)', fontWeight: 600 }}>CLINIC APPTS</span>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: 700, marginTop: '2px' }}>24</h3>
+            <h3 style={{ fontSize: '1.25rem', fontWeight: 700, marginTop: '2px' }}>{metrics?.appointments?.total ?? 0}</h3>
           </div>
         </div>
 
@@ -98,8 +122,10 @@ export const AdminDashboard: React.FC = () => {
             <Shield size={20} />
           </div>
           <div>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-light)', fontWeight: 600 }}>DATA SECURITY</span>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: 700, marginTop: '2px', color: 'var(--secondary)' }}>COMPLIANT</h3>
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-light)', fontWeight: 600 }}>VERIFIED DOCTORS</span>
+            <h3 style={{ fontSize: '1.25rem', fontWeight: 700, marginTop: '2px', color: 'var(--secondary)' }}>
+              {metrics?.approvedDoctors ?? 0} / {metrics?.doctors ?? 0}
+            </h3>
           </div>
         </div>
 
@@ -108,7 +134,7 @@ export const AdminDashboard: React.FC = () => {
             <Activity size={20} />
           </div>
           <div>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-light)', fontWeight: 600 }}>SYS HEARTS</span>
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-light)', fontWeight: 600 }}>SYS HEALTH</span>
             <h3 style={{ fontSize: '1.25rem', fontWeight: 700, marginTop: '2px', color: 'var(--secondary)' }}>99.9%</h3>
           </div>
         </div>
@@ -130,46 +156,54 @@ export const AdminDashboard: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {usersList.map((usr) => (
-                  <tr key={usr.id} style={{ borderBottom: '1px solid var(--border)' }}>
-                    <td style={{ padding: '12px 18px', fontWeight: 600 }}>{usr.name}</td>
-                    <td style={{ padding: '12px 18px', color: 'var(--text-muted)' }}>{usr.email}</td>
-                    <td style={{ padding: '12px 18px' }}>
-                      <span style={{ fontSize: '0.7rem', fontWeight: 600 }}>{usr.role}</span>
-                    </td>
-                    <td style={{ padding: '12px 18px' }}>
-                      <span style={{
-                        fontSize: '0.72rem',
-                        fontWeight: 700,
-                        color: usr.status === 'Active' ? 'var(--secondary)' : 'var(--error)'
-                      }}>
-                        {usr.status}
-                      </span>
-                    </td>
-                    <td style={{ padding: '12px 18px' }}>
-                      {usr.role !== 'ADMIN' && (
-                        <button
-                          onClick={() => handleToggleStatus(usr.id, usr.status)}
-                          style={{
-                            background: 'transparent',
-                            border: '1px solid var(--border)',
-                            borderRadius: '4px',
-                            padding: '4px 10px',
-                            fontSize: '0.72rem',
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                            color: usr.status === 'Active' ? 'var(--error)' : 'var(--secondary)',
-                            transition: 'all var(--transition-fast)'
-                          }}
-                          onMouseOver={(e) => e.currentTarget.style.backgroundColor = 'var(--surface-raised)'}
-                          onMouseOut={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
-                        >
-                          {usr.status === 'Active' ? 'Suspend' : 'Activate'}
-                        </button>
-                      )}
+                {usersList.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                      {isLoading ? 'Loading users...' : 'No users found'}
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  usersList.map((usr) => (
+                    <tr key={usr.id} style={{ borderBottom: '1px solid var(--border)' }}>
+                      <td style={{ padding: '12px 18px', fontWeight: 600 }}>{usr.name}</td>
+                      <td style={{ padding: '12px 18px', color: 'var(--text-muted)' }}>{usr.email}</td>
+                      <td style={{ padding: '12px 18px' }}>
+                        <span style={{ fontSize: '0.7rem', fontWeight: 600 }}>{usr.role}</span>
+                      </td>
+                      <td style={{ padding: '12px 18px' }}>
+                        <span style={{
+                          fontSize: '0.72rem',
+                          fontWeight: 700,
+                          color: usr.status === 'Active' ? 'var(--secondary)' : 'var(--error)'
+                        }}>
+                          {usr.status}
+                        </span>
+                      </td>
+                      <td style={{ padding: '12px 18px' }}>
+                        {usr.role !== 'ADMIN' && (
+                          <button
+                            onClick={() => handleToggleStatus(usr.id, usr.status)}
+                            style={{
+                              background: 'transparent',
+                              border: '1px solid var(--border)',
+                              borderRadius: '4px',
+                              padding: '4px 10px',
+                              fontSize: '0.72rem',
+                              fontWeight: 600,
+                              cursor: 'pointer',
+                              color: usr.status === 'Active' ? 'var(--error)' : 'var(--secondary)',
+                              transition: 'all var(--transition-fast)'
+                            }}
+                            onMouseOver={(e) => e.currentTarget.style.backgroundColor = 'var(--surface-raised)'}
+                            onMouseOut={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
+                          >
+                            {usr.status === 'Active' ? 'Suspend' : 'Activate'}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -178,16 +212,23 @@ export const AdminDashboard: React.FC = () => {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <h3 style={{ fontSize: '1.1rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Terminal size={18} />
-            <span>Security logs terminal</span>
+            <span>Audit & Compliance Activity</span>
           </h3>
-          <Card bodyStyle={{ backgroundColor: 'var(--text-main)', color: '#10b981', fontFamily: 'monospace', fontSize: '0.8rem', padding: '16px' }}>
+          <Card bodyStyle={{ backgroundColor: 'var(--text-main)', color: '#10b981', fontFamily: 'monospace', fontSize: '0.8rem', padding: '16px', maxHeight: '420px', overflowY: 'auto' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {securityLogs.map((log, idx) => (
-                <div key={idx} style={{ borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '6px' }}>
-                  <span style={{ color: 'rgba(255,255,255,0.4)', marginRight: '8px' }}>[{log.time}]</span>
-                  <span>{log.message}</span>
-                </div>
-              ))}
+              {auditLogs.length === 0 ? (
+                <div>No recent activity logs recorded yet.</div>
+              ) : (
+                auditLogs.map((log, idx) => (
+                  <div key={idx} style={{ borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '6px' }}>
+                    <span style={{ color: 'rgba(255,255,255,0.4)', marginRight: '8px' }}>
+                      [{log.createdAt ? new Date(log.createdAt).toLocaleTimeString() : 'LOG'}]
+                    </span>
+                    <span style={{ color: '#38bdf8', marginRight: '6px' }}>[{log.action}]</span>
+                    <span>Role: {log.actorRole} • Target: {log.targetType || 'User'}</span>
+                  </div>
+                ))
+              )}
             </div>
           </Card>
         </div>

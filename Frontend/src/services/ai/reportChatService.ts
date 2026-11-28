@@ -141,37 +141,32 @@ export const sendReportChatMessage = async (
         timestamp,
         provider: 'JIVEXA Security Guardrail'
       };
-    } else if (res.status === 503) {
+    } else if (res.status >= 429) {
       return {
         id: `msg_rep_err_${Date.now()}`,
         sender: 'ai',
-        text: '⚠️ AI_NOT_CONFIGURED: JIVEXA Medical Report Assistant is not configured on the backend. Please ensure GEMINI_REPORT_API_KEY is configured in backend/.env to enable live clinical report consultations.',
+        text: "We're experiencing a temporary issue with our AI service. Please try again in a little while.",
         timestamp,
-        provider: 'JIVEXA Configuration Notice'
+        provider: 'JIVEXA Report AI'
       };
     }
   } catch (backendErr: any) {
     console.warn('[Report Chat] Backend Gemini call failed or offline:', backendErr);
-    const isNetworkOffline = backendErr?.message?.includes('fetch') || backendErr?.name === 'TypeError';
-    const errorText = isNetworkOffline
-      ? `⚠️ Backend Service Offline: Unable to connect to the backend server at ${backendUrl} (${backendErr?.message || 'Network Error'}). Please verify that the backend server is running with 'npm run dev' on port 4000.`
-      : `⚠️ Report Assistant Unavailable: ${backendErr?.message || 'An error occurred while connecting to the AI service'}.`;
-
     return {
       id: `msg_rep_err_${Date.now()}`,
       sender: 'ai',
-      text: errorText,
+      text: "We're experiencing a temporary issue with our AI service. Please try again in a little while.",
       timestamp,
-      provider: 'JIVEXA Connection Notice'
+      provider: 'JIVEXA Report AI'
     };
   }
 
-  // 2. Truthful Error Fallback - No Fake or Hardcoded Advice
+  // 2. Truthful User-Friendly Fallback
   return {
     id: `msg_rep_err_${Date.now()}`,
     sender: 'ai',
-    text: '⚠️ AI_NOT_CONFIGURED: The AI Report Assistant requires an active GEMINI_REPORT_API_KEY on the backend to provide clinical discussions. Please configure this key in backend/.env to enable live analysis.',
+    text: "We're experiencing a temporary issue with our AI service. Please try again in a little while.",
     timestamp,
-    provider: 'JIVEXA Error Notice'
+    provider: 'JIVEXA Report AI'
   };
 };

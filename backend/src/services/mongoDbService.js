@@ -13,6 +13,10 @@ const Conversation = require('../models/Conversation');
 const MedicalReport = require('../models/MedicalReport');
 const Session = require('../models/Session');
 const AuditLog = require('../models/AuditLog');
+const SupportTicket = require('../models/SupportTicket');
+const PlatformNotification = require('../models/PlatformNotification');
+const SystemSetting = require('../models/SystemSetting');
+const AiDailyUsage = require('../models/AiDailyUsage');
 const {
   connectDB,
   disconnectDB,
@@ -34,7 +38,10 @@ const localStore = {
   ambulanceRequests: [],
   conversations: [],
   medicalReports: [],
-  auditLogs: []
+  auditLogs: [],
+  supportTickets: [],
+  platformNotifications: [],
+  systemSettings: []
 };
 
 // Safe bootstrap from file if available
@@ -118,6 +125,10 @@ const wrapUserDoc = (raw) => {
       emailVerified: Boolean(this.emailVerified),
       verified: Boolean(this.verified),
       accountStatus: this.accountStatus || 'ACTIVE',
+      ...(this.role === 'ADMIN' ? {
+        adminRole: this.adminRole || 'SUPER_ADMIN',
+        adminPermissions: Array.isArray(this.adminPermissions) ? this.adminPermissions : undefined
+      } : {}),
       doctorVerification: this.role === 'DOCTOR' ? (this.doctorVerification || null) : null,
       notificationPreferences: this.notificationPreferences || { inApp: true, email: true, appointmentReminders: true },
       privacySettings: this.privacySettings || { shareHealthSummaryOnBooking: false, allowEmergencyLookup: true, consentLogsEnabled: true },
@@ -1097,6 +1108,187 @@ const MongoDb = {
         .filter((log) => matchesFilter(log, filter))
         .reverse()
         .slice(0, 100);
+    }
+  },
+
+  // --- SUPPORT TICKETS ---
+  supportTickets: {
+    async create(data) {
+      if (isDatabaseConnected()) {
+        try {
+          return await SupportTicket.create(data);
+        } catch (err) {}
+      }
+      const payload = {
+        ...data,
+        _id: String(data._id || `tkt_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`),
+        ticketNumber: data.ticketNumber || `JVX-TKT-${Math.floor(100000 + Math.random() * 900000)}`,
+        createdAt: new Date(),
+        updatedAt: new Date()
+      };
+      payload.id = payload._id;
+      localStore.supportTickets.push(payload);
+      persistLocalStore();
+      return payload;
+    },
+
+    async find(filter = {}) {
+      if (isDatabaseConnected()) {
+        try {
+          return await SupportTicket.find(filter).sort({ createdAt: -1 }).limit(200);
+        } catch (err) {}
+      }
+      return [...localStore.supportTickets]
+        .filter((t) => matchesFilter(t, filter))
+        .reverse()
+        .slice(0, 200);
+    },
+
+    async findById(id) {
+      if (!id) return null;
+      if (isDatabaseConnected()) {
+        try {
+          return await SupportTicket.findOne({ _id: String(id) });
+        } catch (err) {}
+      }
+      return localStore.supportTickets.find((t) => String(t._id || t.id) === String(id)) || null;
+    },
+
+    async findOneAndUpdate(filter, update) {
+      if (isDatabaseConnected()) {
+        try {
+          return await SupportTicket.findOneAndUpdate(filter, update, { new: true });
+        } catch (err) {}
+      }
+      const idx = localStore.supportTickets.findIndex((t) => matchesFilter(t, filter));
+      if (idx === -1) return null;
+      if (update.$set) {
+        Object.assign(localStore.supportTickets[idx], update.$set, { updatedAt: new Date() });
+      }
+      persistLocalStore();
+      return localStore.supportTickets[idx];
+    }
+  },
+
+  // --- PLATFORM NOTIFICATIONS ---
+  platformNotifications: {
+    async create(data) {
+      if (isDatabaseConnected()) {
+        try {
+          return await PlatformNotification.create(data);
+        } catch (err) {}
+      }
+      const payload = {
+        ...data,
+        _id: String(data._id || `notif_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`),
+        createdAt: new Date(),
+        updatedAt: new Date()
+      };
+      payload.id = payload._id;
+      localStore.platformNotifications.push(payload);
+      if (localStore.platformNotifications.length > 200) {
+        localStore.platformNotifications = localStore.platformNotifications.slice(-200);
+      }
+      persistLocalStore();
+      return payload;
+    },
+
+    async find(filter = {}) {
+      if (isDatabaseConnected()) {
+        try {
+          return await PlatformNotification.find(filter).sort({ createdAt: -1 }).limit(100);
+        } catch (err) {}
+      }
+      return [...localStore.platformNotifications]
+        .filter((n) => matchesFilter(n, filter))
+        .reverse()
+        .slice(0, 100);
+    },
+
+    async findOneAndUpdate(filter, update) {
+      if (isDatabaseConnected()) {
+        try {
+          return await PlatformNotification.findOneAndUpdate(filter, update, { new: true });
+        } catch (err) {}
+      }
+      const idx = localStore.platformNotifications.findIndex((n) => matchesFilter(n, filter));
+      if (idx === -1) return null;
+      if (update.$set) {
+        Object.assign(localStore.platformNotifications[idx], update.$set, { updatedAt: new Date() });
+      }
+      persistLocalStore();
+      return localStore.platformNotifications[idx];
+    },
+
+    async deleteOne(filter) {
+      if (isDatabaseConnected()) {
+        try {
+          const res = await PlatformNotification.deleteOne(filter);
+          return res.deletedCount > 0;
+        } catch (err) {}
+      }
+      const before = localStore.platformNotifications.length;
+      localStore.platformNotifications = localStore.platformNotifications.filter((n) => !matchesFilter(n, filter));
+      persistLocalStore();
+      return localStore.platformNotifications.length < before;
+    }
+  },
+
+  // --- SYSTEM SETTINGS ---
+  systemSettings: {
+    async get() {
+      const defaults = {
+        _id: 'global_platform_settings',
+        maintenanceMode: false,
+        maintenanceMessage: '',
+        allowDoctorRegistration: true,
+        allowPatientRegistration: true,
+        requireNmcVerification: true,
+        sessionTimeoutMinutes: 10080,
+        updatedBy: ''
+      };
+      if (isDatabaseConnected()) {
+        try {
+          let doc = await SystemSetting.findOne({ _id: 'global_platform_settings' });
+          if (!doc) {
+            doc = await SystemSetting.create(defaults);
+          }
+          return doc;
+        } catch (err) {}
+      }
+      if (localStore.systemSettings.length === 0) {
+        localStore.systemSettings.push({ ...defaults, updatedAt: new Date() });
+        persistLocalStore();
+      }
+      return localStore.systemSettings[0];
+    },
+
+    async update(updates = {}) {
+      if (isDatabaseConnected()) {
+        try {
+          return await SystemSetting.findOneAndUpdate(
+            { _id: 'global_platform_settings' },
+            { $set: updates },
+            { new: true, upsert: true }
+          );
+        } catch (err) {}
+      }
+      const current = await this.get();
+      Object.assign(current, updates, { updatedAt: new Date() });
+      persistLocalStore();
+      return current;
+    }
+  },
+
+  // --- AI DAILY USAGE AGGREGATION ---
+  aiDailyUsage: {
+    async find(filter = {}) {
+      if (isDatabaseConnected()) {
+        try {
+          return await AiDailyUsage.find(filter).sort({ dateKey: -1 }).limit(100).lean();
+        } catch (err) {}
+      }
+      return [];
     }
   }
 };

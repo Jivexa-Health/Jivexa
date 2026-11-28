@@ -76,12 +76,29 @@ const config = {
     }
   },
 
+  // Feature Flags & Daily AI Limits
+  aiUsage: {
+    dailyReportAnalysisLimit: parseInt(process.env.DAILY_REPORT_ANALYSIS_LIMIT, 10) || 3,
+    dailyChatbotLimit: parseInt(process.env.DAILY_CHATBOT_LIMIT, 10) || 30,
+    dailyReportChatLimit: parseInt(process.env.DAILY_REPORT_CHAT_LIMIT, 10) || 20
+  },
+
   // Authentication & Security
   auth: {
     jwtSecret: cleanString(process.env.JWT_SECRET) || 'jivexa_health_jwt_secret_key_2026_super_secure_auth_token_string',
     isDefaultJwtSecret: !process.env.JWT_SECRET,
     otpEnabled: cleanString(process.env.OTP_ENABLED) === 'true',
     patientMvpOnly: cleanString(process.env.PATIENT_MVP_ONLY) === 'true'
+  },
+
+  // Centralized Super Admin Bootstrap (from environment variables only; never logged)
+  admin: {
+    email: cleanString(process.env.ADMIN_EMAIL).toLowerCase(),
+    password: cleanString(process.env.ADMIN_PASSWORD),
+    name: cleanString(process.env.ADMIN_NAME) || 'JIVEXA Super Admin',
+    isConfigured() {
+      return Boolean(this.email && this.password && this.email.includes('@') && this.password.length >= 8);
+    }
   },
 
   // AI Engine 1: Existing General Health Chatbot (Chatbot A)

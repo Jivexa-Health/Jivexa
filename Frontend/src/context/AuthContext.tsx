@@ -12,6 +12,7 @@ import {
   nodeAuthRemoveProfilePhoto,
   nodeAuthUpdateProfile
 } from '../services/nodeAuthService';
+import { adminLoginApi } from '../services/adminService';
 
 export type UserRole = 'PATIENT' | 'DOCTOR' | 'PHARMACY' | 'ADMIN' | 'AMBULANCE_PARTNER';
 
@@ -50,6 +51,8 @@ export interface User {
   professionalDetails?: any;
   vehicleDetails?: any;
   licenseDetails?: any;
+  adminRole?: string;
+  adminPermissions?: string[];
   avatarUrl?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -74,6 +77,7 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (email: string, password: string, role?: UserRole) => Promise<AuthActionResult>;
+  adminLogin: (email: string, password: string) => Promise<AuthActionResult>;
   signup: (email: string, name: string, role: UserRole, password?: string, extraFields?: Record<string, any>) => Promise<AuthActionResult>;
   verifyEmail: (code: string, email?: string) => Promise<AuthActionResult>;
   sendOTP: (email?: string) => Promise<AuthActionResult>;
@@ -110,6 +114,8 @@ const mapNodeUserToUser = (nodeUser: any): User => ({
   professionalDetails: nodeUser.professionalDetails,
   vehicleDetails: nodeUser.vehicleDetails,
   licenseDetails: nodeUser.licenseDetails,
+  adminRole: nodeUser.adminRole,
+  adminPermissions: nodeUser.adminPermissions,
   avatarUrl: nodeUser.avatarUrl || nodeUser.professionalDetails?.avatarUrl || nodeUser.usage?.avatarUrl || '',
   createdAt: nodeUser.createdAt || nodeUser.created_at,
   updatedAt: nodeUser.updatedAt || nodeUser.updated_at
@@ -466,6 +472,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const adminLogin = async (email: string, password: string): Promise<AuthActionResult> => {
+    setIsLoading(true);
+    const sanitizedEmail = email.toLowerCase().trim();
+    const sanitizedPassword = password;
+
+    if (!sanitizedEmail || !sanitizedPassword) {
+      setIsLoading(false);
+      return { success: false, error: 'Administrator email and password are required.' };
+    }
+
+    try {
+      const res = await adminLoginApi(sanitizedEmail, sanitizedPassword);
+      if (res.ok && res.data?.success && res.data?.user) {
+        const userProfile = mapNodeUserToUser(res.data.user);
+        setUser(userProfile);
+        localStorage.setItem('jivexa_session_user', JSON.stringify(userProfile));
+        setIsLoading(false);
+        return { success: true, role: userProfile.role };
+      }
+      setIsLoading(false);
+      return {
+        success: false,
+        error: res.data?.error || 'Invalid administrator credentials.'
+      };
+    } catch (err: any) {
+      setIsLoading(false);
+      return {
+        success: false,
+        error: err.message || 'Admin authentication service unavailable.'
+      };
+    }
+  };
+
   const logout = () => {
     nodeAuthLogout();
     setUser(null);
@@ -481,6 +520,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAuthenticated: !!user,
         isLoading,
         login,
+        adminLogin,
         signup,
         verifyEmail,
         sendOTP,

@@ -8,6 +8,7 @@
 const { PassThrough } = require('stream');
 const http = require('http');
 const { app } = require('./src/server');
+const { initializeSuperAdmin } = require('./src/services/adminBootstrapService');
 
 let passed = 0;
 let failed = 0;
@@ -112,11 +113,12 @@ async function runTests() {
     let patientToken = '';
 
     {
-      // Create Admin to verify doctors
-      const adminReg = await invokeApp('POST', '/api/auth/signup', {
-        body: { name: 'Super Admin', email: `admin.gps.${ts}@jivexa.test`, password, role: 'ADMIN' }
+      // Bootstrap & login Super Admin to verify doctors
+      await initializeSuperAdmin({ email: `admin.gps.${ts}@jivexa.test`, password, name: 'Super Admin' });
+      const adminReg = await invokeApp('POST', '/api/admin/auth/login', {
+        body: { email: `admin.gps.${ts}@jivexa.test`, password }
       });
-      assert(adminReg.status === 201, 'Admin registered successfully');
+      assert(adminReg.status === 200, 'Admin authenticated successfully');
       adminToken = adminReg.data.token;
 
       // Create Patient to test booking

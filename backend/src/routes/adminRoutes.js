@@ -1,11 +1,94 @@
 const express = require('express');
 const router = express.Router();
-const { adminListDoctors, adminVerifyDoctor } = require('../controllers/doctorController');
-const { protect, authorize } = require('../middleware/authMiddleware');
+const {
+  adminLogin,
+  getAdminOverview,
+  listPatients,
+  getPatientDetail,
+  updatePatientStatus,
+  listDoctorsAdminDetailed,
+  getDoctorDetailAdmin,
+  adminVerifyDoctor,
+  updateDoctorStatusAdmin,
+  listAppointmentsAdmin,
+  getAppointmentDetailAdmin,
+  getHealthRecordsOversight,
+  getAiMonitoring,
+  listSupportTicketsAdmin,
+  respondSupportTicketAdmin,
+  listPlatformNotificationsAdmin,
+  createPlatformNotificationAdmin,
+  markNotificationReadAdmin,
+  deleteNotificationAdmin,
+  getAdminAnalytics,
+  getSecurityLogsAdmin,
+  getRolesAndAdmins,
+  createAdditionalAdmin,
+  updateAdminRoleOrStatus,
+  getSystemSettingsAdmin,
+  updateSystemSettingsAdmin
+} = require('../controllers/adminController');
+const { adminListUsers, adminUpdateUserStatus, adminGetMetrics } = require('../controllers/doctorController');
+const { updateAppointment } = require('../controllers/appointmentController');
+const { protect, authorize, authorizeAdminPermission } = require('../middleware/authMiddleware');
 
+// Public rate-limited Admin Authentication endpoint
+router.post('/auth/login', adminLogin);
+
+// All routes below require authenticated ADMIN JWT
 router.use(protect, authorize('ADMIN'));
 
-router.get('/doctors', adminListDoctors);
-router.patch('/doctors/:id/verify', adminVerifyDoctor);
+// Overview & Backward-compatible Admin endpoints
+router.get('/overview', authorizeAdminPermission('overview:read'), getAdminOverview);
+router.get('/metrics', authorizeAdminPermission('overview:read'), adminGetMetrics);
+router.get('/users', authorizeAdminPermission('overview:read'), adminListUsers);
+router.patch('/users/:id/status', authorizeAdminPermission('patients:status'), adminUpdateUserStatus);
+
+// Patients
+router.get('/patients', authorizeAdminPermission('patients:read'), listPatients);
+router.get('/patients/:id', authorizeAdminPermission('patients:read'), getPatientDetail);
+router.patch('/patients/:id/status', authorizeAdminPermission('patients:status'), updatePatientStatus);
+
+// Doctors & Verification
+router.get('/doctors', authorizeAdminPermission('doctors:read'), listDoctorsAdminDetailed);
+router.get('/doctors/:id', authorizeAdminPermission('doctors:read'), getDoctorDetailAdmin);
+router.patch('/doctors/:id/verify', authorizeAdminPermission('doctors:verify'), adminVerifyDoctor);
+router.patch('/doctors/:id/status', authorizeAdminPermission('doctors:verify'), updateDoctorStatusAdmin);
+
+// Appointments
+router.get('/appointments', authorizeAdminPermission('appointments:read'), listAppointmentsAdmin);
+router.get('/appointments/:id', authorizeAdminPermission('appointments:read'), getAppointmentDetailAdmin);
+router.patch('/appointments/:id/status', authorizeAdminPermission('appointments:write'), updateAppointment);
+
+// Health Records Oversight (Metadata & Consent Audit Only)
+router.get('/health-records-oversight', authorizeAdminPermission('health_records:read'), getHealthRecordsOversight);
+
+// AI & Gemini Monitoring
+router.get('/ai-monitoring', authorizeAdminPermission('ai:read'), getAiMonitoring);
+
+// Support & Complaints
+router.get('/support/tickets', authorizeAdminPermission('support:read'), listSupportTicketsAdmin);
+router.patch('/support/tickets/:id', authorizeAdminPermission('support:write'), respondSupportTicketAdmin);
+
+// Platform Notifications
+router.get('/notifications', authorizeAdminPermission('notifications:read'), listPlatformNotificationsAdmin);
+router.post('/notifications', authorizeAdminPermission('notifications:write'), createPlatformNotificationAdmin);
+router.patch('/notifications/:id/read', authorizeAdminPermission('notifications:read'), markNotificationReadAdmin);
+router.delete('/notifications/:id', authorizeAdminPermission('notifications:write'), deleteNotificationAdmin);
+
+// Analytics
+router.get('/analytics', authorizeAdminPermission('analytics:read'), getAdminAnalytics);
+
+// Security & Audit Logs
+router.get('/security-logs', authorizeAdminPermission('security_logs:read'), getSecurityLogsAdmin);
+
+// Roles & Permissions (Creation & mutation strictly Super Admin)
+router.get('/roles', authorizeAdminPermission('overview:read'), getRolesAndAdmins);
+router.post('/roles/admins', createAdditionalAdmin);
+router.patch('/roles/admins/:id', updateAdminRoleOrStatus);
+
+// System Settings
+router.get('/settings', authorizeAdminPermission('settings:read'), getSystemSettingsAdmin);
+router.patch('/settings', authorizeAdminPermission('settings:write'), updateSystemSettingsAdmin);
 
 module.exports = router;

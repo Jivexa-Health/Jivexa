@@ -270,3 +270,43 @@ export const adminVerifyDoctorApi = async (
   }
   return { success: true, doctor: res.data?.doctor };
 };
+
+export const adminListUsersApi = async (): Promise<{ success: boolean; users?: any[]; error?: string }> => {
+  const res = await safeFetchWithFallback('/api/admin/users', {
+    method: 'GET',
+    headers: getStoredAuthHeaders(),
+    credentials: 'include'
+  });
+  if (!res.ok) {
+    return { success: false, error: res.data?.error || 'Failed to load users' };
+  }
+  return { success: true, users: res.data?.users || [] };
+};
+
+export const adminUpdateUserStatusApi = async (
+  userId: string,
+  status: 'Active' | 'Suspended'
+): Promise<{ success: boolean; user?: any; error?: string }> => {
+  const res = await safeFetchWithFallback(`/api/admin/users/${encodeURIComponent(userId)}/status`, {
+    method: 'PATCH',
+    headers: getStoredAuthHeaders(),
+    credentials: 'include',
+    body: JSON.stringify({ status: status === 'Active' ? 'ACTIVE' : 'SUSPENDED' })
+  });
+  if (!res.ok) {
+    return { success: false, error: res.data?.error || 'Failed to update user status' };
+  }
+  return { success: true, user: res.data?.user };
+};
+
+export const adminGetMetricsApi = async (): Promise<{ success: boolean; stats?: any; auditLogs?: any[]; error?: string }> => {
+  const res = await safeFetchWithFallback('/api/admin/metrics', {
+    method: 'GET',
+    headers: getStoredAuthHeaders(),
+    credentials: 'include'
+  });
+  if (!res.ok) {
+    return { success: false, error: res.data?.error || 'Failed to fetch admin metrics' };
+  }
+  return { success: true, stats: res.data?.stats, auditLogs: res.data?.auditLogs || [] };
+};

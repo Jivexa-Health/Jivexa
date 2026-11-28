@@ -1,18 +1,35 @@
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 
+const verificationHistorySchema = new mongoose.Schema(
+  {
+    status: { type: String, required: true },
+    notes: { type: String, default: '' },
+    reviewedBy: { type: String, default: '' },
+    reviewedByName: { type: String, default: '' },
+    reviewedAt: { type: Date, default: Date.now }
+  },
+  { _id: false }
+);
+
 const doctorVerificationSchema = new mongoose.Schema(
   {
     status: {
       type: String,
-      enum: ['PENDING', 'APPROVED', 'REJECTED'],
+      enum: ['PENDING', 'APPROVED', 'REJECTED', 'INFO_REQUESTED'],
       default: 'PENDING'
     },
     nmcRegistrationNumber: { type: String, trim: true, default: '' },
     stateMedicalCouncil: { type: String, trim: true, default: '' },
     verifiedAt: { type: Date, default: null },
     verifiedBy: { type: String, default: '' },
-    rejectionReason: { type: String, default: '' }
+    rejectionReason: { type: String, default: '' },
+    requestedInfoReason: { type: String, default: '' },
+    infoRequestedAt: { type: Date, default: null },
+    verificationHistory: {
+      type: [verificationHistorySchema],
+      default: undefined
+    }
   },
   { _id: false }
 );
@@ -133,6 +150,15 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: 'ACTIVE'
     },
+    adminRole: {
+      type: String,
+      enum: ['SUPER_ADMIN', 'VERIFICATION_ADMIN', 'SUPPORT_ADMIN', 'OPERATIONS_ADMIN', 'TECHNICAL_ADMIN'],
+      default: undefined
+    },
+    adminPermissions: {
+      type: [String],
+      default: undefined
+    },
     doctorVerification: {
       type: doctorVerificationSchema,
       default: undefined
@@ -248,6 +274,10 @@ userSchema.methods.toAuthJSON = function () {
     verified: Boolean(this.verified || this.emailVerified),
     twoFactorEnabled: Boolean(this.twoFactorEnabled),
     accountStatus: this.accountStatus,
+    ...(this.role === 'ADMIN' ? {
+      adminRole: this.adminRole || 'SUPER_ADMIN',
+      adminPermissions: Array.isArray(this.adminPermissions) ? this.adminPermissions : undefined
+    } : {}),
     doctorVerification: this.role === 'DOCTOR' ? (this.doctorVerification || null) : null,
     notificationPreferences: this.notificationPreferences || { inApp: true, email: true, appointmentReminders: true },
     privacySettings: this.privacySettings || { shareHealthSummaryOnBooking: false, allowEmergencyLookup: true, consentLogsEnabled: true },
