@@ -11,6 +11,15 @@ const appointmentSchema = new mongoose.Schema(
       required: [true, 'Patient ID is required'],
       index: true
     },
+    patientUserId: {
+      type: String,
+      default: '',
+      index: true
+    },
+    patientProfileId: {
+      type: String,
+      default: ''
+    },
     patientName: {
       type: String,
       required: [true, 'Patient name is required'],
@@ -25,6 +34,15 @@ const appointmentSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Doctor ID is required'],
       index: true
+    },
+    doctorUserId: {
+      type: String,
+      default: '',
+      index: true
+    },
+    doctorProfileId: {
+      type: String,
+      default: ''
     },
     doctorName: {
       type: String,

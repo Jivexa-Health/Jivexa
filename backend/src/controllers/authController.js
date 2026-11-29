@@ -2,6 +2,7 @@ const config = require('../config/env');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const { MongoDb, isDatabaseConnected } = require('../services/mongoDbService');
+const { registerAtomicAccountWithProfile } = require('../services/identityRegistrationService');
 const User = require('../models/User');
 const HealthId = require('../models/HealthId');
 const { parseUserAgent, getClientIp, getApproximateLocation, formatLastActive } = require('../utils/deviceDetector');
@@ -98,12 +99,11 @@ const getCookieOptions = () => ({
   maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
 });
 
-// @desc    Register a new user (Signup & Dispatch Email OTP)
-// @route   POST /api/auth/signup
-// @access  Public
-const registerUser = async (req, res) => {
+// Unified Atomic Registration Handler (serves /register/patient, /register/doctor, and /signup)
+const executeUnifiedRegistration = async (req, res, forcedRole = null) => {
   try {
-    const validationResult = signupSchema.safeParse(req.body);
+    const bodyToValidate = forcedRole ? { ...req.body, role: forcedRole } : req.body;
+    const validationResult = signupSchema.safeParse(bodyToValidate);
     if (!validationResult.success) {
       const issues = validationResult.error.issues || [];
       const firstError = issues[0]?.message || 'Invalid input data';
@@ -116,7 +116,7 @@ const registerUser = async (req, res) => {
     }
 
     const { name, age, email, password, role } = validationResult.data;
-    const userRole = (role || 'PATIENT').toUpperCase();
+    const userRole = forcedRole || (role || 'PATIENT').toUpperCase();
     if (userRole === 'ADMIN') {
       return res.status(403).json({
         success: false,
@@ -154,36 +154,94 @@ const registerUser = async (req, res) => {
     const userProfilePayload = {
       roleId,
       name,
+      fullName: name,
       email: cleanEmail,
       password: hashedPassword,
       role: userRole,
       age: age !== undefined ? age : null,
-      dob: req.body.dob || '',
+      dob: req.body.dob || req.body.dateOfBirth || '',
       gender: req.body.gender || '',
       address: req.body.address || '',
       phone: req.body.phone || req.body.phoneNumber || '',
       ...(generatedHealthId ? { healthId: generatedHealthId } : {}),
       emailVerified: true,
       verified: true,
+      isActive: true,
       accountStatus: userRole === 'PATIENT' ? 'ACTIVE' : 'PENDING_VERIFICATION',
       notificationPreferences: { inApp: true, email: true, appointmentReminders: true },
       privacySettings: { shareHealthSummaryOnBooking: false, allowEmergencyLookup: true, consentLogsEnabled: true },
       usage: { tokenUsed: 0, tokenLimit: 10000, totalTokenUsed: 0 }
     };
 
-    if (userRole === 'DOCTOR') {
+    let patientPayload = null;
+    let healthIdPayload = null;
+    let doctorPayload = null;
+
+    if (userRole === 'PATIENT') {
+      const rawAllergies = req.body.allergies;
+      const allergiesArr = Array.isArray(rawAllergies)
+        ? rawAllergies.map((a) => String(a).trim()).filter(Boolean)
+        : typeof rawAllergies === 'string' && rawAllergies.trim()
+          ? rawAllergies.split(',').map((a) => a.trim()).filter(Boolean)
+          : [];
+      const rawEmerg = req.body.emergencyContacts || (req.body.emergencyContact ? [req.body.emergencyContact] : []);
+      patientPayload = {
+        patientId: roleId,
+        healthId: generatedHealthId || '',
+        fullName: name,
+        email: cleanEmail,
+        dateOfBirth: req.body.dateOfBirth || req.body.dob || '',
+        gender: req.body.gender || '',
+        phone: req.body.phone || req.body.phoneNumber || '',
+        address: req.body.address || '',
+        bloodGroup: req.body.bloodGroup || '',
+        emergencyContacts: Array.isArray(rawEmerg) ? rawEmerg.filter((c) => c && typeof c === 'object') : [],
+        allergies: allergiesArr,
+        medicalProfile: {
+          age: age !== undefined ? age : null,
+          ...(req.body.medicalProfile && typeof req.body.medicalProfile === 'object' ? req.body.medicalProfile : {})
+        }
+      };
+      if (generatedHealthId) {
+        healthIdPayload = {
+          healthId: generatedHealthId,
+          fullName: name,
+          email: cleanEmail,
+          phoneNumber: req.body.phone || req.body.phoneNumber || '',
+          dateOfBirth: req.body.dateOfBirth || req.body.dob || '2000-01-01',
+          gender: req.body.gender || 'Unspecified',
+          bloodGroup: req.body.bloodGroup || 'O+',
+          emergencyContact: req.body.emergencyContact || {},
+          healthProfile: req.body.healthProfile || {}
+        };
+      }
+    } else if (userRole === 'DOCTOR') {
       const incomingProf = req.body.professionalDetails || {};
       const spec = String(incomingProf.specialization || req.body.specialization || '').trim();
       const quals = String(incomingProf.qualifications || incomingProf.qualification || req.body.qualifications || req.body.qualification || '').trim();
-      const exp = Number(incomingProf.experienceYears ?? req.body.experienceYears ?? 0);
+      const exp = Number(incomingProf.experienceYears ?? incomingProf.experience ?? req.body.experienceYears ?? req.body.experience ?? 0);
       const fee = Number(incomingProf.consultationFee ?? req.body.consultationFee ?? 500);
       const clinicName = String(incomingProf.clinicName || incomingProf.hospitalName || req.body.clinicName || req.body.hospitalName || '').trim();
       const clinicAddress = String(incomingProf.clinicAddress || req.body.clinicAddress || req.body.clinicDetails || '').trim();
       const city = String(incomingProf.city || req.body.city || '').trim();
       const state = String(incomingProf.state || req.body.state || '').trim();
       const pincode = String(incomingProf.pincode || req.body.pincode || '').trim();
-      const nmcNum = String(incomingProf.nmcRegistrationNumber || incomingProf.registrationNumber || req.body.nmcRegistrationNumber || req.body.registrationNumber || '').trim();
-      const council = String(incomingProf.stateMedicalCouncil || req.body.stateMedicalCouncil || 'State Medical Council').trim();
+      const nmcNum = String(
+        incomingProf.nmcRegistrationNumber ||
+          incomingProf.registrationNumber ||
+          incomingProf.medicalRegistrationNumber ||
+          req.body.nmcRegistrationNumber ||
+          req.body.registrationNumber ||
+          req.body.medicalRegistrationNumber ||
+          ''
+      ).trim();
+      const council = String(
+        incomingProf.stateMedicalCouncil ||
+          incomingProf.registrationAuthority ||
+          req.body.stateMedicalCouncil ||
+          req.body.registrationAuthority ||
+          'State Medical Council'
+      ).trim();
       const phoneVal = String(req.body.phone || req.body.phoneNumber || '').trim();
 
       let location = undefined;
@@ -194,7 +252,7 @@ const registerUser = async (req, res) => {
           type: 'Point',
           coordinates: [Number(lng), Number(lat)]
         };
-      } else if (incomingProf.location?.coordinates && Array.isArray(incomingProf.location.coordinates)) {
+      } else if (incomingProf.location?.coordinates && Array.isArray(incomingProf.location.coordinates) && incomingProf.location.coordinates.length === 2) {
         location = {
           type: 'Point',
           coordinates: [Number(incomingProf.location.coordinates[0]), Number(incomingProf.location.coordinates[1])]
@@ -217,6 +275,9 @@ const registerUser = async (req, res) => {
       const availSlots = Array.isArray(incomingProf.availableSlots) && incomingProf.availableSlots.length > 0
         ? incomingProf.availableSlots
         : DEFAULT_DOCTOR_SLOTS;
+      const availText = incomingProf.availabilityText || `${availDays.join(', ')} (9:00 AM - 5:00 PM)`;
+      const slotMins = Number(incomingProf.slotDurationMinutes) || 30;
+      const langs = Array.isArray(incomingProf.languages) ? incomingProf.languages : ['English'];
 
       userProfilePayload.professionalDetails = {
         specialization: spec,
@@ -234,12 +295,12 @@ const registerUser = async (req, res) => {
         ...(location ? { location } : {}),
         availableDays: availDays,
         availableSlots: availSlots,
-        availabilityText: incomingProf.availabilityText || `${availDays.join(', ')} (9:00 AM - 5:00 PM)`,
-        slotDurationMinutes: Number(incomingProf.slotDurationMinutes) || 30,
+        availabilityText: availText,
+        slotDurationMinutes: slotMins,
         about: incomingProf.about || '',
-        languages: Array.isArray(incomingProf.languages) ? incomingProf.languages : ['English']
+        languages: langs
       };
-      // Doctors always start PENDING verification until reviewed/approved
+      // Doctors always start PENDING verification until reviewed/approved by Admin
       userProfilePayload.doctorVerification = {
         status: 'PENDING',
         nmcRegistrationNumber: nmcNum,
@@ -248,40 +309,46 @@ const registerUser = async (req, res) => {
         verifiedBy: '',
         rejectionReason: ''
       };
-    } else if (userRole === 'AMBULANCE_PARTNER') {
-      userProfilePayload.vehicleDetails = req.body.vehicleDetails || {
-        vehicleNumber: req.body.vehicleNumber,
-        vehicleType: req.body.vehicleType || 'Basic Life Support (BLS)',
-        driverName: req.body.driverName || name,
-        driverPhone: req.body.driverPhone || req.body.phone || ''
-      };
-    } else if (userRole === 'PHARMACY') {
-      userProfilePayload.licenseDetails = req.body.licenseDetails || {
-        pharmacyName: req.body.pharmacyName || name,
-        drugLicenseNumber: req.body.drugLicenseNumber,
-        gstin: req.body.gstin || '29AAACJ1234F1Z5'
+
+      doctorPayload = {
+        doctorId: roleId,
+        fullName: name,
+        email: cleanEmail,
+        phone: phoneVal,
+        specialization: spec,
+        qualification: quals,
+        medicalRegistrationNumber: nmcNum,
+        registrationAuthority: council,
+        experience: Number.isFinite(exp) ? exp : 0,
+        consultationFee: Number.isFinite(fee) ? fee : 500,
+        clinicName,
+        clinicAddress,
+        city,
+        state,
+        pincode,
+        ...(location ? { location } : {}),
+        consultationTypes: cTypes,
+        availableDays: availDays,
+        availableSlots: availSlots,
+        availabilityText: availText,
+        slotDurationMinutes: slotMins,
+        about: incomingProf.about || req.body.about || '',
+        languages: langs,
+        verificationStatus: 'PENDING',
+        verificationDocuments: Array.isArray(req.body.verificationDocuments) ? req.body.verificationDocuments : [],
+        verificationHistory: [],
+        approvedAt: null,
+        approvedBy: '',
+        rejectionReason: ''
       };
     }
 
-    const userRecord = await MongoDb.users.create(userProfilePayload);
-
-    // Auto-create linked health_ids record in MongoDB for registered patients
-    if (userRole === 'PATIENT' && generatedHealthId) {
-      await MongoDb.healthIds.create({
-        healthId: generatedHealthId,
-        userId: userRecord._id || userRecord.id,
-        fullName: userRecord.name,
-        email: userRecord.email,
-        phoneNumber: userRecord.phone || '',
-        dateOfBirth: req.body.dateOfBirth || req.body.dob || '2000-01-01',
-        gender: req.body.gender || 'Unspecified',
-        bloodGroup: req.body.bloodGroup || 'O+',
-        emergencyContact: req.body.emergencyContact || {},
-        healthProfile: req.body.healthProfile || {}
-      }).catch((err) => {
-        console.warn('[Auth Controller] MongoDB healthIds create notice:', err.message);
-      });
-    }
+    const { user: userRecord, patientProfile, doctorProfile } = await registerAtomicAccountWithProfile({
+      userPayload: userProfilePayload,
+      patientPayload,
+      doctorPayload,
+      healthIdPayload
+    });
 
     // 4. Record initial login session for registering device
     const sessionId = await recordLoginSession(userRecord, req);
@@ -292,7 +359,11 @@ const registerUser = async (req, res) => {
       action: `${userRole}_REGISTER`,
       targetType: 'User',
       targetId: userRecord._id || userRecord.id,
-      details: { email: cleanEmail },
+      details: {
+        email: cleanEmail,
+        patientProfileId: patientProfile?._id ? String(patientProfile._id) : null,
+        doctorProfileId: doctorProfile?._id ? String(doctorProfile._id) : null
+      },
       req
     });
 
@@ -308,6 +379,7 @@ const registerUser = async (req, res) => {
 
     res.cookie('token', token, getCookieOptions());
 
+    const safeUser = userRecord.toAuthJSON ? userRecord.toAuthJSON() : { ...userRecord };
     return res.status(201).json({
       success: true,
       requireEmailConfirmation: false,
@@ -316,7 +388,9 @@ const registerUser = async (req, res) => {
       sessionId,
       email,
       message: 'Account created successfully!',
-      user: userRecord.toAuthJSON ? userRecord.toAuthJSON() : userRecord
+      user: safeUser,
+      ...(patientProfile ? { patientProfile: patientProfile.toJSON ? patientProfile.toJSON() : patientProfile } : {}),
+      ...(doctorProfile ? { doctorProfile: doctorProfile.toJSON ? doctorProfile.toJSON() : doctorProfile } : {})
     });
   } catch (error) {
     if (error.code === 11000 || (error.name === 'MongoServerError' && error.code === 11000)) {
@@ -333,6 +407,10 @@ const registerUser = async (req, res) => {
     });
   }
 };
+
+const registerUser = (req, res) => executeUnifiedRegistration(req, res, null);
+const registerPatient = (req, res) => executeUnifiedRegistration(req, res, 'PATIENT');
+const registerDoctor = (req, res) => executeUnifiedRegistration(req, res, 'DOCTOR');
 
 // @desc    Dispatch or Resend Email Verification / OTP
 // @route   POST /api/auth/send-otp, POST /api/auth/resend-verification, POST /api/auth/resend-otp
@@ -943,6 +1021,20 @@ const getMe = async (req, res) => {
 // @access  Private
 const updateProfile = async (req, res) => {
   try {
+    // Prevent arbitrary privilege/role escalation via profile update requests
+    if (req.body?.role !== undefined && String(req.body.role).toUpperCase() !== String(req.user.role || '').toUpperCase()) {
+      return res.status(403).json({
+        success: false,
+        error: 'Account role cannot be modified via profile updates.'
+      });
+    }
+    if (req.body?.accountStatus !== undefined) {
+      return res.status(403).json({
+        success: false,
+        error: 'Account status cannot be modified via profile updates.'
+      });
+    }
+
     const validationResult = updateProfileSchema.safeParse(req.body);
     if (!validationResult.success) {
       const issues = validationResult.error.issues || [];
@@ -976,7 +1068,10 @@ const updateProfile = async (req, res) => {
       return res.status(404).json({ success: false, error: 'User not found' });
     }
 
-    if (name) user.name = name;
+    if (name) {
+      user.name = name;
+      user.fullName = name;
+    }
     if (age !== undefined) user.age = age;
     if (email) user.email = email.toLowerCase().trim();
     if (phone !== undefined) user.phone = phone;
@@ -1000,8 +1095,39 @@ const updateProfile = async (req, res) => {
 
     await user.save();
 
-    // Sync patient personal/health info with linked HealthId record if patient
+    // Sync patient profile collection & HealthId record if PATIENT
     if (user.role === 'PATIENT') {
+      const patientSet = {
+        ...(name ? { fullName: name } : {}),
+        ...(email ? { email: email.toLowerCase().trim() } : {}),
+        ...(phone !== undefined ? { phone } : {}),
+        ...(dob !== undefined ? { dateOfBirth: dob } : {}),
+        ...(gender !== undefined ? { gender } : {}),
+        ...(address !== undefined ? { address } : {}),
+        ...(bloodGroup ? { bloodGroup } : {}),
+        ...(allergies !== undefined
+          ? { allergies: String(allergies).split(',').map((s) => s.trim()).filter(Boolean) }
+          : {}),
+        ...(emergencyContact && typeof emergencyContact === 'object' ? { emergencyContacts: [emergencyContact] } : {}),
+        ...(age !== undefined ? { 'medicalProfile.age': age } : {})
+      };
+      if (Object.keys(patientSet).length > 0) {
+        await MongoDb.patients
+          .findOneAndUpdate(
+            { userId: String(user._id || user.id) },
+            {
+              $set: patientSet,
+              $setOnInsert: {
+                userId: String(user._id || user.id),
+                patientId: user.roleId || '',
+                healthId: user.healthId || ''
+              }
+            },
+            { upsert: true }
+          )
+          .catch(() => {});
+      }
+
       const healthIdRecord = await MongoDb.healthIds.findOne({ userId: String(user._id || user.id) });
       if (healthIdRecord) {
         if (name) healthIdRecord.fullName = name;
@@ -1255,6 +1381,8 @@ const removeProfilePhoto = async (req, res) => {
 
 module.exports = {
   registerUser,
+  registerPatient,
+  registerDoctor,
   loginUser,
   logoutUser,
   getMe,

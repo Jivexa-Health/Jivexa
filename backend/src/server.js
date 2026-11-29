@@ -9,6 +9,7 @@ const mongoose = require('mongoose');
 const { connectDB, isMongoConfigured, checkDatabaseHealth, isDatabaseConnected } = require('./config/db');
 const { MongoDb } = require('./services/mongoDbService');
 const { initializeSuperAdmin } = require('./services/adminBootstrapService');
+const { runIdentityMigration } = require('../scripts/migrate-users-to-role-collections');
 
 const app = express();
 
@@ -273,6 +274,17 @@ const startServer = async () => {
         const bootstrapRes = await initializeSuperAdmin();
         if (bootstrapRes.initialized) {
           console.log(`[JIVEXA Admin] Super Admin bootstrap ${bootstrapRes.action}.`);
+        }
+        // Idempotent non-destructive backfill for linked patients/doctors collections when Atlas is online
+        if (isDatabaseConnected()) {
+          try {
+            const migReport = await runIdentityMigration({ dryRun: false });
+            console.log(
+              `[JIVEXA Migration] Atlas sync verified | patientsCreated=${migReport.patientsCreated} doctorsCreated=${migReport.doctorsCreated} ambiguous=${migReport.ambiguousRecords.length}`
+            );
+          } catch (migErr) {
+            console.warn('[JIVEXA Migration Notice]:', migErr.message);
+          }
         }
       })();
     } else {

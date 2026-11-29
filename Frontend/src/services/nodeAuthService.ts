@@ -230,7 +230,12 @@ export const nodeAuthSignup = async (
   extraFields?: Record<string, any>
 ): Promise<NodeAuthResponse> => {
   try {
-    const endpoint = '/api/auth/signup';
+    const endpoint =
+      role === 'DOCTOR'
+        ? '/api/auth/register/doctor'
+        : role === 'PATIENT'
+          ? '/api/auth/register/patient'
+          : '/api/auth/signup';
     const bodyObj = { name, email, password, role, ...extraFields };
     const options: RequestInit = {
       method: 'POST',
@@ -368,8 +373,9 @@ export const nodeAuthGetMe = async (): Promise<NodeAuthResponse> => {
     });
 
     if (!res.ok) {
-      if (res.status === 401 || res.status === 403) {
+      if (res.status === 401 || res.status === 403 || res.status === 404) {
         localStorage.removeItem('jivexa_node_jwt_token');
+        localStorage.removeItem('jivexa_session_user');
       }
       return { success: false, error: 'Session expired' };
     }

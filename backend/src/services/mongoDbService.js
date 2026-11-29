@@ -4,6 +4,8 @@ const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
 
 const User = require('../models/User');
+const Patient = require('../models/Patient');
+const Doctor = require('../models/Doctor');
 const HealthId = require('../models/HealthId');
 const Appointment = require('../models/Appointment');
 const Prescription = require('../models/Prescription');
@@ -30,6 +32,8 @@ const LOCAL_STORE_FILE = path.resolve(__dirname, '../../.local_db.json');
 
 const localStore = {
   users: [],
+  patients: [],
+  doctors: [],
   healthIds: [],
   sessions: [],
   appointments: [],
@@ -161,7 +165,8 @@ const attachUserMethods = (user) => {
       id: this._id,
       _id: this._id,
       roleId: this.roleId || '',
-      name: this.name,
+      name: this.name || this.fullName,
+      fullName: this.fullName || this.name,
       email: this.email,
       role: this.role || 'PATIENT',
       healthId: this.healthId || '',
@@ -173,6 +178,7 @@ const attachUserMethods = (user) => {
       emailVerified: Boolean(this.emailVerified),
       verified: Boolean(this.verified),
       accountStatus: this.accountStatus || 'ACTIVE',
+      isActive: this.isActive !== false && this.accountStatus !== 'SUSPENDED',
       ...(this.role === 'ADMIN' ? {
         adminRole: this.adminRole || 'SUPER_ADMIN',
         adminPermissions: Array.isArray(this.adminPermissions) ? this.adminPermissions : undefined
@@ -387,12 +393,16 @@ const MongoDb = {
       return await this.findOne({ _id: String(id) });
     },
 
-    async create(userData) {
+    async create(userData, opts = {}) {
       if (isDatabaseConnected()) {
         try {
           const payload = { ...userData };
           if (payload.id && !payload._id) {
             payload._id = String(payload.id);
+          }
+          if (opts.session) {
+            const [created] = await User.create([payload], { session: opts.session });
+            return created;
           }
           const created = await User.create(payload);
           return created;
@@ -408,6 +418,8 @@ const MongoDb = {
       const payload = { ...userData };
       payload._id = String(payload._id || payload.id || new mongoose.Types.ObjectId());
       payload.id = payload._id;
+      payload.fullName = payload.fullName || payload.name;
+      payload.isActive = payload.isActive !== false && payload.accountStatus !== 'SUSPENDED';
       payload.createdAt = new Date();
       payload.updatedAt = new Date();
 
@@ -434,7 +446,177 @@ const MongoDb = {
         } catch (err) {}
       }
       return localStore.users.filter((u) => matchesFilter(u, filter)).map(wrapUserDoc);
+    },
+
+    async deleteById(id) {
+      if (!id) return false;
+      if (isDatabaseConnected()) {
+        try {
+          const res = await User.deleteOne({ _id: String(id) });
+          if (res.deletedCount > 0) return true;
+        } catch (err) {}
+      }
+      const before = localStore.users.length;
+      localStore.users = localStore.users.filter((u) => String(u._id || u.id) !== String(id));
+      persistLocalStore();
+      return localStore.users.length < before;
     }
+  },
+
+  // --- PATIENTS (Role Profile Collection linked by userId) ---
+  patients: (() => {
+    const wrapProfile = (raw, storeKey) => {
+      if (!raw) return null;
+      const doc = { ...raw };
+      doc._id = String(raw._id || raw.id || new mongoose.Types.ObjectId());
+      doc.id = doc._id;
+      doc.markModified = function () {};
+      doc.toJSON = function () {
+        const out = { ...this };
+        for (const k of Object.keys(out)) {
+          if (typeof out[k] === 'function') delete out[k];
+        }
+        return out;
+      };
+      doc.save = async function () {
+        this.updatedAt = new Date();
+        const copy = this.toJSON();
+        const idx = localStore[storeKey].findIndex((item) => String(item._id || item.id) === String(this._id));
+        if (idx !== -1) localStore[storeKey][idx] = copy;
+        else localStore[storeKey].push(copy);
+        persistLocalStore();
+        return this;
+      };
+      return doc;
+    };
+
+    const createCollectionRepo = (Model, storeKey) => ({
+      async create(data, opts = {}) {
+        if (isDatabaseConnected()) {
+          try {
+            const payload = { ...data };
+            if (payload.id && !payload._id) payload._id = String(payload.id);
+            if (opts.session) {
+              const [created] = await Model.create([payload], { session: opts.session });
+              return created;
+            }
+            return await Model.create(payload);
+          } catch (err) {
+            if (err.code === 11000 || err.name === 'ValidationError' || err.name === 'CastError' || !isConnectivityError(err)) {
+              console.error(`[MongoDB ${storeKey} Create Error]:`, err.message);
+              throw err;
+            }
+          }
+        }
+        const existing = localStore[storeKey].find((item) => item.userId && data.userId && String(item.userId) === String(data.userId));
+        if (existing) {
+          const dupError = new Error(`Duplicate userId in ${storeKey}`);
+          dupError.code = 11000;
+          throw dupError;
+        }
+        const payload = {
+          ...data,
+          _id: String(data._id || data.id || new mongoose.Types.ObjectId()),
+          createdAt: new Date(),
+          updatedAt: new Date()
+        };
+        payload.id = payload._id;
+        localStore[storeKey].push(payload);
+        persistLocalStore();
+        return wrapProfile(payload, storeKey);
+      },
+
+      async findOne(filter = {}) {
+        if (isDatabaseConnected()) {
+          try {
+            const doc = await Model.findOne(filter);
+            if (doc) return doc;
+            if (filter._id) {
+              const legacy = await findByIdNativeFallback(Model, filter._id);
+              if (legacy) return legacy;
+            }
+          } catch (err) {}
+        }
+        const found = localStore[storeKey].find((item) => matchesFilter(item, filter));
+        return wrapProfile(found, storeKey);
+      },
+
+      async findById(id) {
+        if (!id) return null;
+        return this.findOne({ _id: String(id) });
+      },
+
+      async find(filter = {}) {
+        if (isDatabaseConnected()) {
+          try {
+            return await Model.find(filter).sort({ createdAt: -1 });
+          } catch (err) {}
+        }
+        return [...localStore[storeKey]]
+          .filter((item) => matchesFilter(item, filter))
+          .reverse()
+          .map((item) => wrapProfile(item, storeKey));
+      },
+
+      async findOneAndUpdate(filter = {}, update = {}, opts = {}) {
+        if (isDatabaseConnected()) {
+          try {
+            return await Model.findOneAndUpdate(filter, update, { new: true, ...opts });
+          } catch (err) {
+            if (!isConnectivityError(err)) {
+              console.error(`[MongoDB ${storeKey} Update Error]:`, err.message);
+              throw err;
+            }
+          }
+        }
+        let idx = localStore[storeKey].findIndex((item) => matchesFilter(item, filter));
+        if (idx === -1 && opts.upsert) {
+          const seed = {
+            ...(update.$setOnInsert || {}),
+            ...(filter.userId ? { userId: String(filter.userId) } : {}),
+            ...(update.$set || {}),
+            _id: String(new mongoose.Types.ObjectId()),
+            createdAt: new Date(),
+            updatedAt: new Date()
+          };
+          seed.id = seed._id;
+          localStore[storeKey].push(seed);
+          persistLocalStore();
+          return wrapProfile(seed, storeKey);
+        }
+        if (idx === -1) return null;
+        const setFields = update.$set || update;
+        localStore[storeKey][idx] = { ...localStore[storeKey][idx], ...setFields, updatedAt: new Date() };
+        persistLocalStore();
+        return wrapProfile(localStore[storeKey][idx], storeKey);
+      },
+
+      async deleteById(id) {
+        if (!id) return false;
+        if (isDatabaseConnected()) {
+          try {
+            const res = await Model.deleteOne({ _id: String(id) });
+            if (res.deletedCount > 0) return true;
+          } catch (err) {}
+        }
+        const before = localStore[storeKey].length;
+        localStore[storeKey] = localStore[storeKey].filter((item) => String(item._id || item.id) !== String(id));
+        persistLocalStore();
+        return localStore[storeKey].length < before;
+      }
+    });
+
+    const repo = createCollectionRepo(Patient, 'patients');
+    repo._createCollectionRepo = createCollectionRepo;
+    return repo;
+  })(),
+
+  // --- DOCTORS (Role Profile Collection linked by userId) ---
+  get doctors() {
+    if (!this._doctorsRepo) {
+      this._doctorsRepo = this.patients._createCollectionRepo(Doctor, 'doctors');
+    }
+    return this._doctorsRepo;
   },
 
   // --- HEALTH IDS ---
@@ -482,12 +664,16 @@ const MongoDb = {
       return await this.findOne({ _id: String(id) });
     },
 
-    async create(data) {
+    async create(data, opts = {}) {
       if (isDatabaseConnected()) {
         try {
           const payload = { ...data };
           if (payload.id && !payload._id) {
             payload._id = String(payload.id);
+          }
+          if (opts.session) {
+            const [created] = await HealthId.create([payload], { session: opts.session });
+            return created;
           }
           return await HealthId.create(payload);
         } catch (err) {}
@@ -503,6 +689,20 @@ const MongoDb = {
       localStore.healthIds.push(payload);
       persistLocalStore();
       return wrapped;
+    },
+
+    async deleteById(id) {
+      if (!id) return false;
+      if (isDatabaseConnected()) {
+        try {
+          const res = await HealthId.deleteOne({ _id: String(id) });
+          if (res.deletedCount > 0) return true;
+        } catch (err) {}
+      }
+      const before = localStore.healthIds.length;
+      localStore.healthIds = localStore.healthIds.filter((h) => String(h._id || h.id) !== String(id));
+      persistLocalStore();
+      return localStore.healthIds.length < before;
     },
 
     async find(filter = {}) {

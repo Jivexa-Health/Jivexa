@@ -681,8 +681,13 @@ export const Signup: React.FC = () => {
           : undefined;
 
       const res = await signup(trimmedEmail, trimmedName, role, trimmedPassword, extraFields);
-      if (res.success) {
-        const targetRoute = (res.role || role) === 'DOCTOR' ? '/doctor/dashboard' : '/patient/dashboard';
+      if (res.success && res.role) {
+        const targetRoute =
+          res.role === 'DOCTOR'
+            ? '/doctor/dashboard'
+            : res.role === 'ADMIN'
+              ? '/admin/dashboard'
+              : '/patient/dashboard';
         navigate(targetRoute, { replace: true });
       } else {
         const errMsg = res.error || 'Registration failed.';

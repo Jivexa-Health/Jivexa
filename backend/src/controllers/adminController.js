@@ -2,7 +2,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const config = require('../config/env');
 const { MongoDb, isDatabaseConnected } = require('../services/mongoDbService');
-const { isDoctorApproved, formatPublicDoctor, adminVerifyDoctor } = require('./doctorController');
+const { isDoctorApproved, formatPublicDoctor, loadAllMergedDoctors, resolveDoctorRecord, adminVerifyDoctor } = require('./doctorController');
 const { aiMetrics } = require('../services/aiService');
 const { getGeminiFallbackTelemetry } = require('../services/medicalAi/geminiFallbackExecutor');
 const { getIstDateKey, getDailyLimits } = require('../services/aiUsageService');
@@ -269,23 +269,44 @@ const getAdminOverview = async (req, res) => {
     const todayStr = getLocalTodayStr();
     const todayIstKey = getIstDateKey();
 
-    const [allUsers, allAppts, recentLogs, allUsageDocs, openTickets, dbHealth] = await Promise.all([
+    const [
+      allUsers,
+      allPatients,
+      mergedDoctors,
+      allAppts,
+      allReports,
+      recentLogs,
+      allUsageDocs,
+      openTickets,
+      dbHealth
+    ] = await Promise.all([
       MongoDb.users.find({}),
+      MongoDb.patients.find({}),
+      loadAllMergedDoctors(),
       MongoDb.appointments.find({}),
+      MongoDb.medicalReports.find({}),
       MongoDb.auditLogs.find({}),
       MongoDb.aiDailyUsage.find({}),
       MongoDb.supportTickets.find({}),
       checkDatabaseHealth().catch(() => ({ connected: false }))
     ]);
 
-    const patients = (allUsers || []).filter((u) => String(u.role || '').toUpperCase() === 'PATIENT');
-    const doctors = (allUsers || []).filter((u) => String(u.role || '').toUpperCase() === 'DOCTOR');
+    const patientUserIds = new Set(
+      (allUsers || [])
+        .filter((u) => String(u.role || '').toUpperCase() === 'PATIENT')
+        .map((u) => String(u._id || u.id))
+    );
+    for (const p of allPatients || []) {
+      if (p.userId) patientUserIds.add(String(p.userId));
+    }
+
+    const doctors = mergedDoctors || [];
     const pendingVerifications = doctors.filter((d) => {
-      const s = String(d.doctorVerification?.status || 'PENDING').toUpperCase();
+      const s = String(d.verificationStatus || d.doctorVerification?.status || 'PENDING').toUpperCase();
       return s === 'PENDING' || s === 'INFO_REQUESTED';
     }).length;
     const rejectedDoctors = doctors.filter(
-      (d) => String(d.doctorVerification?.status || '').toUpperCase() === 'REJECTED'
+      (d) => String(d.verificationStatus || d.doctorVerification?.status || '').toUpperCase() === 'REJECTED'
     ).length;
     const approvedDoctors = doctors.filter(isDoctorApproved).length;
     const todayAppts = (allAppts || []).filter((a) => String(a.date) === todayStr);
@@ -307,7 +328,7 @@ const getAdminOverview = async (req, res) => {
     return res.status(200).json({
       success: true,
       overview: {
-        totalPatients: patients.length,
+        totalPatients: patientUserIds.size,
         totalDoctors: doctors.length,
         approvedDoctors,
         pendingDoctorVerifications: pendingVerifications,
@@ -319,6 +340,14 @@ const getAdminOverview = async (req, res) => {
         aiRequestsToday: Math.max(dbAiToday, fallbackTelemetry.totalExecutions),
         aiRequestsTotal: Math.max(dbAiTotal, aiMetrics.totalRequests + fallbackTelemetry.totalExecutions),
         openSupportTickets: (openTickets || []).filter((t) => ['OPEN', 'IN_PROGRESS'].includes(t.status)).length,
+        collections: {
+          users: (allUsers || []).length,
+          patients: (allPatients || []).length,
+          doctors: doctors.filter((d) => Boolean(d.doctorProfileId)).length,
+          appointments: (allAppts || []).length,
+          healthRecords: (allReports || []).length,
+          auditLogs: (recentLogs || []).length
+        },
         backendHealth: {
           status: dbConnected ? 'HEALTHY' : 'STANDBY',
           dbConnected,
@@ -353,13 +382,15 @@ const getAdminOverview = async (req, res) => {
 const listPatients = async (req, res) => {
   try {
     const { search = '', status = 'ALL' } = req.query;
-    const [allUsers, allAppts, allHealthIds] = await Promise.all([
+    const [allUsers, patientProfiles, allAppts, allHealthIds] = await Promise.all([
       MongoDb.users.find({}),
+      MongoDb.patients.find({}),
       MongoDb.appointments.find({}),
       MongoDb.healthIds.find ? MongoDb.healthIds.find({}) : Promise.resolve([])
     ]);
 
     const patientUsers = (allUsers || []).filter((u) => String(u.role || '').toUpperCase() === 'PATIENT');
+    const profileByUserId = new Map((patientProfiles || []).map((p) => [String(p.userId), p]));
 
     const jhidSet = new Set((allHealthIds || []).map((h) => String(h.userId)));
     const q = String(search || '').trim().toLowerCase();
@@ -367,17 +398,25 @@ const listPatients = async (req, res) => {
     const patients = patientUsers
       .map((u) => {
         const id = String(u._id || u.id);
-        const appts = allAppts.filter((a) => String(a.patientId) === id);
+        const prof = profileByUserId.get(id);
+        const appts = (allAppts || []).filter((a) => String(a.patientId) === id || String(a.patientUserId) === id);
         return {
           id,
+          userId: id,
+          patientProfileId: prof ? String(prof._id || prof.id) : null,
+          patientId: prof?.patientId || u.roleId || '',
           roleId: u.roleId || '',
-          name: u.name,
-          email: u.email,
-          phone: u.phone || '',
-          age: u.age ?? null,
-          gender: u.gender || '',
-          healthId: u.healthId || '',
-          jhidVerified: Boolean(u.healthId || jhidSet.has(id)),
+          name: prof?.fullName || u.name,
+          fullName: prof?.fullName || u.fullName || u.name,
+          email: prof?.email || u.email,
+          phone: prof?.phone || u.phone || '',
+          age: prof?.medicalProfile?.age ?? u.age ?? null,
+          dateOfBirth: prof?.dateOfBirth || u.dob || '',
+          gender: prof?.gender || u.gender || '',
+          bloodGroup: prof?.bloodGroup || '',
+          allergies: prof?.allergies || [],
+          healthId: prof?.healthId || u.healthId || '',
+          jhidVerified: Boolean(prof?.healthId || u.healthId || jhidSet.has(id)),
           accountStatus: u.accountStatus || 'ACTIVE',
           status: u.accountStatus === 'SUSPENDED' ? 'Suspended' : 'Active',
           appointmentsCount: appts.length,
@@ -489,28 +528,21 @@ const updatePatientStatus = async (req, res) => {
 // ==============================================================================
 const listDoctorsAdminDetailed = async (req, res) => {
   try {
-    const [allUsers, allAppts] = await Promise.all([
-      MongoDb.users.find({}),
+    const [doctors, allAppts] = await Promise.all([
+      loadAllMergedDoctors(),
       MongoDb.appointments.find({})
     ]);
 
-    const doctors = (allUsers || []).filter((u) => String(u.role || '').toUpperCase() === 'DOCTOR');
-
-    const list = doctors.map((d) => {
+    const list = (doctors || []).map((d) => {
       const id = String(d._id || d.id);
-      const docAppts = (allAppts || []).filter((a) => String(a.doctorId) === id);
-      const docVerif = d.doctorVerification || {
-        status: d.accountStatus === 'VERIFIED' ? 'APPROVED' : 'PENDING',
-        nmcRegistrationNumber: d.professionalDetails?.nmcRegistrationNumber || '',
-        stateMedicalCouncil: d.professionalDetails?.stateMedicalCouncil || ''
-      };
+      const docAppts = (allAppts || []).filter((a) => String(a.doctorId) === id || String(a.doctorUserId) === id);
       return {
         ...formatPublicDoctor(d),
         email: d.email,
         phone: d.phone || '',
         accountStatus: d.accountStatus || 'PENDING_VERIFICATION',
         status: d.accountStatus === 'SUSPENDED' ? 'Suspended' : 'Active',
-        doctorVerification: docVerif,
+        doctorVerification: d.doctorVerification || { status: d.verificationStatus || 'PENDING' },
         appointmentsCount: docAppts.length,
         createdAt: d.createdAt
       };
@@ -526,23 +558,24 @@ const listDoctorsAdminDetailed = async (req, res) => {
 const getDoctorDetailAdmin = async (req, res) => {
   try {
     const { id } = req.params;
-    const d = await MongoDb.users.findById(id);
-    if (!d || d.role !== 'DOCTOR') {
+    const { docUser, merged } = await resolveDoctorRecord(id);
+    if (!docUser || !merged) {
       return res.status(404).json({ success: false, error: 'Doctor account not found' });
     }
 
-    const appts = await MongoDb.appointments.find({ doctorId: String(id) });
+    const uid = String(docUser._id || docUser.id);
+    const appts = await MongoDb.appointments.find({ doctorId: uid });
 
     return res.status(200).json({
       success: true,
       doctor: {
-        ...formatPublicDoctor(d),
-        email: d.email,
-        phone: d.phone || '',
-        accountStatus: d.accountStatus || 'PENDING_VERIFICATION',
-        status: d.accountStatus === 'SUSPENDED' ? 'Suspended' : 'Active',
-        doctorVerification: d.doctorVerification || { status: 'PENDING' },
-        createdAt: d.createdAt
+        ...formatPublicDoctor(merged),
+        email: merged.email,
+        phone: merged.phone || '',
+        accountStatus: merged.accountStatus || 'PENDING_VERIFICATION',
+        status: merged.accountStatus === 'SUSPENDED' ? 'Suspended' : 'Active',
+        doctorVerification: merged.doctorVerification || { status: merged.verificationStatus || 'PENDING' },
+        createdAt: merged.createdAt
       },
       appointments: (appts || []).map((a) => (a.toJSON ? a.toJSON() : a))
     });

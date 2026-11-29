@@ -1,6 +1,6 @@
 const { MongoDb } = require('../services/mongoDbService');
 const { appointmentCreateSchema } = require('../validators/userValidators');
-const { isDoctorApproved, computeSlotsForDate } = require('./doctorController');
+const { isDoctorApproved, resolveDoctorRecord, computeSlotsForDate } = require('./doctorController');
 const { recordAuditLog } = require('../services/auditService');
 
 const ACTIVE_STATUSES = ['Pending', 'Confirmed', 'Upcoming', 'In Consultation'];
@@ -47,9 +47,9 @@ const createAppointment = async (req, res) => {
       });
     }
 
-    // Verify doctor exists and is APPROVED
-    const docUser = await MongoDb.users.findById(doctorId);
-    if (!docUser || !isDoctorApproved(docUser)) {
+    // Verify doctor exists and is APPROVED across doctors + users collections
+    const { docUser, docProfile, merged: mergedDoc } = await resolveDoctorRecord(doctorId);
+    if (!docUser || !mergedDoc || !isDoctorApproved(mergedDoc)) {
       return res.status(400).json({
         success: false,
         error: 'Selected doctor is not verified or unavailable for booking'
@@ -57,7 +57,7 @@ const createAppointment = async (req, res) => {
     }
 
     const resolvedDoctorId = String(docUser._id || docUser.id);
-    const prof = docUser.professionalDetails || {};
+    const prof = mergedDoc.professionalDetails || {};
     const supportedTypes = Array.isArray(prof.consultationTypes) && prof.consultationTypes.length > 0
       ? prof.consultationTypes
       : ['In-Person', 'Video'];
@@ -70,7 +70,7 @@ const createAppointment = async (req, res) => {
     }
 
     // Validate slot against doctor schedule & existing active bookings
-    const slotInfo = await computeSlotsForDate(docUser, date);
+    const slotInfo = await computeSlotsForDate(mergedDoc, date);
     if (!slotInfo.dayAvailable) {
       return res.status(400).json({
         success: false,
@@ -95,8 +95,16 @@ const createAppointment = async (req, res) => {
     }
 
     const patientId = String(req.user._id || req.user.id);
-    const patientName = req.user.name || 'Patient User';
-    const patientPhone = req.user.phone || '';
+    const patientUserRecord = await MongoDb.users.findById(patientId);
+    if (!patientUserRecord) {
+      return res.status(404).json({
+        success: false,
+        error: 'Patient identity not found'
+      });
+    }
+    const patientProfileDoc = await MongoDb.patients.findOne({ userId: patientId }).catch(() => null);
+    const patientName = req.user.name || patientUserRecord.name || 'Patient User';
+    const patientPhone = req.user.phone || patientUserRecord.phone || '';
 
     // Verify explicitly consented report IDs belong to this patient before sharing
     const verifiedSharedIds = [];
@@ -117,10 +125,14 @@ const createAppointment = async (req, res) => {
     try {
       newAppointment = await MongoDb.appointments.create({
         patientId,
+        patientUserId: patientId,
+        patientProfileId: patientProfileDoc ? String(patientProfileDoc._id || patientProfileDoc.id) : '',
         patientName,
         patientPhone,
         doctorId: resolvedDoctorId,
-        doctorName: docUser.name,
+        doctorUserId: resolvedDoctorId,
+        doctorProfileId: docProfile ? String(docProfile._id || docProfile.id) : '',
+        doctorName: mergedDoc.name,
         doctorSpecialty: prof.specialization || 'General Physician',
         clinicName: prof.clinicName || '',
         clinicAddress: prof.clinicAddress || '',

@@ -2,6 +2,8 @@ const express = require('express');
 const router = express.Router();
 const {
   registerUser,
+  registerPatient,
+  registerDoctor,
   loginUser,
   logoutUser,
   getMe,
@@ -22,6 +24,8 @@ const { protect } = require('../middleware/authMiddleware');
 // Public Auth & Email Verification routes
 router.post('/signup', registerUser);
 router.post('/register', registerUser);
+router.post('/register/patient', registerPatient);
+router.post('/register/doctor', registerDoctor);
 router.post('/login', loginUser);
 router.post('/logout', logoutUser);
 router.post('/send-otp', sendOTP);

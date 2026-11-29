@@ -7,9 +7,139 @@ const DEFAULT_DOCTOR_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const ACTIVE_APPT_STATUSES = ['Pending', 'Confirmed', 'Upcoming', 'In Consultation'];
 
 const isDoctorApproved = (user) => {
-  if (!user || user.role !== 'DOCTOR') return false;
-  if (user.accountStatus === 'SUSPENDED') return false;
-  return user.doctorVerification?.status === 'APPROVED';
+  if (!user || String(user.role || '').toUpperCase() !== 'DOCTOR') return false;
+  if (user.accountStatus === 'SUSPENDED' || user.isActive === false) return false;
+  const status = String(user.verificationStatus || user.doctorVerification?.status || 'PENDING').toUpperCase();
+  return status === 'APPROVED';
+};
+
+const mergeDoctorUserAndProfile = (docUser, docProfile) => {
+  if (!docUser && !docProfile) return null;
+  const base = docUser ? (docUser.toJSON ? docUser.toJSON() : { ...docUser }) : {};
+  const profDoc = docProfile ? (docProfile.toJSON ? docProfile.toJSON() : { ...docProfile }) : null;
+  const existingProf = base.professionalDetails || {};
+  const mergedVerificationStatus = String(
+    profDoc?.verificationStatus || base.doctorVerification?.status || (base.accountStatus === 'VERIFIED' ? 'APPROVED' : 'PENDING')
+  ).toUpperCase();
+
+  return {
+    ...base,
+    _id: String(base._id || base.id || profDoc?.userId || ''),
+    id: String(base._id || base.id || profDoc?.userId || ''),
+    userId: String(base._id || base.id || profDoc?.userId || ''),
+    doctorProfileId: profDoc ? String(profDoc._id || profDoc.id) : null,
+    doctorId: profDoc?.doctorId || base.roleId || '',
+    name: profDoc?.fullName || base.name || base.fullName || 'Doctor',
+    fullName: profDoc?.fullName || base.fullName || base.name || 'Doctor',
+    email: profDoc?.email || base.email || '',
+    phone: profDoc?.phone || base.phone || '',
+    role: 'DOCTOR',
+    professionalDetails: {
+      ...existingProf,
+      specialization: profDoc?.specialization || existingProf.specialization || 'General Physician',
+      qualifications: profDoc?.qualification || existingProf.qualifications || existingProf.qualification || 'MBBS',
+      experienceYears: Number(profDoc?.experience ?? existingProf.experienceYears ?? existingProf.experience ?? 0),
+      clinicName: profDoc?.clinicName || existingProf.clinicName || '',
+      clinicAddress: profDoc?.clinicAddress || existingProf.clinicAddress || '',
+      city: profDoc?.city || existingProf.city || '',
+      state: profDoc?.state || existingProf.state || '',
+      pincode: profDoc?.pincode || existingProf.pincode || '',
+      location: profDoc?.location || existingProf.location || null,
+      consultationFee: Number(profDoc?.consultationFee ?? existingProf.consultationFee ?? 500),
+      consultationTypes: Array.isArray(profDoc?.consultationTypes) && profDoc.consultationTypes.length > 0
+        ? profDoc.consultationTypes
+        : existingProf.consultationTypes,
+      availableDays: Array.isArray(profDoc?.availableDays) && profDoc.availableDays.length > 0
+        ? profDoc.availableDays
+        : existingProf.availableDays,
+      availableSlots: Array.isArray(profDoc?.availableSlots) && profDoc.availableSlots.length > 0
+        ? profDoc.availableSlots
+        : existingProf.availableSlots,
+      availabilityText: profDoc?.availabilityText || existingProf.availabilityText || '',
+      slotDurationMinutes: Number(profDoc?.slotDurationMinutes ?? existingProf.slotDurationMinutes ?? 30),
+      about: profDoc?.about || existingProf.about || '',
+      languages: Array.isArray(profDoc?.languages) && profDoc.languages.length > 0
+        ? profDoc.languages
+        : existingProf.languages,
+      nmcRegistrationNumber: profDoc?.medicalRegistrationNumber || existingProf.nmcRegistrationNumber || '',
+      stateMedicalCouncil: profDoc?.registrationAuthority || existingProf.stateMedicalCouncil || '',
+      avatarUrl: profDoc?.avatarUrl || existingProf.avatarUrl || base.avatarUrl || ''
+    },
+    verificationStatus: mergedVerificationStatus,
+    doctorVerification: {
+      ...(base.doctorVerification || {}),
+      status: mergedVerificationStatus,
+      nmcRegistrationNumber: profDoc?.medicalRegistrationNumber || base.doctorVerification?.nmcRegistrationNumber || existingProf.nmcRegistrationNumber || '',
+      stateMedicalCouncil: profDoc?.registrationAuthority || base.doctorVerification?.stateMedicalCouncil || existingProf.stateMedicalCouncil || '',
+      verifiedAt: profDoc?.approvedAt ?? base.doctorVerification?.verifiedAt ?? null,
+      verifiedBy: profDoc?.approvedBy ?? base.doctorVerification?.verifiedBy ?? '',
+      verifiedByName: profDoc?.approvedByName ?? base.doctorVerification?.verifiedByName ?? '',
+      rejectionReason: profDoc?.rejectionReason ?? base.doctorVerification?.rejectionReason ?? '',
+      requestedInfoReason: profDoc?.requestedInfoReason ?? base.doctorVerification?.requestedInfoReason ?? '',
+      infoRequestedAt: profDoc?.infoRequestedAt ?? base.doctorVerification?.infoRequestedAt ?? null,
+      verificationDocuments: profDoc?.verificationDocuments || [],
+      verificationHistory: Array.isArray(profDoc?.verificationHistory) && profDoc.verificationHistory.length > 0
+        ? profDoc.verificationHistory
+        : (base.doctorVerification?.verificationHistory || [])
+    }
+  };
+};
+
+const loadAllMergedDoctors = async () => {
+  const [allUsers, doctorProfiles] = await Promise.all([
+    MongoDb.users.find({}),
+    MongoDb.doctors.find({})
+  ]);
+  const doctorUsers = (allUsers || []).filter((u) => String(u.role || '').toUpperCase() === 'DOCTOR');
+  const profByUserId = new Map((doctorProfiles || []).map((d) => [String(d.userId), d]));
+  const seenUserIds = new Set();
+  const merged = [];
+
+  for (const docUser of doctorUsers) {
+    const uid = String(docUser._id || docUser.id);
+    seenUserIds.add(uid);
+    merged.push(mergeDoctorUserAndProfile(docUser, profByUserId.get(uid) || null));
+  }
+
+  for (const prof of doctorProfiles || []) {
+    const uid = String(prof.userId || '');
+    if (!uid || seenUserIds.has(uid)) continue;
+    merged.push(mergeDoctorUserAndProfile(null, prof));
+  }
+
+  return merged;
+};
+
+const resolveDoctorRecord = async (id) => {
+  if (!id) return { docUser: null, docProfile: null, merged: null };
+  let docUser = await MongoDb.users.findById(String(id));
+  let docProfile = null;
+
+  if (docUser && String(docUser.role || '').toUpperCase() === 'DOCTOR') {
+    docProfile = await MongoDb.doctors.findOne({ userId: String(docUser._id || docUser.id) });
+    return { docUser, docProfile, merged: mergeDoctorUserAndProfile(docUser, docProfile) };
+  }
+
+  if (!docUser) {
+    docProfile = (await MongoDb.doctors.findById(String(id))) ||
+      (await MongoDb.doctors.findOne({ doctorId: String(id) })) ||
+      (await MongoDb.doctors.findOne({ userId: String(id) }));
+    if (docProfile?.userId) {
+      docUser = await MongoDb.users.findById(String(docProfile.userId));
+    }
+    if (!docUser) {
+      docUser = await MongoDb.users.findOne({ roleId: String(id), role: 'DOCTOR' });
+      if (docUser && !docProfile) {
+        docProfile = await MongoDb.doctors.findOne({ userId: String(docUser._id || docUser.id) });
+      }
+    }
+  }
+
+  if (!docUser || String(docUser.role || '').toUpperCase() !== 'DOCTOR') {
+    return { docUser: null, docProfile: null, merged: null };
+  }
+
+  return { docUser, docProfile, merged: mergeDoctorUserAndProfile(docUser, docProfile) };
 };
 
 const formatPublicDoctor = (user) => {
@@ -26,12 +156,18 @@ const formatPublicDoctor = (user) => {
 
   return {
     id: String(user._id || user.id),
+    userId: String(user.userId || user._id || user.id),
+    doctorProfileId: user.doctorProfileId || null,
+    doctorId: user.doctorId || user.roleId || '',
     roleId: user.roleId || '',
     name: user.name,
+    fullName: user.fullName || user.name,
     avatarUrl: user.avatarUrl || prof.avatarUrl || '',
     qualifications: prof.qualifications || prof.qualification || 'MBBS',
+    qualification: prof.qualifications || prof.qualification || 'MBBS',
     specialization: prof.specialization || 'General Physician',
     experienceYears: Number(prof.experienceYears ?? prof.experience ?? 0),
+    experience: Number(prof.experienceYears ?? prof.experience ?? 0),
     clinicName: prof.clinicName || '',
     clinicAddress: prof.clinicAddress || prof.location || '',
     city: prof.city || '',
@@ -47,9 +183,15 @@ const formatPublicDoctor = (user) => {
     about: prof.about || '',
     languages: Array.isArray(prof.languages) && prof.languages.length > 0 ? prof.languages : ['English'],
     nmcRegistrationNumber: user.doctorVerification?.nmcRegistrationNumber || prof.nmcRegistrationNumber || '',
+    medicalRegistrationNumber: user.doctorVerification?.nmcRegistrationNumber || prof.nmcRegistrationNumber || '',
     stateMedicalCouncil: user.doctorVerification?.stateMedicalCouncil || prof.stateMedicalCouncil || '',
+    registrationAuthority: user.doctorVerification?.stateMedicalCouncil || prof.stateMedicalCouncil || '',
+    approvedAt: user.doctorVerification?.verifiedAt || null,
+    approvedBy: user.doctorVerification?.verifiedBy || '',
+    approvedByName: user.doctorVerification?.verifiedByName || '',
+    rejectionReason: user.doctorVerification?.rejectionReason || '',
     isVerified: isDoctorApproved(user),
-    verificationStatus: user.doctorVerification?.status || 'PENDING'
+    verificationStatus: user.verificationStatus || user.doctorVerification?.status || 'PENDING'
   };
 };
 
@@ -97,7 +239,7 @@ const computeSlotsForDate = async (doctorUser, dateStr) => {
 const listApprovedDoctors = async (req, res) => {
   try {
     const { search = '', specialization = '', consultationType = '', city = '' } = req.query;
-    const allDoctors = await MongoDb.users.find({ role: 'DOCTOR' });
+    const allDoctors = await loadAllMergedDoctors();
 
     const approved = allDoctors
       .filter(isDoctorApproved)
@@ -214,8 +356,8 @@ const getNearbyDoctors = async (req, res) => {
       }
     }
 
-    // Fetch all doctor users from MongoDB/resilient store
-    const allDoctors = await MongoDb.users.find({ role: 'DOCTOR' });
+    // Fetch all merged doctor profiles + user identities from MongoDB/resilient store
+    const allDoctors = await loadAllMergedDoctors();
 
     // Strict security filter: only APPROVED doctors are discoverable
     const approvedDoctors = allDoctors.filter(isDoctorApproved);
@@ -319,10 +461,7 @@ const getApprovedDoctorById = async (req, res) => {
     const { id } = req.params;
     const dateStr = req.query.date || new Date().toISOString().split('T')[0];
 
-    let docUser = await MongoDb.users.findById(id);
-    if (!docUser) {
-      docUser = await MongoDb.users.findOne({ roleId: id, role: 'DOCTOR' });
-    }
+    const { merged: docUser } = await resolveDoctorRecord(id);
 
     if (!docUser || !isDoctorApproved(docUser)) {
       return res.status(404).json({
@@ -356,7 +495,7 @@ const getDoctorSlotsForDate = async (req, res) => {
       return res.status(400).json({ success: false, error: 'Date must be in YYYY-MM-DD format' });
     }
 
-    const docUser = await MongoDb.users.findById(id);
+    const { merged: docUser } = await resolveDoctorRecord(id);
     if (!docUser || !isDoctorApproved(docUser)) {
       return res.status(404).json({ success: false, error: 'Verified doctor not found' });
     }
@@ -377,7 +516,7 @@ const getDoctorSlotsForDate = async (req, res) => {
 // @access  Private (DOCTOR)
 const getOwnDoctorProfile = async (req, res) => {
   try {
-    const docUser = await MongoDb.users.findById(req.user._id || req.user.id);
+    const { merged: docUser } = await resolveDoctorRecord(req.user._id || req.user.id);
     if (!docUser || docUser.role !== 'DOCTOR') {
       return res.status(403).json({ success: false, error: 'Doctor account required' });
     }
@@ -476,6 +615,46 @@ const updateOwnDoctorProfile = async (req, res) => {
 
     await docUser.save();
 
+    // Sync unified doctors collection profile (never self-approving)
+    const doctorSyncFields = {
+      ...(data.name ? { fullName: data.name } : {}),
+      ...(data.phone !== undefined ? { phone: data.phone } : {}),
+      ...(updatedProf.specialization !== undefined ? { specialization: updatedProf.specialization } : {}),
+      ...(updatedProf.qualifications !== undefined ? { qualification: updatedProf.qualifications } : {}),
+      ...(updatedProf.experienceYears !== undefined ? { experience: updatedProf.experienceYears } : {}),
+      ...(updatedProf.clinicName !== undefined ? { clinicName: updatedProf.clinicName } : {}),
+      ...(updatedProf.clinicAddress !== undefined ? { clinicAddress: updatedProf.clinicAddress } : {}),
+      ...(updatedProf.city !== undefined ? { city: updatedProf.city } : {}),
+      ...(updatedProf.state !== undefined ? { state: updatedProf.state } : {}),
+      ...(updatedProf.pincode !== undefined ? { pincode: updatedProf.pincode } : {}),
+      ...(updatedProf.location ? { location: updatedProf.location } : {}),
+      ...(updatedProf.consultationFee !== undefined ? { consultationFee: updatedProf.consultationFee } : {}),
+      ...(updatedProf.consultationTypes !== undefined ? { consultationTypes: updatedProf.consultationTypes } : {}),
+      ...(updatedProf.availableDays !== undefined ? { availableDays: updatedProf.availableDays } : {}),
+      ...(updatedProf.availableSlots !== undefined ? { availableSlots: updatedProf.availableSlots } : {}),
+      ...(updatedProf.availabilityText !== undefined ? { availabilityText: updatedProf.availabilityText } : {}),
+      ...(updatedProf.slotDurationMinutes !== undefined ? { slotDurationMinutes: updatedProf.slotDurationMinutes } : {}),
+      ...(updatedProf.about !== undefined ? { about: updatedProf.about } : {}),
+      ...(updatedProf.languages !== undefined ? { languages: updatedProf.languages } : {}),
+      ...(updatedProf.nmcRegistrationNumber !== undefined ? { medicalRegistrationNumber: updatedProf.nmcRegistrationNumber } : {}),
+      ...(updatedProf.stateMedicalCouncil !== undefined ? { registrationAuthority: updatedProf.stateMedicalCouncil } : {})
+    };
+    await MongoDb.doctors
+      .findOneAndUpdate(
+        { userId: String(docId) },
+        {
+          $set: doctorSyncFields,
+          $setOnInsert: {
+            userId: String(docId),
+            doctorId: docUser.roleId || '',
+            email: docUser.email || '',
+            verificationStatus: docUser.doctorVerification?.status || 'PENDING'
+          }
+        },
+        { upsert: true }
+      )
+      .catch(() => {});
+
     await recordAuditLog({
       actorId: docId,
       actorRole: 'DOCTOR',
@@ -510,7 +689,7 @@ const updateOwnDoctorProfile = async (req, res) => {
 const getDoctorDashboard = async (req, res) => {
   try {
     const doctorId = String(req.user._id || req.user.id);
-    const docUser = await MongoDb.users.findById(doctorId);
+    const { docUser, merged } = await resolveDoctorRecord(doctorId);
     if (!docUser || docUser.role !== 'DOCTOR') {
       return res.status(403).json({ success: false, error: 'Doctor account required' });
     }
@@ -533,14 +712,15 @@ const getDoctorDashboard = async (req, res) => {
       'sharedWithDoctors.doctorId': doctorId
     });
 
+    const activeDoc = merged || docUser;
     return res.status(200).json({
       success: true,
       stats,
       appointments: apptsJson,
       sharedReportsCount: sharedReports.length,
-      verificationStatus: docUser.doctorVerification?.status || 'PENDING',
-      isVerified: isDoctorApproved(docUser),
-      doctorProfile: formatPublicDoctor(docUser)
+      verificationStatus: activeDoc.verificationStatus || activeDoc.doctorVerification?.status || 'PENDING',
+      isVerified: isDoctorApproved(activeDoc),
+      doctorProfile: formatPublicDoctor(activeDoc)
     });
   } catch (error) {
     console.error('[Doctor Dashboard Error]:', error);
@@ -577,7 +757,7 @@ const getSharedRecordsForPatient = async (req, res) => {
 // @access  Private (ADMIN)
 const adminListDoctors = async (req, res) => {
   try {
-    const doctors = await MongoDb.users.find({ role: 'DOCTOR' });
+    const doctors = await loadAllMergedDoctors();
     const list = doctors.map((d) => ({
       ...formatPublicDoctor(d),
       email: d.email,
@@ -614,15 +794,17 @@ const adminVerifyDoctor = async (req, res) => {
       });
     }
 
-    const docUser = await MongoDb.users.findById(id);
+    const { docUser, docProfile } = await resolveDoctorRecord(id);
     if (!docUser || docUser.role !== 'DOCTOR') {
       return res.status(404).json({ success: false, error: 'Doctor account not found' });
     }
 
     const existingVerif = docUser.doctorVerification || {};
-    const existingHistory = Array.isArray(existingVerif.verificationHistory)
-      ? existingVerif.verificationHistory
-      : [];
+    const existingHistory = Array.isArray(docProfile?.verificationHistory) && docProfile.verificationHistory.length > 0
+      ? docProfile.verificationHistory
+      : Array.isArray(existingVerif.verificationHistory)
+        ? existingVerif.verificationHistory
+        : [];
 
     const reviewEntry = {
       status: nextStatus,
@@ -632,16 +814,24 @@ const adminVerifyDoctor = async (req, res) => {
       reviewedAt: new Date()
     };
 
+    const nextHistory = [...existingHistory, reviewEntry];
+    const verifiedAt = nextStatus === 'APPROVED' ? new Date() : null;
+    const verifiedById = nextStatus === 'APPROVED' ? String(req.user._id || req.user.id) : '';
+    const verifiedByName = nextStatus === 'APPROVED' ? (req.user.name || 'Admin') : '';
+    const rejectionReason = nextStatus === 'REJECTED' ? String(notes || 'Verification rejected') : '';
+    const requestedInfoReason = nextStatus === 'INFO_REQUESTED' ? String(notes || 'Additional verification details required') : '';
+    const infoRequestedAt = nextStatus === 'INFO_REQUESTED' ? new Date() : existingVerif.infoRequestedAt || null;
+
     docUser.doctorVerification = {
       ...existingVerif,
       status: nextStatus,
-      verifiedAt: nextStatus === 'APPROVED' ? new Date() : null,
+      verifiedAt,
       verifiedBy: String(req.user._id || req.user.id),
       verifiedByName: req.user.name || 'Admin',
-      rejectionReason: nextStatus === 'REJECTED' ? String(notes || 'Verification rejected') : '',
-      requestedInfoReason: nextStatus === 'INFO_REQUESTED' ? String(notes || 'Additional verification details required') : '',
-      infoRequestedAt: nextStatus === 'INFO_REQUESTED' ? new Date() : existingVerif.infoRequestedAt || null,
-      verificationHistory: [...existingHistory, reviewEntry]
+      rejectionReason,
+      requestedInfoReason,
+      infoRequestedAt,
+      verificationHistory: nextHistory
     };
     docUser.accountStatus =
       nextStatus === 'APPROVED'
@@ -657,6 +847,43 @@ const adminVerifyDoctor = async (req, res) => {
     }
 
     await docUser.save();
+
+    const prof = docUser.professionalDetails || {};
+    const updatedDocProfile = await MongoDb.doctors
+      .findOneAndUpdate(
+        { userId: String(docUser._id || docUser.id) },
+        {
+          $set: {
+            verificationStatus: nextStatus,
+            approvedAt: verifiedAt,
+            approvedBy: verifiedById,
+            approvedByName: verifiedByName,
+            rejectionReason,
+            requestedInfoReason,
+            infoRequestedAt,
+            verificationHistory: nextHistory
+          },
+          $setOnInsert: {
+            userId: String(docUser._id || docUser.id),
+            doctorId: docUser.roleId || '',
+            fullName: docUser.name || '',
+            email: docUser.email || '',
+            phone: docUser.phone || '',
+            specialization: prof.specialization || 'General Physician',
+            qualification: prof.qualifications || '',
+            medicalRegistrationNumber: prof.nmcRegistrationNumber || existingVerif.nmcRegistrationNumber || '',
+            registrationAuthority: prof.stateMedicalCouncil || existingVerif.stateMedicalCouncil || 'State Medical Council',
+            experience: Number(prof.experienceYears ?? 0),
+            consultationFee: Number(prof.consultationFee ?? 500),
+            clinicName: prof.clinicName || '',
+            clinicAddress: prof.clinicAddress || ''
+          }
+        },
+        { upsert: true }
+      )
+      .catch(() => null);
+
+    const mergedAfter = mergeDoctorUserAndProfile(docUser, updatedDocProfile);
 
     await MongoDb.platformNotifications.create({
       title: `Doctor Verification Update: ${nextStatus.replace('_', ' ')}`,
@@ -686,9 +913,9 @@ const adminVerifyDoctor = async (req, res) => {
       success: true,
       message: `Doctor verification status updated to ${nextStatus}`,
       doctor: {
-        ...formatPublicDoctor(docUser),
+        ...formatPublicDoctor(mergedAfter || docUser),
         accountStatus: docUser.accountStatus,
-        doctorVerification: docUser.doctorVerification
+        doctorVerification: (mergedAfter || docUser).doctorVerification
       }
     });
   } catch (error) {
@@ -822,6 +1049,9 @@ const adminGetMetrics = async (req, res) => {
 module.exports = {
   isDoctorApproved,
   formatPublicDoctor,
+  mergeDoctorUserAndProfile,
+  loadAllMergedDoctors,
+  resolveDoctorRecord,
   computeSlotsForDate,
   listApprovedDoctors,
   getNearbyDoctors,

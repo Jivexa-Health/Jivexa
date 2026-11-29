@@ -95,6 +95,11 @@ const userSchema = new mongoose.Schema(
       required: [true, 'User name is required'],
       trim: true
     },
+    fullName: {
+      type: String,
+      trim: true,
+      default: ''
+    },
     email: {
       type: String,
       required: [true, 'Email is required'],
@@ -106,6 +111,11 @@ const userSchema = new mongoose.Schema(
     password: {
       type: String,
       required: [true, 'Password is required']
+    },
+    isActive: {
+      type: Boolean,
+      default: true,
+      index: true
     },
     role: {
       type: String,
@@ -231,11 +241,27 @@ userSchema.virtual('id').get(function () {
   return this._id;
 });
 
+userSchema.virtual('passwordHash').get(function () {
+  return this.password;
+});
+
 // GeoJSON 2dsphere geospatial index for location-aware Doctor discovery (sparse so non-doctor users are unaffected)
 userSchema.index({ 'professionalDetails.location': '2dsphere' }, { sparse: true });
 
 // Pre-save hook to hash password with bcrypt (12 rounds) if modified
 userSchema.pre('save', async function () {
+  // Synchronize fullName <-> name and isActive <-> accountStatus
+  if (this.name && !this.fullName) {
+    this.fullName = this.name;
+  } else if (this.fullName && !this.name) {
+    this.name = this.fullName;
+  }
+  if (this.accountStatus === 'SUSPENDED') {
+    this.isActive = false;
+  } else if (this.isActive === undefined || this.isActive === null) {
+    this.isActive = true;
+  }
+
   // Strip incomplete GeoJSON location subdocument to prevent MongoDB 2dsphere index errors (code 16755)
   if (this.professionalDetails && this.professionalDetails.location) {
     const coords = this.professionalDetails.location.coordinates;
@@ -283,7 +309,8 @@ userSchema.methods.toAuthJSON = function () {
     id: this._id,
     _id: this._id,
     roleId: this.roleId,
-    name: this.name,
+    name: this.name || this.fullName,
+    fullName: this.fullName || this.name,
     phone: this.phone || '',
     healthId: this.healthId || '',
     age: this.age,
@@ -292,6 +319,7 @@ userSchema.methods.toAuthJSON = function () {
     address: this.address || '',
     email: this.email,
     role: this.role,
+    isActive: this.isActive !== false && this.accountStatus !== 'SUSPENDED',
     emailVerified: Boolean(this.emailVerified),
     verified: Boolean(this.verified || this.emailVerified),
     twoFactorEnabled: Boolean(this.twoFactorEnabled),
