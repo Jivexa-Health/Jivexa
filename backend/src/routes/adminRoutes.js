@@ -2,6 +2,8 @@ const express = require('express');
 const router = express.Router();
 const {
   adminLogin,
+  adminGetMe,
+  adminLogout,
   getAdminOverview,
   listPatients,
   getPatientDetail,
@@ -30,13 +32,16 @@ const {
 } = require('../controllers/adminController');
 const { adminListUsers, adminUpdateUserStatus, adminGetMetrics } = require('../controllers/doctorController');
 const { updateAppointment } = require('../controllers/appointmentController');
-const { protect, authorize, authorizeAdminPermission } = require('../middleware/authMiddleware');
+const { protect, optionalProtect, authorize, authorizeAdminPermission } = require('../middleware/authMiddleware');
 
-// Public rate-limited Admin Authentication endpoint
+// Public rate-limited Admin Authentication endpoints
 router.post('/auth/login', adminLogin);
+router.post('/auth/logout', optionalProtect, adminLogout);
 
 // All routes below require authenticated ADMIN JWT
 router.use(protect, authorize('ADMIN'));
+
+router.get('/auth/me', adminGetMe);
 
 // Overview & Backward-compatible Admin endpoints
 router.get('/overview', authorizeAdminPermission('overview:read'), getAdminOverview);

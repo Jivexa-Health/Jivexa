@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { getAdminOverviewApi } from '../../services/adminService';
+import { getAdminOverviewApi, getBackendHealthPublicApi } from '../../services/adminService';
+import { AdminErrorBanner } from '../../components/admin/AdminErrorBanner';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import {
@@ -13,22 +14,45 @@ import {
   Activity,
   RefreshCw,
   ArrowRight,
-  Terminal
+  Terminal,
+  CheckCircle2,
+  XCircle,
+  LifeBuoy
 } from 'lucide-react';
 
 export const AdminOverview: React.FC = () => {
   const [overview, setOverview] = useState<any>(null);
+  const [publicHealth, setPublicHealth] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
+  const [errorStatus, setErrorStatus] = useState<number | undefined>(undefined);
 
   const loadOverview = useCallback(async () => {
     setIsLoading(true);
     setErrorMsg('');
-    const res = await getAdminOverviewApi();
+    setErrorStatus(undefined);
+
+    const [res, healthRes] = await Promise.all([
+      getAdminOverviewApi(),
+      getBackendHealthPublicApi().catch(() => ({ ok: false, status: 0, data: null }))
+    ]);
+
+    if (healthRes.ok && healthRes.data) {
+      setPublicHealth(healthRes.data);
+    }
+
     if (res.ok && res.data?.overview) {
       setOverview(res.data.overview);
     } else {
-      setErrorMsg(res.data?.error || 'Failed to load platform overview');
+      setOverview(null);
+      setErrorStatus(res.status);
+      setErrorMsg(
+        res.data?.error ||
+          res.data?.message ||
+          (res.status === 0
+            ? 'Unable to reach JIVEXA backend server. Please verify connectivity.'
+            : `Failed to load platform overview (HTTP ${res.status}).`)
+      );
     }
     setIsLoading(false);
   }, []);
@@ -37,16 +61,43 @@ export const AdminOverview: React.FC = () => {
     loadOverview();
   }, [loadOverview]);
 
+  const formatMetric = (val: number | undefined | null) => {
+    if (isLoading && !overview) return '…';
+    if (!overview && errorMsg) return '—';
+    return val ?? 0;
+  };
+
   const metricCards = [
-    { label: 'Total Patients', value: overview?.totalPatients ?? 0, icon: <Users size={20} />, bg: '#ecfdf5', color: '#059669', link: '/admin/patients' },
-    { label: 'Total Doctors', value: overview?.totalDoctors ?? 0, icon: <Stethoscope size={20} />, bg: '#f0fdfa', color: '#0f766e', link: '/admin/doctors' },
-    { label: 'Pending Verifications', value: overview?.pendingDoctorVerifications ?? 0, icon: <BadgeCheck size={20} />, bg: '#fffbeb', color: '#d97706', link: '/admin/doctor-verification' },
-    { label: 'Total Appointments', value: overview?.totalAppointments ?? 0, icon: <Calendar size={20} />, bg: '#eff6ff', color: '#2563eb', link: '/admin/appointments' },
-    { label: "Today's Appointments", value: overview?.todayAppointments ?? 0, icon: <Clock size={20} />, bg: '#f0fdf4', color: '#15803d', link: '/admin/appointments' },
-    { label: 'AI Requests', value: overview?.aiRequestsTotal ?? 0, icon: <Cpu size={20} />, bg: '#f5f3ff', color: '#7c3aed', link: '/admin/ai-monitoring' }
+    { label: 'Total Patients', value: formatMetric(overview?.totalPatients), icon: <Users size={20} />, bg: '#ecfdf5', color: '#059669', link: '/admin/patients' },
+    { label: 'Total Doctors', value: formatMetric(overview?.totalDoctors), icon: <Stethoscope size={20} />, bg: '#f0fdfa', color: '#0f766e', link: '/admin/doctors' },
+    { label: 'Approved Doctors', value: formatMetric(overview?.approvedDoctors), icon: <CheckCircle2 size={20} />, bg: '#ecfdf5', color: '#047857', link: '/admin/doctors' },
+    { label: 'Pending Verifications', value: formatMetric(overview?.pendingDoctorVerifications), icon: <BadgeCheck size={20} />, bg: '#fffbeb', color: '#d97706', link: '/admin/doctor-verification' },
+    { label: 'Rejected Doctors', value: formatMetric(overview?.rejectedDoctors), icon: <XCircle size={20} />, bg: '#fef2f2', color: '#dc2626', link: '/admin/doctor-verification' },
+    { label: 'Total Appointments', value: formatMetric(overview?.totalAppointments), icon: <Calendar size={20} />, bg: '#eff6ff', color: '#2563eb', link: '/admin/appointments' },
+    { label: "Today's Appointments", value: formatMetric(overview?.todayAppointments), icon: <Clock size={20} />, bg: '#f0fdf4', color: '#15803d', link: '/admin/appointments' },
+    { label: 'Completed Appointments', value: formatMetric(overview?.completedAppointments ?? overview?.appointmentsBreakdown?.completed), icon: <CheckCircle2 size={20} />, bg: '#f0fdfa', color: '#0f766e', link: '/admin/appointments' },
+    { label: 'Cancelled Appointments', value: formatMetric(overview?.cancelledAppointments ?? overview?.appointmentsBreakdown?.cancelled), icon: <XCircle size={20} />, bg: '#f8fafc', color: '#475569', link: '/admin/appointments' },
+    { label: 'AI Requests', value: formatMetric(overview?.aiRequestsTotal), icon: <Cpu size={20} />, bg: '#f5f3ff', color: '#7c3aed', link: '/admin/ai-monitoring' },
+    { label: 'Open Support Tickets', value: formatMetric(overview?.openSupportTickets), icon: <LifeBuoy size={20} />, bg: '#fff7ed', color: '#c2410c', link: '/admin/support' }
   ];
 
   const health = overview?.backendHealth;
+  const derivedDbStatus =
+    health?.status ||
+    (isLoading
+      ? 'CHECKING'
+      : publicHealth?.mongodb?.connected
+        ? 'HEALTHY'
+        : publicHealth?.status === 'STANDBY'
+          ? 'STANDBY'
+          : 'UNAVAILABLE');
+  const derivedDbLabel =
+    health?.database ||
+    (isLoading
+      ? 'Checking...'
+      : publicHealth?.mongodb?.connected
+        ? `MongoDB Atlas (${publicHealth?.mongodb?.name || 'connected'})`
+        : publicHealth?.activeDatabase || 'Unverified (Overview API error)');
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
@@ -69,11 +120,7 @@ export const AdminOverview: React.FC = () => {
         </Button>
       </div>
 
-      {errorMsg && (
-        <Card style={{ padding: '16px', backgroundColor: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c' }}>
-          {errorMsg}
-        </Card>
-      )}
+      <AdminErrorBanner error={errorMsg} statusCode={errorStatus} onRetry={loadOverview} />
 
       {/* KPI Metrics Grid */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '16px' }}>
@@ -116,22 +163,38 @@ export const AdminOverview: React.FC = () => {
                 fontWeight: 800,
                 padding: '3px 10px',
                 borderRadius: '12px',
-                backgroundColor: health?.status === 'HEALTHY' ? '#ecfdf5' : '#fffbeb',
-                color: health?.status === 'HEALTHY' ? '#047857' : '#b45309'
+                backgroundColor:
+                  derivedDbStatus === 'HEALTHY'
+                    ? '#ecfdf5'
+                    : derivedDbStatus === 'UNAVAILABLE'
+                      ? '#fef2f2'
+                      : '#fffbeb',
+                color:
+                  derivedDbStatus === 'HEALTHY'
+                    ? '#047857'
+                    : derivedDbStatus === 'UNAVAILABLE'
+                      ? '#b91c1c'
+                      : '#b45309'
               }}
             >
-              {health?.status || 'CHECKING'}
+              {derivedDbStatus}
             </span>
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.86rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #f1f5f9' }}>
               <span style={{ color: '#64748b' }}>Primary Database</span>
-              <strong style={{ color: '#0f172a' }}>{health?.database || 'Checking...'}</strong>
+              <strong style={{ color: '#0f172a' }}>{derivedDbLabel}</strong>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #f1f5f9' }}>
               <span style={{ color: '#64748b' }}>Server Uptime</span>
               <strong style={{ color: '#0f172a' }}>{health ? `${health.uptimeSeconds}s` : '—'}</strong>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #f1f5f9' }}>
+              <span style={{ color: '#64748b' }}>AI Provider</span>
+              <strong style={{ color: health?.geminiConfigured ? '#059669' : '#64748b' }}>
+                {health ? (health.geminiConfigured ? 'Gemini API Configured' : 'Unconfigured') : '—'}
+              </strong>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #f1f5f9' }}>
               <span style={{ color: '#64748b' }}>Primary Gemini Model</span>

@@ -12,7 +12,11 @@ const protect = async (req, res, next) => {
   if (req.headers.authorization && req.headers.authorization.toLowerCase().startsWith('bearer ')) {
     token = req.headers.authorization.slice(7).trim();
   }
-  // 2. Check for token in Cookies (from httpOnly cookie)
+  // 2. Check isolated admin_token cookie on Admin endpoints before shared token cookie
+  else if (req.cookies && req.originalUrl && req.originalUrl.startsWith('/api/admin') && req.cookies.admin_token) {
+    token = req.cookies.admin_token;
+  }
+  // 3. Check for token in Cookies (from httpOnly cookie)
   else if (req.cookies && req.cookies.token) {
     token = req.cookies.token;
   }
@@ -105,6 +109,8 @@ const optionalProtect = async (req, res, next) => {
 
   if (req.headers.authorization && req.headers.authorization.toLowerCase().startsWith('bearer ')) {
     token = req.headers.authorization.slice(7).trim();
+  } else if (req.cookies && req.originalUrl && req.originalUrl.startsWith('/api/admin') && req.cookies.admin_token) {
+    token = req.cookies.admin_token;
   } else if (req.cookies && req.cookies.token) {
     token = req.cookies.token;
   }
@@ -134,9 +140,11 @@ const optionalProtect = async (req, res, next) => {
       user = await MongoDb.users.findOne({ email: String(decoded.email).toLowerCase().trim() });
     }
 
+    req.currentSessionId = decoded.sessionId || null;
     req.user = user || null;
     next();
   } catch (error) {
+    req.currentSessionId = null;
     req.user = null;
     next();
   }

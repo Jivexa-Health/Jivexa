@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { getAdminSupportTicketsApi, respondAdminSupportTicketApi } from '../../services/adminService';
+import { AdminErrorBanner } from '../../components/admin/AdminErrorBanner';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
@@ -15,9 +16,13 @@ export const AdminSupport: React.FC = () => {
   const [replyMap, setReplyMap] = useState<Record<string, string>>({});
   const [statusMap, setStatusMap] = useState<Record<string, string>>({});
   const [toastMsg, setToastMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [errorStatus, setErrorStatus] = useState<number | undefined>(undefined);
 
   const loadTickets = useCallback(async () => {
     setIsLoading(true);
+    setErrorMsg('');
+    setErrorStatus(undefined);
     const res = await getAdminSupportTicketsApi({
       status: statusFilter,
       userRole: roleFilter,
@@ -25,6 +30,9 @@ export const AdminSupport: React.FC = () => {
     });
     if (res.ok && Array.isArray(res.data?.tickets)) {
       setTickets(res.data.tickets);
+    } else {
+      setErrorStatus(res.status);
+      setErrorMsg(res.data?.error || res.data?.message || 'Failed to load support tickets.');
     }
     setIsLoading(false);
   }, [statusFilter, roleFilter, search]);
@@ -57,6 +65,8 @@ export const AdminSupport: React.FC = () => {
           <RefreshCw size={15} /> Refresh
         </Button>
       </div>
+
+      <AdminErrorBanner error={errorMsg} statusCode={errorStatus} onRetry={loadTickets} />
 
       <Card style={{ padding: '16px', borderRadius: '16px' }}>
         <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>

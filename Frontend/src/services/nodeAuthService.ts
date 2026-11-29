@@ -138,9 +138,24 @@ export const safeFetchWithFallback = async (
       res.status === 503 &&
       typeof res.data?.error === 'string' &&
       res.data.error.toLowerCase().includes('offline or unreachable');
-    const isProxyGatewayError = res.status === 502 || res.status === 504 || isProxyOffline503;
+    const isRenderCold503 =
+      res.status === 503 &&
+      baseUrl.includes('onrender.com') &&
+      typeof res.data?.error === 'string' &&
+      !res.data?.code;
+    const isProxyGatewayError = res.status === 502 || res.status === 504 || isProxyOffline503 || isRenderCold503;
     if (res.status > 0 && !isProxyGatewayError) {
       return lastResult;
+    }
+
+    // Brief single retry for idempotent GET requests when backend/Render is waking from sleep
+    if ((options.method || 'GET').toUpperCase() === 'GET' && (res.status === 0 || isProxyGatewayError)) {
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      const retryRes = await safeFetchJson(fullUrl, options);
+      lastResult = { ...retryRes, usedUrl: baseUrl };
+      if (retryRes.status > 0 && retryRes.status !== 502 && retryRes.status !== 504) {
+        return lastResult;
+      }
     }
   }
 

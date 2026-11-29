@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { getAdminRolesApi, createSubAdminApi, updateAdminAccountApi } from '../../services/adminService';
+import { AdminErrorBanner } from '../../components/admin/AdminErrorBanner';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
@@ -20,15 +21,22 @@ export const AdminRoles: React.FC = () => {
   const [isCreating, setIsCreating] = useState(false);
   const [confirmAdmin, setConfirmAdmin] = useState<any>(null);
   const [toastMsg, setToastMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [errorStatus, setErrorStatus] = useState<number | undefined>(undefined);
 
   const isSuperAdmin = (user?.adminRole || 'SUPER_ADMIN') === 'SUPER_ADMIN';
 
   const loadRoles = useCallback(async () => {
     setIsLoading(true);
+    setErrorMsg('');
+    setErrorStatus(undefined);
     const res = await getAdminRolesApi();
     if (res.ok) {
       setRoleDefinitions(res.data?.roleDefinitions || []);
       setAdmins(res.data?.admins || []);
+    } else {
+      setErrorStatus(res.status);
+      setErrorMsg(res.data?.error || res.data?.message || 'Failed to load admin roles.');
     }
     setIsLoading(false);
   }, []);
@@ -80,6 +88,8 @@ export const AdminRoles: React.FC = () => {
           <RefreshCw size={15} /> Refresh
         </Button>
       </div>
+
+      <AdminErrorBanner error={errorMsg} statusCode={errorStatus} onRetry={loadRoles} />
 
       {/* Role Matrix */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '14px' }}>

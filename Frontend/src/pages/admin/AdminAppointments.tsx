@@ -4,6 +4,7 @@ import {
   getAdminAppointmentDetailApi,
   updateAdminAppointmentStatusApi
 } from '../../services/adminService';
+import { AdminErrorBanner } from '../../components/admin/AdminErrorBanner';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
@@ -22,9 +23,13 @@ export const AdminAppointments: React.FC = () => {
   const [rescheduleTime, setRescheduleTime] = useState('');
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [errorStatus, setErrorStatus] = useState<number | undefined>(undefined);
 
   const loadAppointments = useCallback(async () => {
     setIsLoading(true);
+    setErrorMsg('');
+    setErrorStatus(undefined);
     const res = await getAdminAppointmentsApi({
       status: statusFilter,
       date: dateFilter,
@@ -32,6 +37,9 @@ export const AdminAppointments: React.FC = () => {
     });
     if (res.ok && Array.isArray(res.data?.appointments)) {
       setAppointments(res.data.appointments);
+    } else {
+      setErrorStatus(res.status);
+      setErrorMsg(res.data?.error || res.data?.message || 'Failed to load appointments.');
     }
     setIsLoading(false);
   }, [statusFilter, dateFilter, search]);
@@ -92,6 +100,8 @@ export const AdminAppointments: React.FC = () => {
           <RefreshCw size={15} /> Refresh
         </Button>
       </div>
+
+      <AdminErrorBanner error={errorMsg} statusCode={errorStatus} onRetry={loadAppointments} />
 
       <Card style={{ padding: '16px', borderRadius: '16px' }}>
         <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>

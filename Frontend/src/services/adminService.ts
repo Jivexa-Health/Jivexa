@@ -1,11 +1,25 @@
 import { getStoredAuthHeaders, safeFetchWithFallback } from './nodeAuthService';
 
+export const ADMIN_TOKEN_STORAGE_KEY = 'jivexa_admin_jwt_token';
+export const ADMIN_USER_STORAGE_KEY = 'jivexa_admin_session_user';
+
+export const getAdminAuthHeaders = (): Record<string, string> => {
+  const adminToken = typeof localStorage !== 'undefined' ? localStorage.getItem(ADMIN_TOKEN_STORAGE_KEY) : null;
+  if (adminToken) {
+    return {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminToken}`
+    };
+  }
+  return getStoredAuthHeaders();
+};
+
 const unwrap = async (path: string, options: RequestInit = {}) => {
   const res = await safeFetchWithFallback(path, {
     ...options,
     headers: {
-      ...(options.headers || {}),
-      ...getStoredAuthHeaders()
+      ...getAdminAuthHeaders(),
+      ...(options.headers || {})
     },
     credentials: 'include'
   });
@@ -20,10 +34,29 @@ export const adminLoginApi = async (email: string, password: string) => {
     body: JSON.stringify({ email, password })
   });
   if (res.ok && res.data?.token) {
-    localStorage.setItem('jivexa_node_jwt_token', res.data.token);
+    localStorage.setItem(ADMIN_TOKEN_STORAGE_KEY, res.data.token);
   }
   return res;
 };
+
+export const adminGetMeApi = async () => {
+  const adminToken = typeof localStorage !== 'undefined' ? localStorage.getItem(ADMIN_TOKEN_STORAGE_KEY) : null;
+  if (!adminToken) {
+    return { ok: false, status: 401, data: { error: 'Not authenticated' }, usedUrl: '' };
+  }
+  return unwrap('/api/admin/auth/me', { method: 'GET' });
+};
+
+export const adminLogoutApi = async () => {
+  await unwrap('/api/admin/auth/logout', { method: 'POST' }).catch(() => {});
+  if (typeof localStorage !== 'undefined') {
+    localStorage.removeItem(ADMIN_TOKEN_STORAGE_KEY);
+    localStorage.removeItem(ADMIN_USER_STORAGE_KEY);
+  }
+};
+
+export const getBackendHealthPublicApi = async () =>
+  safeFetchWithFallback('/api/health', { method: 'GET', headers: { 'Content-Type': 'application/json' } });
 
 export const getAdminOverviewApi = async () => unwrap('/api/admin/overview', { method: 'GET' });
 

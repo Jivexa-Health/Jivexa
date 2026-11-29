@@ -23,11 +23,27 @@ const doctorVerificationSchema = new mongoose.Schema(
     stateMedicalCouncil: { type: String, trim: true, default: '' },
     verifiedAt: { type: Date, default: null },
     verifiedBy: { type: String, default: '' },
+    verifiedByName: { type: String, default: '' },
     rejectionReason: { type: String, default: '' },
     requestedInfoReason: { type: String, default: '' },
     infoRequestedAt: { type: Date, default: null },
     verificationHistory: {
       type: [verificationHistorySchema],
+      default: undefined
+    }
+  },
+  { _id: false }
+);
+
+const geoPointSchema = new mongoose.Schema(
+  {
+    type: {
+      type: String,
+      enum: ['Point'],
+      default: 'Point'
+    },
+    coordinates: {
+      type: [Number], // [longitude, latitude] in GeoJSON format
       default: undefined
     }
   },
@@ -47,15 +63,8 @@ const professionalDetailsSchema = new mongoose.Schema(
     state: { type: String, trim: true, default: '' },
     pincode: { type: String, trim: true, default: '' },
     location: {
-      type: {
-        type: String,
-        enum: ['Point'],
-        default: 'Point'
-      },
-      coordinates: {
-        type: [Number], // [longitude, latitude] in GeoJSON format
-        default: undefined
-      }
+      type: geoPointSchema,
+      default: undefined
     },
     consultationFee: { type: Number, default: 500 },
     consultationTypes: { type: [String], default: undefined },
@@ -227,6 +236,19 @@ userSchema.index({ 'professionalDetails.location': '2dsphere' }, { sparse: true 
 
 // Pre-save hook to hash password with bcrypt (12 rounds) if modified
 userSchema.pre('save', async function () {
+  // Strip incomplete GeoJSON location subdocument to prevent MongoDB 2dsphere index errors (code 16755)
+  if (this.professionalDetails && this.professionalDetails.location) {
+    const coords = this.professionalDetails.location.coordinates;
+    const validCoords =
+      Array.isArray(coords) &&
+      coords.length === 2 &&
+      Number.isFinite(Number(coords[0])) &&
+      Number.isFinite(Number(coords[1]));
+    if (!validCoords) {
+      this.professionalDetails.location = undefined;
+    }
+  }
+
   // Hash only when the password changes and is not already bcrypt-hashed
   if (this.isModified('password') && this.password && !this.password.startsWith('$2')) {
     const salt = await bcrypt.genSalt(12);

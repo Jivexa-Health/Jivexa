@@ -12,7 +12,13 @@ import {
   nodeAuthRemoveProfilePhoto,
   nodeAuthUpdateProfile
 } from '../services/nodeAuthService';
-import { adminLoginApi } from '../services/adminService';
+import {
+  adminLoginApi,
+  adminGetMeApi,
+  adminLogoutApi,
+  ADMIN_TOKEN_STORAGE_KEY,
+  ADMIN_USER_STORAGE_KEY
+} from '../services/adminService';
 
 export type UserRole = 'PATIENT' | 'DOCTOR' | 'PHARMACY' | 'ADMIN' | 'AMBULANCE_PARTNER';
 
@@ -131,6 +137,44 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isInitializingRef.current = true;
 
     const initializeAuth = async () => {
+      const isAdminPath = typeof window !== 'undefined' && window.location.pathname.startsWith('/admin');
+
+      if (isAdminPath) {
+        try {
+          const adminRes = await adminGetMeApi();
+          if (adminRes.ok && adminRes.data?.user && adminRes.data.user.role === 'ADMIN') {
+            const adminProfile = mapNodeUserToUser(adminRes.data.user);
+            setUser(adminProfile);
+            localStorage.setItem(ADMIN_USER_STORAGE_KEY, JSON.stringify(adminProfile));
+            setIsLoading(false);
+            return;
+          }
+          if (adminRes.status === 401 || adminRes.status === 403 || adminRes.status === 404) {
+            localStorage.removeItem(ADMIN_TOKEN_STORAGE_KEY);
+            localStorage.removeItem(ADMIN_USER_STORAGE_KEY);
+          }
+        } catch {
+          console.warn('[Auth Context] Admin session lookup skipped');
+        }
+
+        const savedAdmin = localStorage.getItem(ADMIN_USER_STORAGE_KEY);
+        const adminToken = localStorage.getItem(ADMIN_TOKEN_STORAGE_KEY);
+        if (savedAdmin && adminToken) {
+          try {
+            const parsed = JSON.parse(savedAdmin);
+            if (parsed?.role === 'ADMIN') {
+              setUser(parsed);
+              setIsLoading(false);
+              return;
+            }
+          } catch {}
+        }
+
+        setUser(null);
+        setIsLoading(false);
+        return;
+      }
+
       try {
         const nodeRes = await nodeAuthGetMe();
         if (nodeRes.success && nodeRes.user) {
@@ -487,7 +531,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (res.ok && res.data?.success && res.data?.user) {
         const userProfile = mapNodeUserToUser(res.data.user);
         setUser(userProfile);
-        localStorage.setItem('jivexa_session_user', JSON.stringify(userProfile));
+        localStorage.setItem(ADMIN_USER_STORAGE_KEY, JSON.stringify(userProfile));
         setIsLoading(false);
         return { success: true, role: userProfile.role };
       }
@@ -506,6 +550,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
+    const isAdminSession = user?.role === 'ADMIN' || (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin'));
+    if (isAdminSession) {
+      adminLogoutApi();
+      setUser(null);
+      return;
+    }
     nodeAuthLogout();
     setUser(null);
     localStorage.removeItem('jivexa_session_user');

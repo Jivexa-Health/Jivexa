@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { getAdminDoctorsApi, verifyDoctorAdminApi } from '../../services/adminService';
+import { AdminErrorBanner } from '../../components/admin/AdminErrorBanner';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
@@ -25,12 +26,20 @@ export const AdminDoctorVerification: React.FC = () => {
   const [actionId, setActionId] = useState<string | null>(null);
   const [rejectConfirmDoc, setRejectConfirmDoc] = useState<any>(null);
   const [toastMsg, setToastMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [errorStatus, setErrorStatus] = useState<number | undefined>(undefined);
 
   const loadDoctors = useCallback(async () => {
     setIsLoading(true);
+    setErrorMsg('');
+    setErrorStatus(undefined);
     const res = await getAdminDoctorsApi();
     if (res.ok && res.data?.doctors) {
       setDoctors(res.data.doctors);
+    } else {
+      setDoctors([]);
+      setErrorStatus(res.status);
+      setErrorMsg(res.data?.error || res.data?.message || 'Failed to load registered doctors queue.');
     }
     setIsLoading(false);
   }, []);
@@ -87,6 +96,8 @@ export const AdminDoctorVerification: React.FC = () => {
           <RefreshCw size={15} /> Refresh Queue
         </Button>
       </div>
+
+      <AdminErrorBanner error={errorMsg} statusCode={errorStatus} onRetry={loadDoctors} />
 
       <Card style={{ padding: '16px', borderRadius: '16px' }}>
         <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>

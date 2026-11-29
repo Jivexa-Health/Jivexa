@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { getAdminSecurityLogsApi } from '../../services/adminService';
+import { AdminErrorBanner } from '../../components/admin/AdminErrorBanner';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
@@ -10,12 +11,19 @@ export const AdminSecurityLogs: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [category, setCategory] = useState('ALL');
   const [search, setSearch] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [errorStatus, setErrorStatus] = useState<number | undefined>(undefined);
 
   const loadLogs = useCallback(async () => {
     setIsLoading(true);
+    setErrorMsg('');
+    setErrorStatus(undefined);
     const res = await getAdminSecurityLogsApi(category, search);
     if (res.ok && Array.isArray(res.data?.logs)) {
       setLogs(res.data.logs);
+    } else {
+      setErrorStatus(res.status);
+      setErrorMsg(res.data?.error || res.data?.message || 'Failed to load security audit logs.');
     }
     setIsLoading(false);
   }, [category, search]);
@@ -35,6 +43,8 @@ export const AdminSecurityLogs: React.FC = () => {
           <RefreshCw size={15} /> Refresh Logs
         </Button>
       </div>
+
+      <AdminErrorBanner error={errorMsg} statusCode={errorStatus} onRetry={loadLogs} />
 
       <Card style={{ padding: '16px', borderRadius: '16px' }}>
         <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { getAdminAnalyticsApi } from '../../services/adminService';
+import { AdminErrorBanner } from '../../components/admin/AdminErrorBanner';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { RefreshCw, BarChart3 } from 'lucide-react';
@@ -7,12 +8,19 @@ import { RefreshCw, BarChart3 } from 'lucide-react';
 export const AdminAnalytics: React.FC = () => {
   const [analytics, setAnalytics] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [errorStatus, setErrorStatus] = useState<number | undefined>(undefined);
 
   const loadAnalytics = useCallback(async () => {
     setIsLoading(true);
+    setErrorMsg('');
+    setErrorStatus(undefined);
     const res = await getAdminAnalyticsApi();
     if (res.ok && res.data?.analytics) {
       setAnalytics(res.data.analytics);
+    } else {
+      setErrorStatus(res.status);
+      setErrorMsg(res.data?.error || res.data?.message || 'Failed to load platform analytics.');
     }
     setIsLoading(false);
   }, []);
@@ -34,6 +42,8 @@ export const AdminAnalytics: React.FC = () => {
           <RefreshCw size={15} /> Refresh Analytics
         </Button>
       </div>
+
+      <AdminErrorBanner error={errorMsg} statusCode={errorStatus} onRetry={loadAnalytics} />
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '20px' }}>
         <Card style={{ padding: '22px', borderRadius: '18px' }}>
@@ -71,6 +81,8 @@ export const AdminAnalytics: React.FC = () => {
           )}
         </Card>
       </div>
+
+      <AdminErrorBanner error={errorMsg} statusCode={errorStatus} onRetry={loadAnalytics} />
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '20px' }}>
         <Card style={{ padding: '22px', borderRadius: '18px' }}>

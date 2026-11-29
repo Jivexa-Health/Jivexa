@@ -4,6 +4,7 @@ import {
   getAdminPatientDetailApi,
   updateAdminPatientStatusApi
 } from '../../services/adminService';
+import { AdminErrorBanner } from '../../components/admin/AdminErrorBanner';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
@@ -22,12 +23,19 @@ export const AdminPatients: React.FC = () => {
   const [confirmTarget, setConfirmTarget] = useState<any>(null);
   const [confirmLoading, setConfirmLoading] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [errorStatus, setErrorStatus] = useState<number | undefined>(undefined);
 
   const loadPatients = useCallback(async () => {
     setIsLoading(true);
+    setErrorMsg('');
+    setErrorStatus(undefined);
     const res = await getAdminPatientsApi(search, statusFilter);
     if (res.ok && Array.isArray(res.data?.patients)) {
       setPatients(res.data.patients);
+    } else {
+      setErrorStatus(res.status);
+      setErrorMsg(res.data?.error || res.data?.message || 'Failed to load patients directory.');
     }
     setIsLoading(false);
   }, [search, statusFilter]);
@@ -77,6 +85,8 @@ export const AdminPatients: React.FC = () => {
           <RefreshCw size={15} /> Refresh
         </Button>
       </div>
+
+      <AdminErrorBanner error={errorMsg} statusCode={errorStatus} onRetry={loadPatients} />
 
       <Card style={{ padding: '16px', borderRadius: '16px' }}>
         <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>

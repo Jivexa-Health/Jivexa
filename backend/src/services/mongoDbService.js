@@ -101,13 +101,61 @@ const matchesFilter = (doc, filter = {}) => {
   return true;
 };
 
-// Helper: Wrap plain user object to match Mongoose document interface
-const wrapUserDoc = (raw) => {
-  if (!raw) return null;
-  const user = { ...raw };
-  user._id = String(raw._id || raw.id || new mongoose.Types.ObjectId());
-  user.id = user._id;
+const isConnectivityError = (err) => {
+  if (!err) return true;
+  if (!isDatabaseConnected()) return true;
+  const name = String(err.name || '');
+  const msg = String(err.message || '').toLowerCase();
+  return (
+    name === 'MongoNetworkError' ||
+    name === 'MongoServerSelectionError' ||
+    name === 'MongoNotConnectedError' ||
+    msg.includes('topology is closed') ||
+    msg.includes('client must be connected') ||
+    msg.includes('econnrefused') ||
+    msg.includes('etimedout') ||
+    msg.includes('socket timed out')
+  );
+};
 
+// Compatibility helper for existing Atlas documents created with native ObjectId _id
+const wrapNativeMongoDoc = (Model, raw, extraMethodsFactory = null) => {
+  if (!raw) return null;
+  const nativeObjectId = raw._id;
+  const doc = { ...raw, _id: String(raw._id), id: String(raw._id) };
+  if (extraMethodsFactory) extraMethodsFactory(doc);
+  doc.markModified = function () {};
+  doc.toJSON = function () {
+    const out = { ...this };
+    for (const k of Object.keys(out)) {
+      if (typeof out[k] === 'function') delete out[k];
+    }
+    return out;
+  };
+  doc.save = async function () {
+    this.updatedAt = new Date();
+    const copy = {};
+    for (const [k, v] of Object.entries(this)) {
+      if (k === '_id' || k === 'id' || typeof v === 'function') continue;
+      copy[k] = v;
+    }
+    await Model.collection.updateOne({ _id: nativeObjectId }, { $set: copy });
+    return this;
+  };
+  return doc;
+};
+
+const findByIdNativeFallback = async (Model, id, extraMethodsFactory = null) => {
+  if (!id || !mongoose.Types.ObjectId.isValid(String(id))) return null;
+  try {
+    const raw = await Model.collection.findOne({ _id: new mongoose.Types.ObjectId(String(id)) });
+    return raw ? wrapNativeMongoDoc(Model, raw, extraMethodsFactory) : null;
+  } catch (_) {
+    return null;
+  }
+};
+
+const attachUserMethods = (user) => {
   user.toAuthJSON = function () {
     return {
       id: this._id,
@@ -150,6 +198,15 @@ const wrapUserDoc = (raw) => {
   user.isLocked = function () {
     return Boolean(this.lockUntil && new Date(this.lockUntil) > new Date());
   };
+};
+
+// Helper: Wrap plain user object to match Mongoose document interface
+const wrapUserDoc = (raw) => {
+  if (!raw) return null;
+  const user = { ...raw };
+  user._id = String(raw._id || raw.id || new mongoose.Types.ObjectId());
+  user.id = user._id;
+  attachUserMethods(user);
 
   user.save = async function () {
     this.updatedAt = new Date();
@@ -293,8 +350,15 @@ const MongoDb = {
           }
           const user = await User.findOne(query);
           if (user) return user;
+          if (query._id) {
+            const legacyUser = await findByIdNativeFallback(User, query._id, attachUserMethods);
+            if (legacyUser) return legacyUser;
+          }
         } catch (err) {
-          // Fall through to resilient store
+          if (!isConnectivityError(err)) {
+            console.error('[MongoDB Users findOne Error]:', err.message);
+          }
+          // Fall through to resilient store only on connectivity failures
         }
       }
 
@@ -333,8 +397,11 @@ const MongoDb = {
           const created = await User.create(payload);
           return created;
         } catch (err) {
-          if (err.code === 11000 || err.name === 'ValidationError' || err.name === 'CastError') throw err;
-          // Fall through to resilient store if database went offline
+          if (err.code === 11000 || err.name === 'ValidationError' || err.name === 'CastError' || !isConnectivityError(err)) {
+            console.error('[MongoDB Users Create Error]:', err.message);
+            throw err;
+          }
+          // Fall through to resilient store only if database connection is unavailable
         }
       }
 
@@ -510,7 +577,10 @@ const MongoDb = {
       if (!id) return null;
       if (isDatabaseConnected()) {
         try {
-          return await Appointment.findOne({ _id: String(id) });
+          const found = await Appointment.findOne({ _id: String(id) });
+          if (found) return found;
+          const legacy = await findByIdNativeFallback(Appointment, id);
+          if (legacy) return legacy;
         } catch (err) {}
       }
       const found = localStore.appointments.find((a) => String(a._id || a.id) === String(id)) || null;
@@ -875,7 +945,10 @@ const MongoDb = {
       if (!id) return null;
       if (isDatabaseConnected()) {
         try {
-          return await MedicalReport.findOne({ _id: String(id) });
+          const found = await MedicalReport.findOne({ _id: String(id) });
+          if (found) return found;
+          const legacy = await findByIdNativeFallback(MedicalReport, id);
+          if (legacy) return legacy;
         } catch (err) {}
       }
       return localStore.medicalReports.find((m) => String(m._id || m.id) === String(id)) || null;

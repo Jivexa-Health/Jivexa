@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { getAdminAiMonitoringApi } from '../../services/adminService';
+import { AdminErrorBanner } from '../../components/admin/AdminErrorBanner';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Cpu, RefreshCw, AlertTriangle, CheckCircle2, Zap } from 'lucide-react';
@@ -7,12 +8,19 @@ import { Cpu, RefreshCw, AlertTriangle, CheckCircle2, Zap } from 'lucide-react';
 export const AdminAiMonitoring: React.FC = () => {
   const [monitoring, setMonitoring] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [errorStatus, setErrorStatus] = useState<number | undefined>(undefined);
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
+    setErrorMsg('');
+    setErrorStatus(undefined);
     const res = await getAdminAiMonitoringApi();
     if (res.ok && res.data?.monitoring) {
       setMonitoring(res.data.monitoring);
+    } else {
+      setErrorStatus(res.status);
+      setErrorMsg(res.data?.error || res.data?.message || 'Failed to load AI monitoring telemetry.');
     }
     setIsLoading(false);
   }, []);
@@ -47,6 +55,8 @@ export const AdminAiMonitoring: React.FC = () => {
           <RefreshCw size={15} /> Refresh Telemetry
         </Button>
       </div>
+
+      <AdminErrorBanner error={errorMsg} statusCode={errorStatus} onRetry={loadData} />
 
       {/* Explicit Service Health Status Matrix */}
       <Card style={{ padding: '18px 20px', borderRadius: '18px' }}>

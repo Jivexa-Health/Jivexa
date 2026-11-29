@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { getAdminHealthRecordsOversightApi } from '../../services/adminService';
+import { AdminErrorBanner } from '../../components/admin/AdminErrorBanner';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { ShieldAlert, ShieldCheck, Lock, RefreshCw, AlertTriangle } from 'lucide-react';
@@ -7,12 +8,19 @@ import { ShieldAlert, ShieldCheck, Lock, RefreshCw, AlertTriangle } from 'lucide
 export const AdminHealthRecords: React.FC = () => {
   const [oversight, setOversight] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [errorStatus, setErrorStatus] = useState<number | undefined>(undefined);
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
+    setErrorMsg('');
+    setErrorStatus(undefined);
     const res = await getAdminHealthRecordsOversightApi();
     if (res.ok && res.data?.oversight) {
       setOversight(res.data.oversight);
+    } else {
+      setErrorStatus(res.status);
+      setErrorMsg(res.data?.error || res.data?.message || 'Failed to load health records oversight.');
     }
     setIsLoading(false);
   }, []);
@@ -32,6 +40,8 @@ export const AdminHealthRecords: React.FC = () => {
           <RefreshCw size={15} /> Refresh
         </Button>
       </div>
+
+      <AdminErrorBanner error={errorMsg} statusCode={errorStatus} onRetry={loadData} />
 
       {/* Strict Privacy Guardrail Banner */}
       <div style={{ backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '14px', padding: '14px 18px', display: 'flex', alignItems: 'center', gap: '12px', color: '#065f46', fontSize: '0.86rem' }}>

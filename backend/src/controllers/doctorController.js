@@ -637,6 +637,7 @@ const adminVerifyDoctor = async (req, res) => {
       status: nextStatus,
       verifiedAt: nextStatus === 'APPROVED' ? new Date() : null,
       verifiedBy: String(req.user._id || req.user.id),
+      verifiedByName: req.user.name || 'Admin',
       rejectionReason: nextStatus === 'REJECTED' ? String(notes || 'Verification rejected') : '',
       requestedInfoReason: nextStatus === 'INFO_REQUESTED' ? String(notes || 'Additional verification details required') : '',
       infoRequestedAt: nextStatus === 'INFO_REQUESTED' ? new Date() : existingVerif.infoRequestedAt || null,

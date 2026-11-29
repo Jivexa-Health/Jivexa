@@ -5,6 +5,7 @@ import {
   markAdminNotificationReadApi,
   deleteAdminNotificationApi
 } from '../../services/adminService';
+import { AdminErrorBanner } from '../../components/admin/AdminErrorBanner';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
@@ -20,12 +21,19 @@ export const AdminNotifications: React.FC = () => {
   const [targetAudience, setTargetAudience] = useState<'ALL' | 'PATIENTS' | 'DOCTORS' | 'ADMINS'>('ALL');
   const [isSending, setIsSending] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [errorStatus, setErrorStatus] = useState<number | undefined>(undefined);
 
   const loadNotifications = useCallback(async () => {
     setIsLoading(true);
+    setErrorMsg('');
+    setErrorStatus(undefined);
     const res = await getAdminNotificationsApi();
     if (res.ok && Array.isArray(res.data?.notifications)) {
       setNotifications(res.data.notifications);
+    } else {
+      setErrorStatus(res.status);
+      setErrorMsg(res.data?.error || res.data?.message || 'Failed to load platform notifications.');
     }
     setIsLoading(false);
   }, []);
@@ -61,6 +69,8 @@ export const AdminNotifications: React.FC = () => {
           <RefreshCw size={15} /> Refresh
         </Button>
       </div>
+
+      <AdminErrorBanner error={errorMsg} statusCode={errorStatus} onRetry={loadNotifications} />
 
       <Card style={{ padding: '22px', borderRadius: '18px' }}>
         <h3 style={{ margin: '0 0 14px 0', fontSize: '1rem', fontWeight: 800 }}>Publish System Announcement or Alert</h3>

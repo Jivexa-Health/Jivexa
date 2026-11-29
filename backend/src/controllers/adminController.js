@@ -200,7 +200,7 @@ const adminLogin = async (req, res) => {
     });
 
     const token = generateAdminToken(user, sessionId);
-    res.cookie('token', token, getAdminCookieOptions());
+    res.cookie('admin_token', token, getAdminCookieOptions());
 
     const safeUser = user.toAuthJSON ? user.toAuthJSON() : user;
     safeUser.adminRole = user.adminRole || ADMIN_ROLES.SUPER_ADMIN;
@@ -219,6 +219,48 @@ const adminLogin = async (req, res) => {
   }
 };
 
+const adminGetMe = async (req, res) => {
+  try {
+    if (!req.user || String(req.user.role || '').toUpperCase() !== 'ADMIN') {
+      return res.status(401).json({ success: false, error: 'Not authenticated as administrator' });
+    }
+    const safeUser = req.user.toAuthJSON ? req.user.toAuthJSON() : { ...req.user };
+    safeUser.adminRole = req.user.adminRole || ADMIN_ROLES.SUPER_ADMIN;
+    safeUser.adminPermissions = getPermissionsForAdminRole(safeUser.adminRole, req.user.adminPermissions);
+    return res.status(200).json({ success: true, user: safeUser });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: 'Failed to load admin profile' });
+  }
+};
+
+const adminLogout = async (req, res) => {
+  try {
+    const sessionId = req.currentSessionId || req.body?.sessionId;
+    if (sessionId) {
+      await MongoDb.sessions.updateOne({ sessionId }, { $set: { isRevoked: true } }).catch(() => {});
+    }
+    if (req.user) {
+      await recordAuditLog({
+        actorId: String(req.user._id || req.user.id),
+        actorRole: 'ADMIN',
+        action: 'ADMIN_LOGOUT',
+        targetType: 'User',
+        targetId: String(req.user._id || req.user.id),
+        details: { sessionId: sessionId || null },
+        req
+      }).catch(() => {});
+    }
+    res.clearCookie('admin_token', {
+      httpOnly: true,
+      secure: config.server.isProduction,
+      sameSite: config.server.isProduction ? 'none' : 'lax'
+    });
+    return res.status(200).json({ success: true, message: 'Administrator logged out successfully' });
+  } catch (error) {
+    return res.status(200).json({ success: true, message: 'Administrator session cleared' });
+  }
+};
+
 // ==============================================================================
 // 2. ADMIN OVERVIEW & BACKEND HEALTH
 // ==============================================================================
@@ -227,29 +269,40 @@ const getAdminOverview = async (req, res) => {
     const todayStr = getLocalTodayStr();
     const todayIstKey = getIstDateKey();
 
-    const [allUsers, allAppts, recentLogs, dailyUsageDocs, openTickets, dbHealth] = await Promise.all([
+    const [allUsers, allAppts, recentLogs, allUsageDocs, openTickets, dbHealth] = await Promise.all([
       MongoDb.users.find({}),
       MongoDb.appointments.find({}),
       MongoDb.auditLogs.find({}),
-      MongoDb.aiDailyUsage.find({ dateKey: todayIstKey }),
+      MongoDb.aiDailyUsage.find({}),
       MongoDb.supportTickets.find({}),
       checkDatabaseHealth().catch(() => ({ connected: false }))
     ]);
 
-    const patients = allUsers.filter((u) => u.role === 'PATIENT');
-    const doctors = allUsers.filter((u) => u.role === 'DOCTOR');
+    const patients = (allUsers || []).filter((u) => String(u.role || '').toUpperCase() === 'PATIENT');
+    const doctors = (allUsers || []).filter((u) => String(u.role || '').toUpperCase() === 'DOCTOR');
     const pendingVerifications = doctors.filter((d) => {
-      const s = d.doctorVerification?.status || 'PENDING';
+      const s = String(d.doctorVerification?.status || 'PENDING').toUpperCase();
       return s === 'PENDING' || s === 'INFO_REQUESTED';
     }).length;
+    const rejectedDoctors = doctors.filter(
+      (d) => String(d.doctorVerification?.status || '').toUpperCase() === 'REJECTED'
+    ).length;
     const approvedDoctors = doctors.filter(isDoctorApproved).length;
-    const todayAppts = allAppts.filter((a) => String(a.date) === todayStr);
+    const todayAppts = (allAppts || []).filter((a) => String(a.date) === todayStr);
+    const completedAppts = (allAppts || []).filter((a) => a.status === 'Completed').length;
+    const cancelledAppts = (allAppts || []).filter((a) => a.status === 'Cancelled').length;
 
-    const dbAiToday = (dailyUsageDocs || []).reduce(
+    const todayUsageDocs = (allUsageDocs || []).filter((d) => d.dateKey === todayIstKey);
+    const dbAiToday = todayUsageDocs.reduce(
+      (sum, d) => sum + (d.reportAnalysesCount || 0) + (d.chatbotRequestsCount || 0) + (d.reportChatRequestsCount || 0),
+      0
+    );
+    const dbAiTotal = (allUsageDocs || []).reduce(
       (sum, d) => sum + (d.reportAnalysesCount || 0) + (d.chatbotRequestsCount || 0) + (d.reportChatRequestsCount || 0),
       0
     );
     const fallbackTelemetry = getGeminiFallbackTelemetry();
+    const dbConnected = Boolean(dbHealth.connected);
 
     return res.status(200).json({
       success: true,
@@ -258,25 +311,32 @@ const getAdminOverview = async (req, res) => {
         totalDoctors: doctors.length,
         approvedDoctors,
         pendingDoctorVerifications: pendingVerifications,
-        totalAppointments: allAppts.length,
+        rejectedDoctors,
+        totalAppointments: (allAppts || []).length,
         todayAppointments: todayAppts.length,
+        completedAppointments: completedAppts,
+        cancelledAppointments: cancelledAppts,
         aiRequestsToday: Math.max(dbAiToday, fallbackTelemetry.totalExecutions),
-        aiRequestsTotal: aiMetrics.totalRequests + fallbackTelemetry.totalExecutions,
-        openSupportTickets: openTickets.filter((t) => ['OPEN', 'IN_PROGRESS'].includes(t.status)).length,
+        aiRequestsTotal: Math.max(dbAiTotal, aiMetrics.totalRequests + fallbackTelemetry.totalExecutions),
+        openSupportTickets: (openTickets || []).filter((t) => ['OPEN', 'IN_PROGRESS'].includes(t.status)).length,
         backendHealth: {
-          status: dbHealth.connected ? 'HEALTHY' : 'STANDBY',
-          database: dbHealth.connected ? 'MongoDB Atlas Connected' : 'Local Resilient Mode',
+          status: dbConnected ? 'HEALTHY' : 'STANDBY',
+          dbConnected,
+          databaseState: dbHealth.state || (dbConnected ? 'CONNECTED' : 'DISCONNECTED'),
+          databaseName: dbHealth.name || (dbConnected ? 'test' : 'Local Resilient Storage'),
+          databaseMessage: dbHealth.message || (dbConnected ? 'MongoDB Atlas connected and responsive' : 'Local Resilient Storage'),
+          database: dbConnected ? `MongoDB Atlas (${dbHealth.name || 'connected'})` : 'Local Resilient Mode (Atlas Disconnected)',
           uptimeSeconds: Math.round(process.uptime()),
           geminiConfigured: config.chatbotAi.isConfigured() || config.reportAi.isConfigured(),
           primaryModel: fallbackTelemetry.primaryModel,
           fallbackModel: fallbackTelemetry.fallbackModel
         },
         appointmentsBreakdown: {
-          pending: allAppts.filter((a) => a.status === 'Pending').length,
-          confirmed: allAppts.filter((a) => a.status === 'Confirmed').length,
-          completed: allAppts.filter((a) => a.status === 'Completed').length,
-          rejected: allAppts.filter((a) => a.status === 'Rejected').length,
-          cancelled: allAppts.filter((a) => a.status === 'Cancelled').length
+          pending: (allAppts || []).filter((a) => a.status === 'Pending').length,
+          confirmed: (allAppts || []).filter((a) => a.status === 'Confirmed').length,
+          completed: completedAppts,
+          rejected: (allAppts || []).filter((a) => a.status === 'Rejected').length,
+          cancelled: cancelledAppts
         },
         recentActivity: (recentLogs || []).slice(0, 15)
       }
@@ -294,15 +354,17 @@ const listPatients = async (req, res) => {
   try {
     const { search = '', status = 'ALL' } = req.query;
     const [allUsers, allAppts, allHealthIds] = await Promise.all([
-      MongoDb.users.find({ role: 'PATIENT' }),
+      MongoDb.users.find({}),
       MongoDb.appointments.find({}),
       MongoDb.healthIds.find ? MongoDb.healthIds.find({}) : Promise.resolve([])
     ]);
 
+    const patientUsers = (allUsers || []).filter((u) => String(u.role || '').toUpperCase() === 'PATIENT');
+
     const jhidSet = new Set((allHealthIds || []).map((h) => String(h.userId)));
     const q = String(search || '').trim().toLowerCase();
 
-    const patients = allUsers
+    const patients = patientUsers
       .map((u) => {
         const id = String(u._id || u.id);
         const appts = allAppts.filter((a) => String(a.patientId) === id);
@@ -427,21 +489,28 @@ const updatePatientStatus = async (req, res) => {
 // ==============================================================================
 const listDoctorsAdminDetailed = async (req, res) => {
   try {
-    const [doctors, allAppts] = await Promise.all([
-      MongoDb.users.find({ role: 'DOCTOR' }),
+    const [allUsers, allAppts] = await Promise.all([
+      MongoDb.users.find({}),
       MongoDb.appointments.find({})
     ]);
 
+    const doctors = (allUsers || []).filter((u) => String(u.role || '').toUpperCase() === 'DOCTOR');
+
     const list = doctors.map((d) => {
       const id = String(d._id || d.id);
-      const docAppts = allAppts.filter((a) => String(a.doctorId) === id);
+      const docAppts = (allAppts || []).filter((a) => String(a.doctorId) === id);
+      const docVerif = d.doctorVerification || {
+        status: d.accountStatus === 'VERIFIED' ? 'APPROVED' : 'PENDING',
+        nmcRegistrationNumber: d.professionalDetails?.nmcRegistrationNumber || '',
+        stateMedicalCouncil: d.professionalDetails?.stateMedicalCouncil || ''
+      };
       return {
         ...formatPublicDoctor(d),
         email: d.email,
         phone: d.phone || '',
         accountStatus: d.accountStatus || 'PENDING_VERIFICATION',
         status: d.accountStatus === 'SUSPENDED' ? 'Suspended' : 'Active',
-        doctorVerification: d.doctorVerification || { status: 'PENDING' },
+        doctorVerification: docVerif,
         appointmentsCount: docAppts.length,
         createdAt: d.createdAt
       };
@@ -1301,6 +1370,8 @@ const updateSystemSettingsAdmin = async (req, res) => {
 
 module.exports = {
   adminLogin,
+  adminGetMe,
+  adminLogout,
   getAdminOverview,
   listPatients,
   getPatientDetail,

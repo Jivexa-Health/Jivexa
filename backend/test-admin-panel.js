@@ -435,6 +435,66 @@ const run = async () => {
     });
     assert(settingsUpdate.status === 200 && settingsUpdate.data.settings.requireNmcVerification === true, 'Super Admin updates operational settings');
 
+    // 11. GeoJSON Schema Safety (Doctor without coords must NOT produce invalid { type: 'Point' })
+    const User = require('./src/models/User');
+    const docSchemaCheck = new User({
+      name: 'Geo Test Doctor',
+      email: `geo.${rand}@jivexa.in`,
+      password: 'HashPassword@123',
+      role: 'DOCTOR',
+      professionalDetails: {
+        specialization: 'General Physician',
+        qualifications: 'MBBS',
+        nmcRegistrationNumber: `NMC-GEO-${rand}`,
+        clinicName: 'Clinic'
+      }
+    });
+    assert(
+      docSchemaCheck.toObject().professionalDetails?.location === undefined,
+      'User schema omits empty professionalDetails.location when coordinates are not provided'
+    );
+
+    // 12. Admin Overview Accurate DB Counts & Backend Health Fields
+    const overviewRes = await invokeApp('GET', '/api/admin/overview', {
+      headers: { Authorization: `Bearer ${superToken}` }
+    });
+    const ov = overviewRes.data?.overview || {};
+    assert(
+      overviewRes.status === 200 &&
+        ov.totalPatients >= 1 &&
+        ov.totalDoctors >= 2 &&
+        ov.approvedDoctors >= 1 &&
+        ov.rejectedDoctors >= 1 &&
+        ov.totalAppointments >= 1 &&
+        typeof ov.backendHealth?.dbConnected === 'boolean' &&
+        Boolean(ov.backendHealth?.databaseName),
+      'Admin overview returns accurate non-zero database counts and explicit backend/DB health fields'
+    );
+
+    // 13. Isolated Admin Cookie & /api/admin/auth/me + Logout Session Revocation
+    const meWithCookieConflict = await invokeApp('GET', '/api/admin/auth/me', {
+      headers: { Cookie: `token=${patToken}; admin_token=${superToken}` }
+    });
+    assert(
+      meWithCookieConflict.status === 200 && meWithCookieConflict.data?.user?.role === 'ADMIN',
+      'Admin /auth/me prioritizes isolated admin_token cookie over patient/doctor token cookie'
+    );
+
+    const patBlockedMe = await invokeApp('GET', '/api/admin/auth/me', {
+      headers: { Authorization: `Bearer ${patToken}` }
+    });
+    assert(patBlockedMe.status === 403, 'Non-admin user blocked from /api/admin/auth/me (HTTP 403)');
+
+    const adminLogoutRes = await invokeApp('POST', '/api/admin/auth/logout', {
+      headers: { Authorization: `Bearer ${superToken}` }
+    });
+    assert(adminLogoutRes.status === 200 && adminLogoutRes.data?.success === true, 'Admin logout revokes session cleanly');
+
+    const postLogoutOverview = await invokeApp('GET', '/api/admin/overview', {
+      headers: { Authorization: `Bearer ${superToken}` }
+    });
+    assert(postLogoutOverview.status === 401, 'Revoked admin session token rejected after logout (HTTP 401)');
+
   } finally {
     if (fs.existsSync(localDbPath)) fs.unlinkSync(localDbPath);
     if (hadLocalDb && backupLocalDb !== null) {
