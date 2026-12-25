@@ -235,7 +235,23 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
           <hr style={{ border: 'none', borderTop: '1px solid rgba(255,255,255,0.1)', margin: '32px 0' }} />
 
           <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '16px', fontSize: '0.8rem', color: 'rgba(255,255,255,0.5)' }}>
-            <p>© {new Date().getFullYear()} Jivexa Health OS. All rights reserved.</p>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '12px' }}>
+              <p>© {new Date().getFullYear()} Jivexa Health OS. All rights reserved.</p>
+              <span aria-hidden="true" style={{ color: 'rgba(255,255,255,0.22)' }}>•</span>
+              <Link
+                to="/admin/login"
+                className="footer-admin-link"
+                style={{
+                  color: 'rgba(255,255,255,0.62)',
+                  fontSize: '0.78rem',
+                  fontWeight: 500,
+                  textDecoration: 'none',
+                  transition: 'color 0.2s ease'
+                }}
+              >
+                Admin Login
+              </Link>
+            </div>
             <p style={{ maxWidth: '600px', textAlign: 'right' }} className="footer-disclaimer-mobile">
               Disclaimer: Jivexa Health provides general healthcare technology services and informational guides. It is not a direct healthcare provider, hospital, or pharmacist.
             </p>
@@ -245,6 +261,7 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
 
       {/* Embedded Mobile CSS Styles */}
       <style>{`
+        .footer-admin-link:hover { color: #34d399 !important; text-decoration: underline !important; }
         @media (max-width: 768px) {
           .sr-mobile-hide { display: none !important; }
           .sr-mobile-show { display: block !important; }
