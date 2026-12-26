@@ -24,6 +24,8 @@ const configuredCorsOrigins = (process.env.CORS_ORIGINS || '')
 
 const ALLOWED_EXACT_ORIGINS = new Set([
   config.server.frontendUrl.replace(/\/$/, ''),
+  'https://jivexahealth.com',
+  'https://www.jivexahealth.com',
   'https://jivexa-mvp.vercel.app',
   'https://frontend-beryl-two-18.vercel.app',
   'https://jivexa.in',
@@ -35,6 +37,7 @@ const isAllowedCorsOrigin = (origin) => {
   if (!origin) return true; // Non-browser clients, health probes, and local server tests
   const cleanOrigin = origin.replace(/\/$/, '');
   if (ALLOWED_EXACT_ORIGINS.has(cleanOrigin)) return true;
+  if (/^https:\/\/(?:[a-z0-9-]+\.)?jivexahealth\.com$/i.test(cleanOrigin)) return true;
   if (/^https:\/\/(?:jivexa|frontend)[a-z0-9-]*\.vercel\.app$/i.test(cleanOrigin)) return true;
   if (/^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(?::\d+)?$/i.test(cleanOrigin)) return true;
   return false;
@@ -45,6 +48,7 @@ const corsOptions = {
     callback(null, isAllowedCorsOrigin(origin));
   },
   credentials: true,
+  optionsSuccessStatus: 204,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
   allowedHeaders: [
     'Content-Type',

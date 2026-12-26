@@ -511,6 +511,70 @@ const run = async () => {
       });
       assert(myReports.status === 200 && myReports.data.count === 2, 'Existing AI report vault isolation preserved');
     }
+
+    // 9. Production Domain CORS & Direct Patient Registration / Login Verification (jivexahealth.com)
+    {
+      const preflightApex = await invokeApp('OPTIONS', '/api/auth/register/patient', {
+        headers: {
+          Origin: 'https://jivexahealth.com',
+          'Access-Control-Request-Method': 'POST',
+          'Access-Control-Request-Headers': 'Content-Type, Authorization'
+        }
+      });
+      assert(
+        preflightApex.status === 204 &&
+          preflightApex.headers['access-control-allow-origin'] === 'https://jivexahealth.com' &&
+          preflightApex.headers['access-control-allow-credentials'] === 'true',
+        'CORS preflight allows https://jivexahealth.com on /api/auth/register/patient'
+      );
+
+      const preflightWww = await invokeApp('OPTIONS', '/api/auth/register/patient', {
+        headers: {
+          Origin: 'https://www.jivexahealth.com',
+          'Access-Control-Request-Method': 'POST'
+        }
+      });
+      assert(
+        preflightWww.status === 204 &&
+          preflightWww.headers['access-control-allow-origin'] === 'https://www.jivexahealth.com' &&
+          preflightWww.headers['access-control-allow-credentials'] === 'true',
+        'CORS preflight allows https://www.jivexahealth.com on /api/auth/register/patient'
+      );
+
+      const corsRegEmail = `cors.patient.${ts}@jivexahealth.com`;
+      const corsReg = await invokeApp('POST', '/api/auth/register/patient', {
+        headers: { Origin: 'https://jivexahealth.com' },
+        body: {
+          name: 'Priya Nair',
+          email: corsRegEmail,
+          password
+        }
+      });
+      assert(
+        corsReg.status === 201 &&
+          corsReg.headers['access-control-allow-origin'] === 'https://jivexahealth.com' &&
+          corsReg.headers['access-control-allow-credentials'] === 'true' &&
+          Boolean(corsReg.data?.token) &&
+          corsReg.data?.requireOtp === false &&
+          corsReg.data?.user?.role === 'PATIENT',
+        'POST /api/auth/register/patient succeeds from https://jivexahealth.com with OTP disabled'
+      );
+
+      const corsLogin = await invokeApp('POST', '/api/auth/login', {
+        headers: { Origin: 'https://jivexahealth.com' },
+        body: {
+          email: corsRegEmail,
+          password
+        }
+      });
+      assert(
+        corsLogin.status === 200 &&
+          corsLogin.headers['access-control-allow-origin'] === 'https://jivexahealth.com' &&
+          corsLogin.headers['access-control-allow-credentials'] === 'true' &&
+          Boolean(corsLogin.data?.token),
+        'POST /api/auth/login succeeds for newly registered patient from https://jivexahealth.com'
+      );
+    }
   } finally {
     // Restore original local store
     if (fs.existsSync(localDbPath)) fs.unlinkSync(localDbPath);

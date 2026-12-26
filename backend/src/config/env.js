@@ -51,7 +51,7 @@ const config = {
     host: cleanString(process.env.HOST) || '',
     nodeEnv: resolvedNodeEnv,
     isProduction: resolvedNodeEnv === 'production',
-    frontendUrl: cleanString(process.env.FRONTEND_URL) || (isRenderCloud || resolvedNodeEnv === 'production' ? 'https://jivexa-mvp.vercel.app' : 'http://localhost:5173')
+    frontendUrl: cleanString(process.env.FRONTEND_URL) || (isRenderCloud || resolvedNodeEnv === 'production' ? 'https://jivexahealth.com' : 'http://localhost:5173')
   },
 
   // Primary Database: MongoDB Atlas (Mongoose)
