@@ -79,11 +79,23 @@ const professionalDetailsSchema = new mongoose.Schema(
   { _id: false, strict: false }
 );
 
+const crypto = require('crypto');
+
+const generateCanonicalUserId = () => `JIV-USER-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+
 const userSchema = new mongoose.Schema(
   {
     _id: {
       type: String,
       default: () => new mongoose.Types.ObjectId().toString()
+    },
+    userId: {
+      type: String,
+      trim: true,
+      unique: true,
+      sparse: true,
+      index: true,
+      default: generateCanonicalUserId
     },
     roleId: {
       type: String,
@@ -108,6 +120,14 @@ const userSchema = new mongoose.Schema(
       lowercase: true,
       index: true
     },
+    normalizedEmail: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      unique: true,
+      sparse: true,
+      index: true
+    },
     password: {
       type: String,
       required: [true, 'Password is required']
@@ -119,9 +139,19 @@ const userSchema = new mongoose.Schema(
     },
     role: {
       type: String,
-      enum: ['PATIENT', 'DOCTOR', 'PHARMACY', 'ADMIN', 'AMBULANCE_PARTNER'],
+      enum: ['PATIENT', 'DOCTOR', 'PHARMACY', 'ADMIN', 'SUPER_ADMIN', 'AMBULANCE_PARTNER'],
       default: 'PATIENT',
       index: true
+    },
+    roles: {
+      type: [String],
+      enum: ['PATIENT', 'DOCTOR', 'PHARMACY', 'ADMIN', 'SUPER_ADMIN', 'AMBULANCE_PARTNER'],
+      default: undefined,
+      index: true
+    },
+    roleStatuses: {
+      type: mongoose.Schema.Types.Mixed,
+      default: undefined
     },
     healthId: {
       type: String,
@@ -196,6 +226,14 @@ const userSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.Mixed,
       default: null
     },
+    resetPasswordTokenHash: {
+      type: String,
+      default: null
+    },
+    resetPasswordExpiresAt: {
+      type: Date,
+      default: null
+    },
     failedLoginAttempts: {
       type: Number,
       default: 0
@@ -250,6 +288,31 @@ userSchema.index({ 'professionalDetails.location': '2dsphere' }, { sparse: true 
 
 // Pre-save hook to hash password with bcrypt (12 rounds) if modified
 userSchema.pre('save', async function () {
+  // Normalize email and keep normalizedEmail strictly in sync
+  if (this.email) {
+    this.email = String(this.email).trim().toLowerCase();
+    this.normalizedEmail = this.email;
+  }
+  if (!this.userId) {
+    this.userId = generateCanonicalUserId();
+  }
+
+  // Keep roles[] and active scalar role synchronized cleanly
+  const primaryRole = String(this.role || 'PATIENT').toUpperCase();
+  const baseRoles = Array.isArray(this.roles) && this.roles.length > 0 ? [...this.roles] : [primaryRole];
+  if (!baseRoles.includes(primaryRole)) {
+    baseRoles.push(primaryRole);
+  }
+  this.roles = [...new Set(baseRoles.map((r) => String(r).toUpperCase()))];
+  if (!this.roleStatuses || typeof this.roleStatuses !== 'object') {
+    this.roleStatuses = {
+      [primaryRole]:
+        primaryRole === 'DOCTOR'
+          ? (this.doctorVerification?.status || 'PENDING')
+          : 'ACTIVE'
+    };
+  }
+
   // Synchronize fullName <-> name and isActive <-> accountStatus
   if (this.name && !this.fullName) {
     this.fullName = this.name;
@@ -305,9 +368,13 @@ userSchema.methods.isLocked = function () {
 
 // Safe JSON representation for auth responses (never leaks password or sensitive hashes)
 userSchema.methods.toAuthJSON = function () {
+  const effectiveRoles = Array.isArray(this.roles) && this.roles.length > 0 ? this.roles : [this.role || 'PATIENT'];
+  const isDoctor = this.role === 'DOCTOR' || effectiveRoles.includes('DOCTOR');
+  const isAdmin = this.role === 'ADMIN' || effectiveRoles.includes('ADMIN') || effectiveRoles.includes('SUPER_ADMIN');
   return {
     id: this._id,
     _id: this._id,
+    userId: this.userId || this._id,
     roleId: this.roleId,
     name: this.name || this.fullName,
     fullName: this.fullName || this.name,
@@ -318,17 +385,20 @@ userSchema.methods.toAuthJSON = function () {
     gender: this.gender || '',
     address: this.address || '',
     email: this.email,
+    normalizedEmail: this.normalizedEmail || this.email,
     role: this.role,
+    roles: effectiveRoles,
+    roleStatuses: this.roleStatuses || { [this.role || 'PATIENT']: isDoctor ? (this.doctorVerification?.status || 'PENDING') : 'ACTIVE' },
     isActive: this.isActive !== false && this.accountStatus !== 'SUSPENDED',
     emailVerified: Boolean(this.emailVerified),
     verified: Boolean(this.verified || this.emailVerified),
     twoFactorEnabled: Boolean(this.twoFactorEnabled),
     accountStatus: this.accountStatus,
-    ...(this.role === 'ADMIN' ? {
+    ...(isAdmin ? {
       adminRole: this.adminRole || 'SUPER_ADMIN',
       adminPermissions: Array.isArray(this.adminPermissions) ? this.adminPermissions : undefined
     } : {}),
-    doctorVerification: this.role === 'DOCTOR' ? (this.doctorVerification || null) : null,
+    doctorVerification: isDoctor ? (this.doctorVerification || null) : null,
     notificationPreferences: this.notificationPreferences || { inApp: true, email: true, appointmentReminders: true },
     privacySettings: this.privacySettings || { shareHealthSummaryOnBooking: false, allowEmergencyLookup: true, consentLogsEnabled: true },
     professionalDetails: this.professionalDetails || null,

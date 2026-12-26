@@ -260,83 +260,42 @@ export const PatientMedicines: React.FC = () => {
       
       {toastMsg && <Toast message={toastMsg} onClose={() => setToastMsg('')} />}
 
-      {/* SIGNATURE TEAL-EMERALD GRADIENT HEADER BANNER */}
-      <div style={{
-        width: '100%',
-        background: 'linear-gradient(135deg, #0284c7 0%, #0f766e 50%, #059669 100%)',
-        borderRadius: '24px',
-        padding: '32px 28px',
-        color: 'white',
-        boxShadow: '0 20px 40px -15px rgba(15, 118, 110, 0.35)',
-        position: 'relative',
-        overflow: 'hidden',
-        boxSizing: 'border-box'
-      }}>
-        {/* Ambient Glow Graphic */}
-        <div style={{
-          position: 'absolute',
-          top: '-30%',
-          right: '-10%',
-          width: '320px',
-          height: '320px',
-          borderRadius: '50%',
-          background: 'radial-gradient(circle, rgba(255,255,255,0.18) 0%, transparent 70%)',
-          filter: 'blur(40px)',
-          pointerEvents: 'none'
-        }} />
-
-        <div style={{ position: 'relative', zIndex: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '20px' }}>
+      {/* CLINICAL PHARMACY HEADER BANNER */}
+      <div
+        className="saas-card gold-hairline-top animate-fade-in"
+        style={{
+          width: '100%',
+          borderRadius: '18px',
+          padding: '24px 28px',
+          position: 'relative',
+          overflow: 'hidden',
+          boxSizing: 'border-box'
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '20px' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxWidth: '640px' }}>
-            <span style={{
-              fontSize: '0.72rem',
-              fontWeight: 800,
-              letterSpacing: '0.08em',
-              textTransform: 'uppercase',
-              backgroundColor: 'rgba(255, 255, 255, 0.2)',
-              color: '#ffffff',
-              padding: '4px 12px',
-              borderRadius: '12px',
-              width: 'fit-content',
-              backdropFilter: 'blur(8px)',
-              border: '1px solid rgba(255, 255, 255, 0.25)'
-            }}>
-              💊 MEDICINE FULFILLMENT HUB
+            <span className="gold-accent-pill" style={{ width: 'fit-content', fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+              MEDICINE FULFILLMENT HUB
             </span>
-            <h1 style={{ fontSize: '1.85rem', fontWeight: 900, margin: 0, letterSpacing: '-0.02em', color: '#ffffff' }}>
+            <h1 style={{ fontSize: '1.5rem', fontWeight: 800, margin: 0, letterSpacing: '-0.02em', color: 'var(--text-main)' }}>
               My Medications & Prescriptions
             </h1>
-            <p style={{ color: '#e0f2fe', fontSize: '0.92rem', margin: 0, lineHeight: '1.5' }}>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', margin: 0, lineHeight: '1.5' }}>
               Browse verified store medicines, review doctor e-prescriptions, manage daily dose schedules, and track home deliveries.
             </p>
           </div>
 
-          <Button 
-            onClick={() => setIsCartOpen(true)} 
-            style={{ 
-              backgroundColor: '#ffffff',
-              color: '#0f766e',
-              fontWeight: 900,
-              fontSize: '0.95rem',
-              padding: '12px 22px',
-              borderRadius: '16px',
-              boxShadow: '0 8px 24px rgba(0, 0, 0, 0.15)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-              border: 'none',
-              cursor: 'pointer'
-            }}
-          >
-            <ShoppingCart size={20} style={{ color: '#0f766e' }} />
+          <Button variant="outline" onClick={() => setIsCartOpen(true)}>
+            <ShoppingCart size={18} style={{ color: 'var(--primary)' }} />
             <span>Cart ({cartCount})</span>
             {cartCount > 0 && (
               <span style={{
-                backgroundColor: '#0f766e',
+                backgroundColor: 'var(--primary)',
                 color: '#ffffff',
                 borderRadius: '20px',
                 fontSize: '0.78rem',
                 fontWeight: 800,
-                padding: '3px 10px',
+                padding: '2px 9px',
                 marginLeft: '4px'
               }}>
                 ₹{cartTotal}

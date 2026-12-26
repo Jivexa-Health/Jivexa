@@ -31,29 +31,30 @@ export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children }
       onClick={onClose}
     >
       <div
-        className="animate-fade-in"
+        className="animate-fade-in gold-hairline-top"
         style={{
           backgroundColor: 'var(--surface)',
-          borderRadius: 'var(--radius-xl)',
+          borderRadius: '18px',
           width: '100%',
           maxWidth: '560px',
           maxHeight: '90vh',
           overflowY: 'auto',
-          padding: '28px',
+          padding: '26px 28px',
           boxShadow: 'var(--shadow-xl)',
           border: '1px solid var(--border)',
           position: 'relative',
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-          {title && <h3 style={{ fontSize: '1.25rem', fontWeight: 800, margin: 0, color: 'var(--text-main)', letterSpacing: '-0.02em' }}>{title}</h3>}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '18px', paddingBottom: '12px', borderBottom: '1px solid var(--border)' }}>
+          {title && <h3 style={{ fontSize: '1.16rem', fontWeight: 750, margin: 0, color: 'var(--text-main)', letterSpacing: '-0.02em' }}>{title}</h3>}
           <button
             onClick={onClose}
+            aria-label="Close modal"
             style={{
               background: 'var(--surface-raised)',
-              border: 'none',
-              borderRadius: '50%',
+              border: '1px solid var(--border)',
+              borderRadius: '9px',
               width: '32px',
               height: '32px',
               cursor: 'pointer',
@@ -61,10 +62,11 @@ export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children }
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
+              flexShrink: 0,
               transition: 'all 0.15s ease',
             }}
           >
-            <X size={18} />
+            <X size={16} />
           </button>
         </div>
         {children}

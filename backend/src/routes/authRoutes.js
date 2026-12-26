@@ -13,13 +13,17 @@ const {
   sendOTP,
   verifyOTP,
   submitRoleVerification,
+  applyForRole,
+  switchActiveRole,
+  forgotPassword,
+  resetPasswordWithToken,
   uploadProfilePhoto,
   removeProfilePhoto,
   getUserSessions,
   revokeSession,
   revokeAllOtherSessions
 } = require('../controllers/authController');
-const { protect } = require('../middleware/authMiddleware');
+const { protect, optionalProtect } = require('../middleware/authMiddleware');
 
 // Public Auth & Email Verification routes
 router.post('/signup', registerUser);
@@ -27,13 +31,19 @@ router.post('/register', registerUser);
 router.post('/register/patient', registerPatient);
 router.post('/register/doctor', registerDoctor);
 router.post('/login', loginUser);
-router.post('/logout', logoutUser);
+router.post('/logout', optionalProtect, logoutUser);
+router.post('/forgot-password', forgotPassword);
+router.post('/reset-password', resetPasswordWithToken);
 router.post('/send-otp', sendOTP);
 router.post('/resend-otp', sendOTP);
 router.post('/resend-verification', sendOTP);
-router.post('/verify-otp', verifyOTP);
-router.post('/check-verification', verifyOTP);
-router.post('/submit-verification', submitRoleVerification);
+router.post('/verify-otp', optionalProtect, verifyOTP);
+router.post('/check-verification', optionalProtect, verifyOTP);
+router.post('/submit-verification', protect, submitRoleVerification);
+
+// Multi-role application & active role switching (Same User ID, strictly authenticated)
+router.post('/roles/apply', protect, applyForRole);
+router.post('/roles/switch', protect, switchActiveRole);
 
 // Protected Auth routes
 router.get('/me', protect, getMe);

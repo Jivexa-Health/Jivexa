@@ -8,7 +8,9 @@ export const CONFIG = {
   get apiBaseUrl(): string {
     return getBackendUrl();
   },
-  patientMvpOnly: import.meta.env.VITE_PATIENT_MVP_ONLY === 'true' || import.meta.env.VITE_PATIENT_MVP_ONLY === true || true,
+  get patientMvpOnly(): boolean {
+    return isPatientMvpOnly();
+  },
 };
 
 export const isPatientMvpOnly = (): boolean => {

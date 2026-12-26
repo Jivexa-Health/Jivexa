@@ -3,10 +3,10 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
-import { Select } from '../../components/ui/Select';
-import { 
-  Shield, BookOpen, Clock, Heart, Users, HelpCircle, Check, Mail, Phone, MapPin, 
-  Sparkles, Database, Stethoscope, Pill, Activity, ArrowRight, Zap, ChevronDown, ChevronUp, Lock
+import {
+  Shield, BookOpen, Clock, Users, HelpCircle, Check, Mail, MapPin,
+  Sparkles, Stethoscope, Pill, Activity, ArrowRight, ChevronDown, ChevronUp, Lock,
+  FileText, Calendar, CheckCircle2, ShieldCheck, ClipboardCheck, Globe
 } from 'lucide-react';
 
 // --- ABOUT PAGE ---
@@ -14,251 +14,128 @@ export const About: React.FC = () => {
   const navigate = useNavigate();
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '0px', backgroundColor: 'var(--background)', overflowX: 'hidden' }}>
-      
-      {/* 1. Modern Hero Section */}
-      <section style={{ 
-        padding: '90px 0 70px 0', 
-        background: 'radial-gradient(ellipse at 50% -20%, rgba(0, 112, 243, 0.12) 0%, var(--background) 70%)',
-        borderBottom: '1px solid var(--border)'
-      }}>
-        <div className="container" style={{ textAlign: 'center', maxWidth: '860px', margin: '0 auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '20px', padding: '0 24px' }}>
-          
-          <div style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '6px 16px',
-            backgroundColor: 'rgba(0, 112, 243, 0.08)',
-            border: '1px solid rgba(0, 112, 243, 0.2)',
-            borderRadius: '100px',
-            color: '#0070f3',
-            fontSize: '0.82rem',
-            fontWeight: 700,
-            letterSpacing: '0.04em'
-          }}>
-            <Sparkles size={14} />
-            <span>THE HUMAN HEALTH OPERATING SYSTEM</span>
+    <div style={{ display: 'flex', flexDirection: 'column', backgroundColor: 'var(--background)', overflowX: 'hidden' }} className="animate-fade-in">
+      {/* 1. Executive Hero Section */}
+      <section
+        style={{
+          padding: '84px 0 68px 0',
+          background: 'radial-gradient(ellipse at 50% -10%, rgba(5, 150, 105, 0.09) 0%, var(--background) 68%)',
+          borderBottom: '1px solid var(--border)'
+        }}
+      >
+        <div className="container" style={{ textAlign: 'center', maxWidth: '880px', margin: '0 auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '20px', padding: '0 24px' }}>
+          <div className="gold-accent-pill" style={{ fontSize: '0.74rem', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+            <Sparkles size={13} />
+            <span>THE CONNECTED HEALTHCARE OPERATING SYSTEM</span>
           </div>
 
-          <h1 style={{ fontSize: '3.2rem', fontWeight: 900, color: 'var(--text-main)', letterSpacing: '-0.04em', lineHeight: '1.12' }}>
-            Healthcare, <span style={{ background: 'linear-gradient(135deg, #0070f3 0%, #0f9d58 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>Connected & Intelligent</span>.
+          <h1 style={{ fontSize: 'clamp(2.2rem, 4vw, 3.25rem)', fontWeight: 800, color: 'var(--text-main)', letterSpacing: '-0.035em', lineHeight: '1.12', margin: 0 }}>
+            Healthcare, <span style={{ color: 'var(--primary)' }}>Connected &amp; Intelligent</span>.
           </h1>
 
-          <p style={{ color: 'var(--text-muted)', fontSize: '1.2rem', lineHeight: '1.65', maxWidth: '680px', margin: '0 auto' }}>
-            JIVEXA unifies Patients, Doctors, Pharmacies, Ambulance Fleets, and National Health Vaults into one seamless, zero-friction ecosystem.
+          <p style={{ color: 'var(--text-muted)', fontSize: '1.12rem', lineHeight: '1.65', maxWidth: '680px', margin: 0 }}>
+            Jivexa Health unifies Patients, Verified Doctors, and Clinical Operations into one consent-governed platform with AI diagnostics interpretation and Digital Health IDs.
           </p>
 
-          {/* Key Metrics Strip */}
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(4, 1fr)',
-            gap: '16px',
-            width: '100%',
-            maxWidth: '780px',
-            marginTop: '24px',
-            padding: '20px',
-            backgroundColor: 'var(--surface)',
-            borderRadius: '16px',
-            border: '1px solid var(--border)',
-            boxShadow: 'var(--shadow-md)'
-          }}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', textAlign: 'center' }}>
-              <span style={{ fontSize: '1.6rem', fontWeight: 900, color: '#0070f3' }}>24 / 7</span>
-              <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase' }}>AI Health Triage</span>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', textAlign: 'center', borderLeft: '1px solid var(--border)' }}>
-              <span style={{ fontSize: '1.6rem', fontWeight: 900, color: '#0f9d58' }}>100%</span>
-              <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase' }}>ABHA Vault Sync</span>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', textAlign: 'center', borderLeft: '1px solid var(--border)' }}>
-              <span style={{ fontSize: '1.6rem', fontWeight: 900, color: '#ea4335' }}>&lt; 3 Min</span>
-              <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase' }}>Emergency Radar</span>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', textAlign: 'center', borderLeft: '1px solid var(--border)' }}>
-              <span style={{ fontSize: '1.6rem', fontWeight: 900, color: '#f4b400' }}>5 Roles</span>
-              <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase' }}>1 Unified OS</span>
-            </div>
+          {/* Metrics Strip */}
+          <div
+            className="saas-card gold-hairline-top grid-2-mobile tablet-grid-2"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(4, 1fr)',
+              gap: '16px',
+              width: '100%',
+              maxWidth: '800px',
+              marginTop: '14px',
+              padding: '22px'
+            }}
+          >
+            {[
+              { stat: '24 / 7', label: 'AI Health Guidance', color: 'var(--primary)' },
+              { stat: 'JHID', label: 'Unified Health ID', color: 'var(--secondary)' },
+              { stat: 'Consent', label: 'Privacy Architecture', color: 'var(--primary-dark)' },
+              { stat: 'Verified', label: 'Doctor Directory', color: 'var(--gold)' }
+            ].map((item, idx) => (
+              <div
+                key={item.label}
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '4px',
+                  textAlign: 'center',
+                  borderLeft: idx > 0 ? '1px solid var(--border)' : 'none',
+                  paddingLeft: idx > 0 ? '8px' : '0'
+                }}
+              >
+                <span className="tabular-nums" style={{ fontSize: '1.45rem', fontWeight: 800, color: item.color }}>{item.stat}</span>
+                <span style={{ fontSize: '0.73rem', color: 'var(--text-muted)', fontWeight: 650, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{item.label}</span>
+              </div>
+            ))}
           </div>
 
-          <div style={{ display: 'flex', gap: '14px', marginTop: '16px' }}>
-            <Button size="lg" onClick={() => navigate('/signup')} style={{ gap: '8px', padding: '0 28px', height: '48px', fontSize: '0.95rem', fontWeight: 700, borderRadius: '10px' }}>
-              Launch JIVEXA App <ArrowRight size={16} />
+          <div style={{ display: 'flex', gap: '12px', marginTop: '8px', flexWrap: 'wrap', justifyContent: 'center' }}>
+            <Button size="lg" onClick={() => navigate('/signup')}>
+              Get Started <ArrowRight size={16} />
             </Button>
-            <Button variant="outline" size="lg" onClick={() => navigate('/how-it-works')} style={{ padding: '0 24px', height: '48px', fontSize: '0.95rem', fontWeight: 700, borderRadius: '10px' }}>
+            <Button variant="outline" size="lg" onClick={() => navigate('/how-it-works')}>
               See How It Works
             </Button>
           </div>
-
         </div>
       </section>
 
-      {/* 2. Core Capabilities & Human Design */}
-      <section style={{ padding: '80px 0', backgroundColor: 'var(--surface)' }}>
-        <div className="container" style={{ maxWidth: '1140px', margin: '0 auto', padding: '0 24px', display: 'flex', flexDirection: 'column', gap: '50px' }}>
-          
+      {/* 2. Core Platform Pillars */}
+      <section style={{ padding: '76px 0', backgroundColor: 'var(--surface)' }}>
+        <div className="container" style={{ maxWidth: '1140px', margin: '0 auto', padding: '0 24px', display: 'flex', flexDirection: 'column', gap: '44px' }}>
           <div style={{ textAlign: 'center', maxWidth: '640px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <span style={{ fontSize: '0.8rem', color: '#0070f3', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em' }}>Core Principles</span>
-            <h2 style={{ fontSize: '2.4rem', fontWeight: 900, color: 'var(--text-main)', letterSpacing: '-0.03em' }}>Engineered for Clarity & Speed</h2>
-            <p style={{ color: 'var(--text-muted)', fontSize: '1.05rem', lineHeight: '1.6' }}>
-              We stripped away complex medical jargon and fragmented apps to create a clean, human-first health experience.
+            <span style={{ fontSize: '0.76rem', color: 'var(--primary)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em' }}>Core Architecture</span>
+            <h2 style={{ fontSize: '2.2rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>Engineered for Clinical Clarity</h2>
+            <p style={{ color: 'var(--text-muted)', fontSize: '1rem', lineHeight: '1.6', margin: 0 }}>
+              Built to remove fragmented records, opaque lab jargon, and disconnected appointment workflows.
             </p>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '24px' }} className="grid-3-mobile">
-            
-            {/* Card 1 */}
-            <div style={{
-              backgroundColor: 'var(--surface-raised)',
-              border: '1px solid var(--border)',
-              borderRadius: '16px',
-              padding: '28px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '16px',
-              transition: 'transform 0.2s ease, boxShadow 0.2s ease',
-              boxShadow: 'var(--shadow-sm)'
-            }}>
-              <div style={{ width: '48px', height: '48px', borderRadius: '12px', backgroundColor: 'rgba(0, 112, 243, 0.1)', color: '#0070f3', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <Sparkles size={24} />
-              </div>
-              <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-main)' }}>24/7 AI Neural Triage</h3>
-              <p style={{ fontSize: '0.92rem', color: 'var(--text-muted)', lineHeight: '1.6', margin: 0 }}>
-                Instant symptom risk scoring powered by deterministic, zero-hallucination multi-model AI trained on evidence-based medicine.
-              </p>
-            </div>
-
-            {/* Card 2 */}
-            <div style={{
-              backgroundColor: 'var(--surface-raised)',
-              border: '1px solid var(--border)',
-              borderRadius: '16px',
-              padding: '28px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '16px',
-              transition: 'transform 0.2s ease, boxShadow 0.2s ease',
-              boxShadow: 'var(--shadow-sm)'
-            }}>
-              <div style={{ width: '48px', height: '48px', borderRadius: '12px', backgroundColor: 'rgba(15, 157, 88, 0.1)', color: '#0f9d58', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <Shield size={24} />
-              </div>
-              <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-main)' }}>ABHA Digital Health Vault</h3>
-              <p style={{ fontSize: '0.92rem', color: 'var(--text-muted)', lineHeight: '1.6', margin: 0 }}>
-                100% interoperable 14-digit national health records. Carry your entire medical history securely in one encrypted place.
-              </p>
-            </div>
-
-            {/* Card 3 */}
-            <div style={{
-              backgroundColor: 'var(--surface-raised)',
-              border: '1px solid var(--border)',
-              borderRadius: '16px',
-              padding: '28px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '16px',
-              transition: 'transform 0.2s ease, boxShadow 0.2s ease',
-              boxShadow: 'var(--shadow-sm)'
-            }}>
-              <div style={{ width: '48px', height: '48px', borderRadius: '12px', backgroundColor: 'rgba(234, 67, 53, 0.1)', color: '#ea4335', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <Activity size={24} />
-              </div>
-              <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-main)' }}>Pre-Hospital ICU Telemetry</h3>
-              <p style={{ fontSize: '0.92rem', color: 'var(--text-muted)', lineHeight: '1.6', margin: 0 }}>
-                Emergency ambulance fleet dispatch streaming patient vitals directly to hospital ICUs before the ambulance arrives.
-              </p>
-            </div>
-
-            {/* Card 4 */}
-            <div style={{
-              backgroundColor: 'var(--surface-raised)',
-              border: '1px solid var(--border)',
-              borderRadius: '16px',
-              padding: '28px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '16px',
-              transition: 'transform 0.2s ease, boxShadow 0.2s ease',
-              boxShadow: 'var(--shadow-sm)'
-            }}>
-              <div style={{ width: '48px', height: '48px', borderRadius: '12px', backgroundColor: 'rgba(244, 180, 0, 0.1)', color: '#d97706', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <Stethoscope size={24} />
-              </div>
-              <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-main)' }}>Verified Doctor Consults</h3>
-              <p style={{ fontSize: '0.92rem', color: 'var(--text-muted)', lineHeight: '1.6', margin: 0 }}>
-                Direct access to top specialists with digital prescription issuance, consultation summaries, and follow-up tracking.
-              </p>
-            </div>
-
-            {/* Card 5 */}
-            <div style={{
-              backgroundColor: 'var(--surface-raised)',
-              border: '1px solid var(--border)',
-              borderRadius: '16px',
-              padding: '28px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '16px',
-              transition: 'transform 0.2s ease, boxShadow 0.2s ease',
-              boxShadow: 'var(--shadow-sm)'
-            }}>
-              <div style={{ width: '48px', height: '48px', borderRadius: '12px', backgroundColor: 'rgba(147, 51, 234, 0.1)', color: '#9333ea', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <Pill size={24} />
-              </div>
-              <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-main)' }}>Live Pharmacy Stock Sync</h3>
-              <p style={{ fontSize: '0.92rem', color: 'var(--text-muted)', lineHeight: '1.6', margin: 0 }}>
-                Check real-time medicine availability across local pharmacies and order verified prescriptions with 1-tap fulfillment.
-              </p>
-            </div>
-
-            {/* Card 6 */}
-            <div style={{
-              backgroundColor: 'var(--surface-raised)',
-              border: '1px solid var(--border)',
-              borderRadius: '16px',
-              padding: '28px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '16px',
-              transition: 'transform 0.2s ease, boxShadow 0.2s ease',
-              boxShadow: 'var(--shadow-sm)'
-            }}>
-              <div style={{ width: '48px', height: '48px', borderRadius: '12px', backgroundColor: 'rgba(0, 112, 243, 0.1)', color: '#0070f3', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <Lock size={24} />
-              </div>
-              <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-main)' }}>Bank-Grade Security</h3>
-              <p style={{ fontSize: '0.92rem', color: 'var(--text-muted)', lineHeight: '1.6', margin: 0 }}>
-                JWT token authorization, Bcrypt salted password security, and strict field-level Zod credential validations.
-              </p>
-            </div>
-
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '20px' }} className="grid-3-mobile">
+            {[
+              { icon: <Sparkles size={22} />, bg: 'var(--primary-light)', color: 'var(--primary)', title: 'AI Lab Report Analyzer', desc: 'Parses uploaded diagnostic PDFs and lab images, compares biomarkers against reference ranges, and answers follow-up questions in context.' },
+              { icon: <ShieldCheck size={22} />, bg: 'var(--secondary-light)', color: 'var(--secondary)', title: 'Digital Health ID (JHID)', desc: 'Every registered patient receives a permanent JIVEXA Health Identifier with emergency QR verification and explicit consent toggles.' },
+              { icon: <Stethoscope size={22} />, bg: 'var(--gold-light)', color: 'var(--gold-deep)', title: 'Verified Doctor Discovery', desc: 'Every medical practitioner undergoes registration review and admin verification before appearing in patient search and booking.' },
+              { icon: <Calendar size={22} />, bg: 'var(--primary-light)', color: 'var(--primary)', title: 'Connected Consultations', desc: 'Real-time slot scheduling with atomic double-booking protection, synced across Patient Appointments and the Doctor Dashboard.' },
+              { icon: <FileText size={22} />, bg: 'var(--secondary-light)', color: 'var(--secondary)', title: 'Encrypted Health Vault', desc: 'Centralize prescriptions, diagnostic reports, allergies, and longitudinal timelines while keeping medical documents private by default.' },
+              { icon: <Lock size={22} />, bg: 'var(--primary-light)', color: 'var(--primary)', title: 'Role-Based Access Control', desc: 'Strict backend JWT authorization isolates Patient, Doctor, and Administrative capabilities with auditable security logging.' }
+            ].map((item) => (
+              <Card key={item.title} hoverable style={{ backgroundColor: 'var(--surface-raised)', padding: '26px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                <div style={{ width: '44px', height: '44px', borderRadius: '11px', backgroundColor: item.bg, color: item.color, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  {item.icon}
+                </div>
+                <h3 style={{ fontSize: '1.12rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>{item.title}</h3>
+                <p style={{ fontSize: '0.89rem', color: 'var(--text-muted)', lineHeight: '1.6', margin: 0 }}>{item.desc}</p>
+              </Card>
+            ))}
           </div>
-
         </div>
       </section>
 
-      {/* 3. Call to Action Banner */}
-      <section style={{
-        padding: '80px 0',
-        background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
-        color: '#ffffff',
-        textAlign: 'center'
-      }}>
-        <div className="container" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '20px', maxWidth: '720px', margin: '0 auto', padding: '0 24px' }}>
-          <span style={{ fontSize: '0.8rem', color: '#38bdf8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em' }}>JOIN THE MOVEMENT</span>
-          <h2 style={{ fontSize: '2.6rem', fontWeight: 900, lineHeight: 1.15, color: '#ffffff' }}>
-            Experience the Future of Digital Health Today
+      {/* 3. CTA Banner */}
+      <section style={{ padding: '72px 0', background: 'var(--gradient-brand)', color: '#ffffff', textAlign: 'center', borderTop: '1px solid rgba(251, 191, 36, 0.25)' }}>
+        <div className="container" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px', maxWidth: '700px', margin: '0 auto', padding: '0 24px' }}>
+          <span style={{ fontSize: '0.74rem', color: '#fef3c7', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.1em' }}>JIVEXA HEALTH • AI-POWERED HEALTH. CONNECTED CARE.</span>
+          <h2 style={{ fontSize: 'clamp(1.85rem, 3.5vw, 2.45rem)', fontWeight: 800, lineHeight: 1.15, color: '#ffffff', margin: 0 }}>
+            Start Managing Care in One Connected System
           </h2>
-          <p style={{ color: '#94a3b8', fontSize: '1.1rem', lineHeight: '1.6' }}>
-            Get started in less than 30 seconds with 1,000 free AI health tokens.
+          <p style={{ color: '#ecfdf5', fontSize: '1.05rem', lineHeight: '1.6', margin: 0 }}>
+            Create your Patient Health Vault or register your Medical Practice in under a minute at jivexahealth.com.
           </p>
-          <Button size="lg" onClick={() => navigate('/signup')} style={{ marginTop: '10px', height: '50px', padding: '0 32px', fontSize: '1rem', fontWeight: 700, backgroundColor: '#0070f3', color: '#ffffff', borderRadius: '10px' }}>
-            Get Started Free <ArrowRight size={18} />
-          </Button>
+          <div style={{ display: 'flex', gap: '12px', marginTop: '8px', flexWrap: 'wrap', justifyContent: 'center' }}>
+            <Button size="lg" onClick={() => navigate('/signup')} style={{ backgroundColor: '#ffffff', color: '#065f46' }}>
+              Create Free Account <ArrowRight size={17} />
+            </Button>
+            <Button variant="outline" size="lg" onClick={() => navigate('/for-doctors')} style={{ backgroundColor: 'rgba(255,255,255,0.14)', color: '#ffffff', borderColor: 'rgba(255,255,255,0.35)' }}>
+              For Doctors
+            </Button>
+          </div>
         </div>
       </section>
-
     </div>
   );
 };
@@ -267,140 +144,216 @@ export const About: React.FC = () => {
 export const HowItWorks: React.FC = () => {
   const navigate = useNavigate();
 
+  const stages = [
+    {
+      num: '01',
+      badge: 'Patient Onboarding & JHID',
+      title: 'Create Your Unified Profile & Digital Health ID',
+      desc: 'Register once with a unique verified email to generate your permanent JIVEXA Health ID (JHID), store blood group and allergies, and manage consent preferences.',
+      points: ['One unified account across roles', 'Instant QR-ready Emergency Health ID', 'Consent-gated profile privacy'],
+      color: 'var(--primary)'
+    },
+    {
+      num: '02',
+      badge: 'AI Clinical Intelligence',
+      title: 'Upload Lab Reports & Ask Health Questions 24/7',
+      desc: 'Upload PDF lab reports or diagnostic images into the AI Report Analyzer for parameter breakdowns and reference-interval checks, then continue conversations in context.',
+      points: ['Structured biomarker scorecards', 'Context-aware Report Assistant chat', '24/7 JIVEXA Health AI Assistant'],
+      color: 'var(--secondary)'
+    },
+    {
+      num: '03',
+      badge: 'Verified Care Delivery',
+      title: 'Discover Admin-Verified Doctors & Book Slots',
+      desc: 'Search approved doctors by specialization, city, or GPS radius, review qualifications and clinic fees, and reserve verified appointment slots without double booking.',
+      points: ['Admin-verified practitioner credentials', 'Real-time slot availability', 'Optional consent-based report sharing'],
+      color: 'var(--gold)'
+    },
+    {
+      num: '04',
+      badge: 'Doctor Consultation & Continuity',
+      title: 'Structured Consultations & Digital Prescriptions',
+      desc: 'Doctors manage incoming requests, review shared patient summaries, issue digital prescriptions, and record follow-up notes directly onto your Health Timeline.',
+      points: ['Synced Patient & Doctor dashboards', 'Digital prescriptions & summaries', 'Chronological Health Timeline'],
+      color: 'var(--primary-dark)'
+    }
+  ];
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '0px', backgroundColor: 'var(--background)', overflowX: 'hidden' }}>
-      
-      {/* Hero */}
-      <section style={{ 
-        padding: '80px 0 60px 0', 
-        background: 'radial-gradient(ellipse at 50% -20%, rgba(15, 157, 88, 0.12) 0%, var(--background) 70%)',
-        borderBottom: '1px solid var(--border)',
-        textAlign: 'center'
-      }}>
+    <div style={{ display: 'flex', flexDirection: 'column', backgroundColor: 'var(--background)', overflowX: 'hidden' }} className="animate-fade-in">
+      <section style={{ padding: '80px 0 56px 0', borderBottom: '1px solid var(--border)', textAlign: 'center', background: 'radial-gradient(ellipse at 50% -15%, rgba(5, 150, 105, 0.08) 0%, var(--background) 70%)' }}>
         <div className="container" style={{ maxWidth: '820px', margin: '0 auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px', padding: '0 24px' }}>
-          <span style={{ fontSize: '0.8rem', color: '#0f9d58', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em' }}>Workflow Guide</span>
-          <h1 style={{ fontSize: '3rem', fontWeight: 900, color: 'var(--text-main)', letterSpacing: '-0.03em', lineHeight: '1.15' }}>
-            How JIVEXA Connects <span style={{ color: '#0f9d58' }}>Your Entire Healthcare Journey</span>
+          <span className="gold-accent-pill" style={{ fontSize: '0.74rem', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Platform Workflow</span>
+          <h1 style={{ fontSize: 'clamp(2.1rem, 3.8vw, 2.95rem)', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>
+            How JIVEXA Connects <span style={{ color: 'var(--primary)' }}>Every Care Step</span>
           </h1>
-          <p style={{ color: 'var(--text-muted)', fontSize: '1.15rem', lineHeight: '1.6' }}>
-            From pre-hospital AI triage to pharmacy fulfillment and ABHA record sync—everything works in perfect harmony.
+          <p style={{ color: 'var(--text-muted)', fontSize: '1.08rem', lineHeight: '1.6', margin: 0 }}>
+            From instant AI diagnostic literacy to verified doctor consultations and longitudinal digital records.
           </p>
         </div>
       </section>
 
-      {/* Interactive Step-by-Step Flow */}
-      <section style={{ padding: '80px 0', backgroundColor: 'var(--surface)' }}>
-        <div className="container" style={{ maxWidth: '960px', margin: '0 auto', padding: '0 24px', display: 'flex', flexDirection: 'column', gap: '40px' }}>
-          
-          {/* Step 1 */}
-          <div style={{ display: 'grid', gridTemplateColumns: '80px 1fr', gap: '24px', alignItems: 'flex-start' }}>
-            <div style={{ width: '64px', height: '64px', borderRadius: '16px', backgroundColor: '#0070f3', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.5rem', fontWeight: 900 }}>
-              01
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <h3 style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--text-main)' }}>24/7 AI Triage & Lab PDF Analysis</h3>
-              <p style={{ color: 'var(--text-muted)', lineHeight: '1.65', fontSize: '1.02rem', margin: 0 }}>
-                Ask any health question or upload a lab report PDF. Our multi-model Groq AI server extracts key clinical parameters and delivers instant, evidence-based guidance.
-              </p>
-            </div>
+      <section style={{ padding: '72px 0', backgroundColor: 'var(--surface)' }}>
+        <div className="container" style={{ maxWidth: '960px', margin: '0 auto', padding: '0 24px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          {stages.map((s) => (
+            <Card key={s.num} hoverable className="gold-hairline-top" style={{ padding: '28px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '68px 1fr', gap: '22px', alignItems: 'flex-start' }} className="grid-1-mobile">
+                <div className="tabular-nums" style={{ width: '60px', height: '60px', borderRadius: '14px', backgroundColor: s.color, color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.3rem', fontWeight: 800 }}>
+                  {s.num}
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <span style={{ fontSize: '0.72rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--primary)' }}>{s.badge}</span>
+                  <h2 style={{ fontSize: '1.32rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>{s.title}</h2>
+                  <p style={{ color: 'var(--text-muted)', lineHeight: '1.6', fontSize: '0.96rem', margin: 0 }}>{s.desc}</p>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginTop: '4px' }}>
+                    {s.points.map((pt) => (
+                      <span key={pt} style={{ fontSize: '0.78rem', fontWeight: 650, color: 'var(--text-main)', backgroundColor: 'var(--surface-raised)', border: '1px solid var(--border)', padding: '5px 11px', borderRadius: '9999px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        <CheckCircle2 size={13} style={{ color: 'var(--primary)' }} /> {pt}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </Card>
+          ))}
+
+          <div style={{ display: 'flex', justifyContent: 'center', gap: '12px', marginTop: '16px', flexWrap: 'wrap' }}>
+            <Button size="lg" onClick={() => navigate('/signup')}>Create Free Account <ArrowRight size={16} /></Button>
+            <Button variant="outline" size="lg" onClick={() => navigate('/health-id-lookup')}>Try Health ID Lookup</Button>
           </div>
-
-          <div style={{ width: '2px', height: '40px', backgroundColor: 'var(--border)', marginLeft: '31px' }} />
-
-          {/* Step 2 */}
-          <div style={{ display: 'grid', gridTemplateColumns: '80px 1fr', gap: '24px', alignItems: 'flex-start' }}>
-            <div style={{ width: '64px', height: '64px', borderRadius: '16px', backgroundColor: '#0f9d58', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.5rem', fontWeight: 900 }}>
-              02
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <h3 style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--text-main)' }}>Book Verified Doctor Consultations</h3>
-              <p style={{ color: 'var(--text-muted)', lineHeight: '1.65', fontSize: '1.02rem', margin: 0 }}>
-                Connect with certified cardiologists, dermatologists, pediatricians, and general physicians for in-person or video consultations with digital prescription issuance.
-              </p>
-            </div>
-          </div>
-
-          <div style={{ width: '2px', height: '40px', backgroundColor: 'var(--border)', marginLeft: '31px' }} />
-
-          {/* Step 3 */}
-          <div style={{ display: 'grid', gridTemplateColumns: '80px 1fr', gap: '24px', alignItems: 'flex-start' }}>
-            <div style={{ width: '64px', height: '64px', borderRadius: '16px', backgroundColor: '#ea4335', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.5rem', fontWeight: 900 }}>
-              03
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <h3 style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--text-main)' }}>Emergency Ambulance GPS Radar</h3>
-              <p style={{ color: 'var(--text-muted)', lineHeight: '1.65', fontSize: '1.02rem', margin: 0 }}>
-                In critical emergencies, request instant dispatch. Live ambulance GPS radar streams your vitals to the receiving hospital ICU before arrival.
-              </p>
-            </div>
-          </div>
-
-          <div style={{ width: '2px', height: '40px', backgroundColor: 'var(--border)', marginLeft: '31px' }} />
-
-          {/* Step 4 */}
-          <div style={{ display: 'grid', gridTemplateColumns: '80px 1fr', gap: '24px', alignItems: 'flex-start' }}>
-            <div style={{ width: '64px', height: '64px', borderRadius: '16px', backgroundColor: '#f4b400', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.5rem', fontWeight: 900 }}>
-              04
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <h3 style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--text-main)' }}>Pharmacy Fulfillment & ABHA Health Vault</h3>
-              <p style={{ color: 'var(--text-muted)', lineHeight: '1.65', fontSize: '1.02rem', margin: 0 }}>
-                Fulfill digital prescriptions at partner pharmacies with live stock checks, and automatically sync your records to your 14-digit national ABHA Health Vault.
-              </p>
-            </div>
-          </div>
-
         </div>
       </section>
-
     </div>
   );
 };
 
-// --- FOR DOCTORS PAGE ---
+// --- FOR DOCTORS PAGE (Full SaaS Landing Layout) ---
 export const ForDoctors: React.FC = () => {
   const navigate = useNavigate();
 
+  const capabilities = [
+    { icon: <BadgeCheckIcon />, title: 'Verified Practitioner Credentialing', desc: 'Submit NMC/State Medical Council registration, qualifications, and clinic location for structured admin verification.' },
+    { icon: <Calendar size={20} />, title: 'Flexible Days & Slot Scheduler', desc: 'Configure practice days, custom consultation slots, clinic fees, and video or in-person availability in seconds.' },
+    { icon: <ClipboardCheck size={20} />, title: 'Appointment Request Workflow', desc: 'Accept, reject with documented reasons, or mark appointments completed with automatic status sync to patients.' },
+    { icon: <FileText size={20} />, title: 'Consented Patient Records', desc: 'Review medical reports explicitly shared by patients during appointment booking without violating record privacy.' },
+    { icon: <Pill size={20} />, title: 'Digital Prescription Composer', desc: 'Issue structured consultation summaries and digital prescriptions with quick medication presets and follow-up dates.' },
+    { icon: <MapPin size={20} />, title: 'Location-Aware Patient Discovery', desc: 'Once approved, appear accurately in Patient Find Doctor search filtered by specialization, city, and radius.' }
+  ];
+
   return (
-    <div style={{ padding: '80px 0', backgroundColor: 'var(--background)' }}>
-      <div className="container" style={{ maxWidth: '960px', margin: '0 auto', padding: '0 24px', display: 'flex', flexDirection: 'column', gap: '40px', textAlign: 'center' }}>
-        <span style={{ fontSize: '0.8rem', color: '#0070f3', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em' }}>Clinical Workspace</span>
-        <h1 style={{ fontSize: '3rem', fontWeight: 900, color: 'var(--text-main)' }}>Empowering Doctors with Smart Triage & Digital Workflows</h1>
-        <p style={{ color: 'var(--text-muted)', fontSize: '1.15rem', maxWidth: '640px', margin: '0 auto' }}>
-          Manage patient queues, view AI-summarized lab reports, issue digital prescriptions, and access ABHA longitudinal records in seconds.
-        </p>
-        <div style={{ display: 'flex', justifyContent: 'center', gap: '16px' }}>
-          <Button size="lg" onClick={() => navigate('/signup?role=DOCTOR')} style={{ height: '48px', padding: '0 28px', fontWeight: 700 }}>
-            Register as Doctor
-          </Button>
-          <Button variant="outline" size="lg" onClick={() => navigate('/login')} style={{ height: '48px', padding: '0 28px', fontWeight: 700 }}>
-            Sign In
-          </Button>
+    <div style={{ display: 'flex', flexDirection: 'column', backgroundColor: 'var(--background)', overflowX: 'hidden' }} className="animate-fade-in">
+      {/* Hero */}
+      <section style={{ padding: '80px 0 64px 0', borderBottom: '1px solid var(--border)', background: 'radial-gradient(ellipse at 50% -15%, rgba(5, 150, 105, 0.09) 0%, var(--background) 70%)' }}>
+        <div className="container" style={{ maxWidth: '1080px', margin: '0 auto', padding: '0 24px', display: 'grid', gridTemplateColumns: '1.15fr 0.85fr', gap: '40px', alignItems: 'center' }} >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }} className="grid-1-mobile">
+            <span className="gold-accent-pill" style={{ width: 'fit-content', fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+              <Stethoscope size={13} /> JIVEXA Clinical Workspace
+            </span>
+            <h1 style={{ fontSize: 'clamp(2.1rem, 3.8vw, 2.95rem)', fontWeight: 800, color: 'var(--text-main)', lineHeight: 1.12, margin: 0 }}>
+              Empowering Doctors with <span style={{ color: 'var(--primary)' }}>Modern Practice Infrastructure</span>
+            </h1>
+            <p style={{ color: 'var(--text-muted)', fontSize: '1.05rem', lineHeight: 1.65, margin: 0 }}>
+              Manage your verified medical profile, publish real-time appointment slots, review consented lab reports, and run structured digital consultations in one hospital-grade SaaS workspace.
+            </p>
+            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginTop: '4px' }}>
+              <Button size="lg" onClick={() => navigate('/signup?role=DOCTOR')}>
+                Register as Doctor <ArrowRight size={16} />
+              </Button>
+              <Button variant="outline" size="lg" onClick={() => navigate('/login')}>
+                Practitioner Sign In
+              </Button>
+            </div>
+          </div>
+
+          <Card className="gold-hairline-top" style={{ padding: '24px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: '12px' }}>
+                <div>
+                  <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--primary)', textTransform: 'uppercase' }}>Doctor Onboarding Flow</div>
+                  <div style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-main)' }}>3 Steps to Go Live</div>
+                </div>
+                <span className="gold-accent-pill" style={{ fontSize: '0.68rem' }}>NMC Verified</span>
+              </div>
+              {[
+                { step: '1', title: 'Register Medical Credentials', sub: 'NMC / State Council ID, specialization & clinic' },
+                { step: '2', title: 'Admin Credential Verification', sub: 'Reviewed & approved with full audit trail' },
+                { step: '3', title: 'Receive Patient Bookings', sub: 'Appear in Find Doctor & manage slots live' }
+              ].map((row) => (
+                <div key={row.step} style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '10px 12px', borderRadius: '10px', backgroundColor: 'var(--surface-raised)', border: '1px solid var(--border)' }}>
+                  <div style={{ width: '30px', height: '30px', borderRadius: '8px', background: 'var(--gradient-brand)', color: 'white', fontWeight: 800, fontSize: '0.82rem', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{row.step}</div>
+                  <div>
+                    <div style={{ fontSize: '0.86rem', fontWeight: 750, color: 'var(--text-main)' }}>{row.title}</div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{row.sub}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Card>
         </div>
-      </div>
+      </section>
+
+      {/* Capabilities Grid */}
+      <section style={{ padding: '72px 0', backgroundColor: 'var(--surface)' }}>
+        <div className="container" style={{ maxWidth: '1120px', margin: '0 auto', padding: '0 24px', display: 'flex', flexDirection: 'column', gap: '36px' }}>
+          <div style={{ textAlign: 'center', maxWidth: '620px', margin: '0 auto' }}>
+            <span style={{ fontSize: '0.76rem', color: 'var(--primary)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em' }}>Doctor Portal Features</span>
+            <h2 style={{ fontSize: '2.1rem', fontWeight: 800, color: 'var(--text-main)', margin: '8px 0 0 0' }}>Everything Your Practice Needs</h2>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '20px' }} className="grid-3-mobile">
+            {capabilities.map((c) => (
+              <Card key={c.title} hoverable style={{ backgroundColor: 'var(--surface-raised)', padding: '24px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div style={{ width: '42px', height: '42px', borderRadius: '10px', backgroundColor: 'var(--primary-light)', color: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  {c.icon}
+                </div>
+                <h3 style={{ fontSize: '1.08rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>{c.title}</h3>
+                <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', lineHeight: 1.6, margin: 0 }}>{c.desc}</p>
+              </Card>
+            ))}
+          </div>
+        </div>
+      </section>
     </div>
   );
 };
+
+const BadgeCheckIcon = () => <ShieldCheck size={20} />;
 
 // --- FOR PHARMACIES PAGE ---
 export const ForPharmacies: React.FC = () => {
   const navigate = useNavigate();
 
   return (
-    <div style={{ padding: '80px 0', backgroundColor: 'var(--background)' }}>
-      <div className="container" style={{ maxWidth: '960px', margin: '0 auto', padding: '0 24px', display: 'flex', flexDirection: 'column', gap: '40px', textAlign: 'center' }}>
-        <span style={{ fontSize: '0.8rem', color: '#0f9d58', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em' }}>Pharmacy Portal</span>
-        <h1 style={{ fontSize: '3rem', fontWeight: 900, color: 'var(--text-main)' }}>Streamline Prescription Orders & Medicine Inventory</h1>
-        <p style={{ color: 'var(--text-muted)', fontSize: '1.15rem', maxWidth: '640px', margin: '0 auto' }}>
-          Receive verified digital prescription orders, update live stock inventory, and fulfill patient medicine deliveries effortlessly.
-        </p>
-        <div style={{ display: 'flex', justifyContent: 'center', gap: '16px' }}>
-          <Button size="lg" onClick={() => navigate('/signup')} style={{ height: '48px', padding: '0 28px', fontWeight: 700, backgroundColor: '#0f9d58' }}>
-            Register Pharmacy
-          </Button>
-          <Button variant="outline" size="lg" onClick={() => navigate('/login')} style={{ height: '48px', padding: '0 28px', fontWeight: 700 }}>
-            Pharmacy Login
-          </Button>
+    <div style={{ padding: '72px 24px', backgroundColor: 'var(--background)' }} className="animate-fade-in">
+      <div className="container" style={{ maxWidth: '1040px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '36px' }}>
+        <Card className="gold-hairline-top" style={{ padding: '44px 32px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px' }}>
+          <span className="gold-accent-pill" style={{ fontSize: '0.74rem', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+            <Pill size={13} /> Pharmacy Fulfillment Network
+          </span>
+          <h1 style={{ fontSize: 'clamp(2rem, 3.8vw, 2.75rem)', fontWeight: 800, color: 'var(--text-main)', margin: 0, maxWidth: '720px' }}>
+            Streamline Digital Prescriptions &amp; Medicine Fulfillment
+          </h1>
+          <p style={{ color: 'var(--text-muted)', fontSize: '1.05rem', maxWidth: '640px', margin: 0, lineHeight: 1.6 }}>
+            Connect licensed pharmacies to Jivexa Health digital prescriptions with structured verification, inventory tracking, and transparent order fulfillment.
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: '12px', flexWrap: 'wrap', marginTop: '6px' }}>
+            <Button size="lg" onClick={() => navigate('/contact')}>Partner Inquiry</Button>
+            <Button variant="outline" size="lg" onClick={() => navigate('/login')}>Sign In</Button>
+          </div>
+        </Card>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '20px' }} className="grid-3-mobile">
+          {[
+            { icon: <FileText size={20} />, title: 'Verified E-Rx Intake', desc: 'Receive legible, standardized doctor-issued digital prescriptions linked cleanly to consultation records.' },
+            { icon: <Activity size={20} />, title: 'Order Status Tracking', desc: 'Keep patients informed through structured verification, packing, dispatch, and fulfillment statuses.' },
+            { icon: <Shield size={20} />, title: 'Compliance Ready', desc: 'Maintains license audit records and consent-respecting access without exposing unrelated patient data.' }
+          ].map((item) => (
+            <Card key={item.title} hoverable style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div style={{ width: '40px', height: '40px', borderRadius: '10px', backgroundColor: 'var(--primary-light)', color: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{item.icon}</div>
+              <h3 style={{ fontSize: '1.06rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>{item.title}</h3>
+              <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', lineHeight: 1.6, margin: 0 }}>{item.desc}</p>
+            </Card>
+          ))}
         </div>
       </div>
     </div>
@@ -410,60 +363,84 @@ export const ForPharmacies: React.FC = () => {
 // --- FAQS PAGE ---
 export const FAQs: React.FC = () => {
   const [openIndex, setOpenIndex] = useState<number | null>(0);
+  const navigate = useNavigate();
 
   const faqItems = [
     {
+      cat: 'Platform Overview',
       q: 'What is JIVEXA Health OS?',
-      a: 'JIVEXA Health OS is an integrated digital health platform connecting Patients, Doctors, Pharmacies, Ambulance Partners, and Admins into 1 unified ecosystem with 24/7 AI health triage and ABHA Vault sync.'
+      a: 'JIVEXA Health OS is an integrated digital health platform connecting Patients, Verified Doctors, and Administrators into one unified system with AI health guidance, lab report analysis, and Digital Health IDs.'
     },
     {
-      q: 'How does the 24/7 JIVEXA AI Health Bot work?',
-      a: 'Our AI engine runs live Groq multi-model failover with deterministic temperature (0.0) safety guardrails. It answers medical queries, analyzes uploaded lab PDFs, and guides platform navigation for free.'
+      cat: 'AI Services',
+      q: 'How do JIVEXA Health AI Bot and Report Analyzer work?',
+      a: 'Our AI assistant helps explain lab biomarkers, reference intervals, medication instructions, and symptom questions with structured clarity. Daily usage limits apply per user and reset automatically at 12:00 AM IST.'
     },
     {
-      q: 'Are my health records secure?',
-      a: 'Yes. All data is encrypted and synced with National ABHA 14-digit Health Vault standards. You retain full control over doctor access permissions.'
+      cat: 'Privacy & Consent',
+      q: 'Are my health records private and secure?',
+      a: 'Yes. Patient medical reports remain private by default. Doctors only view reports that you explicitly consent to share, and sensitive actions are protected by backend role-based access control.'
     },
     {
-      q: 'How does the Emergency Ambulance Radar work?',
-      a: 'In emergencies, JIVEXA dispatches nearest available GPS ambulances and streams pre-arrival vitals directly to receiving hospital ICU dashboards.'
+      cat: 'Doctors & Appointments',
+      q: 'How are doctors verified on Jivexa Health?',
+      a: 'Doctors register with their NMC/medical council registration number, qualifications, and clinic information. Only doctors reviewed and approved by an authorized Administrator appear in Patient Find Doctor search.'
+    },
+    {
+      cat: 'Health Identity',
+      q: 'What is my JIVEXA Health ID (JHID)?',
+      a: 'Every patient receives a unique Digital Health Identifier (JHID) with a scannable QR badge and optional emergency-lookup controls for rapid verification when enabled.'
     }
   ];
 
   return (
-    <div style={{ padding: '80px 0', backgroundColor: 'var(--background)' }}>
-      <div className="container" style={{ maxWidth: '800px', margin: '0 auto', padding: '0 24px', display: 'flex', flexDirection: 'column', gap: '40px' }}>
-        <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-          <span style={{ fontSize: '0.8rem', color: '#0070f3', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em' }}>Help Center</span>
-          <h1 style={{ fontSize: '2.6rem', fontWeight: 900, color: 'var(--text-main)' }}>Frequently Asked Questions</h1>
+    <div style={{ padding: '72px 0', backgroundColor: 'var(--background)' }} className="animate-fade-in">
+      <div className="container" style={{ maxWidth: '840px', margin: '0 auto', padding: '0 24px', display: 'flex', flexDirection: 'column', gap: '32px' }}>
+        <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'center' }}>
+          <span className="gold-accent-pill" style={{ fontSize: '0.74rem', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+            <HelpCircle size={13} /> Help Center
+          </span>
+          <h1 style={{ fontSize: 'clamp(1.9rem, 3.5vw, 2.5rem)', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>Frequently Asked Questions</h1>
+          <p style={{ color: 'var(--text-muted)', fontSize: '1rem', margin: 0 }}>Clear answers about JIVEXA accounts, AI tools, doctor verification, and patient privacy.</p>
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           {faqItems.map((item, idx) => (
-            <div 
+            <div
               key={idx}
               onClick={() => setOpenIndex(openIndex === idx ? null : idx)}
+              className="saas-card"
               style={{
-                border: '1px solid var(--border)',
-                borderRadius: '12px',
+                borderColor: openIndex === idx ? 'rgba(5, 150, 105, 0.38)' : 'var(--border)',
+                borderRadius: '14px',
                 padding: '20px 24px',
                 backgroundColor: openIndex === idx ? 'var(--surface-raised)' : 'var(--surface)',
-                cursor: 'pointer',
-                transition: 'all 0.2s ease'
+                cursor: 'pointer'
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>{item.q}</h3>
-                {openIndex === idx ? <ChevronUp size={20} style={{ color: '#0070f3' }} /> : <ChevronDown size={20} style={{ color: 'var(--text-muted)' }} />}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+                <div>
+                  <span style={{ fontSize: '0.68rem', fontWeight: 800, color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.06em', display: 'block', marginBottom: '4px' }}>{item.cat}</span>
+                  <h3 style={{ fontSize: '1.05rem', fontWeight: 750, color: 'var(--text-main)', margin: 0 }}>{item.q}</h3>
+                </div>
+                {openIndex === idx ? <ChevronUp size={20} style={{ color: 'var(--primary)', flexShrink: 0 }} /> : <ChevronDown size={20} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />}
               </div>
               {openIndex === idx && (
-                <p style={{ marginTop: '12px', color: 'var(--text-muted)', fontSize: '0.98rem', lineHeight: '1.6', margin: '12px 0 0 0' }}>
+                <p style={{ color: 'var(--text-muted)', fontSize: '0.94rem', lineHeight: '1.65', margin: '12px 0 0 0' }}>
                   {item.a}
                 </p>
               )}
             </div>
           ))}
         </div>
+
+        <Card className="gold-hairline-top" style={{ padding: '24px 28px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
+          <div>
+            <h3 style={{ fontSize: '1.08rem', fontWeight: 800, margin: 0, color: 'var(--text-main)' }}>Still have questions?</h3>
+            <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>Reach our support operations team directly via jivexahealth.com.</p>
+          </div>
+          <Button onClick={() => navigate('/contact')}>Contact Support <ArrowRight size={15} /></Button>
+        </Card>
       </div>
     </div>
   );
@@ -476,78 +453,190 @@ export const Contact: React.FC = () => {
   const [submitted, setSubmitted] = useState(false);
 
   return (
-    <div style={{ padding: '80px 0', backgroundColor: 'var(--background)' }}>
-      <div className="container" style={{ maxWidth: '800px', margin: '0 auto', padding: '0 24px', display: 'flex', flexDirection: 'column', gap: '32px' }}>
-        <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-          <span style={{ fontSize: '0.8rem', color: '#0070f3', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em' }}>Get In Touch</span>
-          <h1 style={{ fontSize: '2.6rem', fontWeight: 900, color: 'var(--text-main)' }}>We'd Love to Hear From You</h1>
-          <p style={{ color: 'var(--text-muted)', fontSize: '1.05rem' }}>Have questions about JIVEXA Health OS? Our team is available 24/7.</p>
+    <div style={{ padding: '72px 0', backgroundColor: 'var(--background)' }} className="animate-fade-in">
+      <div className="container" style={{ maxWidth: '980px', margin: '0 auto', padding: '0 24px', display: 'flex', flexDirection: 'column', gap: '32px' }}>
+        <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'center' }}>
+          <span className="gold-accent-pill" style={{ fontSize: '0.74rem', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Contact Us</span>
+          <h1 style={{ fontSize: 'clamp(1.9rem, 3.5vw, 2.5rem)', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>Connect with JIVEXA Support</h1>
+          <p style={{ color: 'var(--text-muted)', fontSize: '1.02rem', margin: 0 }}>Questions about patient records, doctor credentialing, or platform feedback.</p>
         </div>
 
-        <Card style={{ padding: '36px', borderRadius: '16px', border: '1px solid var(--border)', backgroundColor: 'var(--surface)' }}>
-          {submitted ? (
-            <div style={{ textAlign: 'center', padding: '40px 0', display: 'flex', flexDirection: 'column', gap: '16px', alignItems: 'center' }}>
-              <div style={{ width: '56px', height: '56px', borderRadius: '50%', backgroundColor: 'rgba(15, 157, 88, 0.1)', color: '#0f9d58', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <Check size={28} />
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.45fr', gap: '24px', alignItems: 'start' }} className="grid-1-mobile">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <Card style={{ padding: '22px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <h3 style={{ fontSize: '1.05rem', fontWeight: 800, margin: 0, color: 'var(--text-main)' }}>Direct Channels</h3>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div style={{ width: '38px', height: '38px', borderRadius: '10px', backgroundColor: 'var(--primary-light)', color: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <Mail size={18} />
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 600 }}>Support Email</div>
+                  <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)' }}>support@jivexahealth.com</div>
+                </div>
               </div>
-              <h3 style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--text-main)' }}>Message Received!</h3>
-              <p style={{ color: 'var(--text-muted)' }}>Thank you for reaching out. A team member will respond shortly.</p>
-            </div>
-          ) : (
-            <form onSubmit={(e) => { e.preventDefault(); setSubmitted(true); }} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <Input label="Full Name" placeholder="John Doe" required />
-              <Input label="Email Address" type="email" placeholder="user@domain.com" required />
-              <div>
-                <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '6px', display: 'block' }}>Message</label>
-                <textarea 
-                  rows={4} 
-                  placeholder="How can we help you?" 
-                  required 
-                  style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-main)', fontFamily: 'inherit', fontSize: '0.95rem' }}
-                />
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div style={{ width: '38px', height: '38px', borderRadius: '10px', backgroundColor: 'var(--secondary-light)', color: 'var(--secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <Globe size={18} />
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 600 }}>Official Domain</div>
+                  <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)' }}>jivexahealth.com</div>
+                </div>
               </div>
-              <Button type="submit" size="lg" style={{ height: '48px', fontWeight: 700, marginTop: '8px' }}>
-                Send Message
-              </Button>
-            </form>
-          )}
-        </Card>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div style={{ width: '38px', height: '38px', borderRadius: '10px', backgroundColor: 'var(--gold-light)', color: 'var(--gold-deep)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <Clock size={18} />
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 600 }}>Response Window</div>
+                  <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)' }}>Mon–Sat · Within 24 hours</div>
+                </div>
+              </div>
+            </Card>
+          </div>
+
+          <Card className="gold-hairline-top" style={{ padding: '28px 30px' }}>
+            {submitted ? (
+              <div style={{ textAlign: 'center', padding: '36px 0', display: 'flex', flexDirection: 'column', gap: '14px', alignItems: 'center' }}>
+                <div style={{ width: '54px', height: '54px', borderRadius: '50%', backgroundColor: 'var(--primary-light)', color: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <Check size={26} />
+                </div>
+                <h3 style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>Message Received</h3>
+                <p style={{ color: 'var(--text-muted)', margin: 0 }}>Thank you for reaching out. Our team will respond shortly.</p>
+                <Button variant="outline" size="sm" onClick={() => setSubmitted(false)} style={{ marginTop: '6px' }}>Send Another Inquiry</Button>
+              </div>
+            ) : (
+              <form onSubmit={(e) => { e.preventDefault(); setSubmitted(true); }} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <Input label="Full Name" placeholder="Dr. / Mr. / Ms. Full Name" required />
+                <Input label="Email Address" type="email" placeholder="name@jivexahealth.com" required />
+                <div>
+                  <label style={{ fontSize: '0.84rem', fontWeight: 650, color: 'var(--text-main)', marginBottom: '6px', display: 'block' }}>Message</label>
+                  <textarea
+                    className="input-textarea"
+                    rows={4}
+                    placeholder="How can we help you?"
+                    required
+                    style={{ width: '100%', padding: '12px 14px', borderRadius: '10px', border: '1px solid var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-main)', fontFamily: 'inherit', fontSize: '0.92rem', outline: 'none' }}
+                  />
+                </div>
+                <Button type="submit" size="lg">Send Message</Button>
+              </form>
+            )}
+          </Card>
+        </div>
       </div>
     </div>
   );
 };
 
-export const Resources: React.FC = () => (
-  <div style={{ padding: '80px 0', textAlign: 'center', backgroundColor: 'var(--background)' }}>
-    <h1 style={{ fontSize: '2.5rem', fontWeight: 900, color: 'var(--text-main)' }}>JIVEXA Resources & Guides</h1>
-    <p style={{ color: 'var(--text-muted)', fontSize: '1.1rem', marginTop: '12px' }}>Explore healthcare articles, ABHA health ID integration docs, and clinical guides.</p>
+// --- HEALTH RESOURCES PAGE ---
+export const Resources: React.FC = () => {
+  const resources = [
+    { icon: <ShieldCheck size={20} />, tag: 'Identity', title: 'Understanding Your JIVEXA Health ID', desc: 'Learn how JHID secures your emergency profile and how to toggle instant emergency sharing.', to: '/health-id-lookup', cta: 'Open Health ID Lookup' },
+    { icon: <Sparkles size={20} />, tag: 'Diagnostics AI', title: 'Preparing Lab PDFs for AI Analysis', desc: 'Best practices for uploading clear digital blood panels, lipid tests, and diagnostic reports.', to: '/how-it-works', cta: 'Explore Workflow' },
+    { icon: <Users size={20} />, tag: 'Practitioners', title: 'Doctor Verification Standards', desc: 'How medical council credentials are checked by administrators before patients discover your clinic.', to: '/for-doctors', cta: 'For Doctors Guide' },
+    { icon: <BookOpen size={20} />, tag: 'Support', title: 'Platform FAQs & Privacy Controls', desc: 'Detailed answers about consent logs, data isolation, and daily AI usage allowances.', to: '/faq', cta: 'Browse FAQs' }
+  ];
+
+  return (
+    <div style={{ padding: '72px 24px', backgroundColor: 'var(--background)' }} className="animate-fade-in">
+      <div className="container" style={{ maxWidth: '1040px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '32px' }}>
+        <div className="saas-card gold-hairline-top" style={{ padding: '40px 32px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
+          <span className="gold-accent-pill" style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
+            <BookOpen size={13} /> Clinical &amp; Platform Documentation
+          </span>
+          <h1 style={{ fontSize: 'clamp(1.9rem, 3.6vw, 2.55rem)', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>JIVEXA Health Resources &amp; Guides</h1>
+          <p style={{ color: 'var(--text-muted)', fontSize: '1.02rem', maxWidth: '640px', margin: 0, lineHeight: 1.6 }}>
+            Explore practical guides for Digital Health IDs, AI diagnostic understanding, patient consent controls, and practitioner onboarding.
+          </p>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '20px' }} className="grid-2-mobile">
+          {resources.map((r) => (
+            <Card key={r.title} hoverable style={{ padding: '26px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '14px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div style={{ width: '40px', height: '40px', borderRadius: '10px', backgroundColor: 'var(--primary-light)', color: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{r.icon}</div>
+                  <span style={{ fontSize: '0.7rem', fontWeight: 800, textTransform: 'uppercase', color: 'var(--primary)', backgroundColor: 'var(--primary-light)', padding: '3px 9px', borderRadius: '9999px' }}>{r.tag}</span>
+                </div>
+                <h2 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>{r.title}</h2>
+                <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', lineHeight: 1.6, margin: 0 }}>{r.desc}</p>
+              </div>
+              <Link to={r.to} style={{ fontSize: '0.86rem', fontWeight: 750, color: 'var(--primary)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                {r.cta} <ArrowRight size={14} />
+              </Link>
+            </Card>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// --- LEGAL & GOVERNANCE PAGES ---
+const LegalDocLayout: React.FC<{ badge: string; title: string; subtitle: string; sections: { heading: string; body: string }[] }> = ({
+  badge,
+  title,
+  subtitle,
+  sections
+}) => (
+  <div style={{ padding: '72px 24px', backgroundColor: 'var(--background)' }} className="animate-fade-in">
+    <div className="container" style={{ maxWidth: '860px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '24px' }}>
+      <Card className="gold-hairline-top" style={{ padding: '36px 32px' }}>
+        <span className="gold-accent-pill" style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: '12px' }}>
+          <Shield size={12} /> {badge}
+        </span>
+        <h1 style={{ fontSize: 'clamp(1.8rem, 3.2vw, 2.3rem)', fontWeight: 800, color: 'var(--text-main)', margin: '0 0 8px 0' }}>{title}</h1>
+        <p style={{ color: 'var(--text-muted)', fontSize: '0.96rem', lineHeight: 1.6, margin: 0 }}>{subtitle}</p>
+      </Card>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        {sections.map((s) => (
+          <Card key={s.heading} style={{ padding: '24px 28px' }}>
+            <h2 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-main)', margin: '0 0 8px 0' }}>{s.heading}</h2>
+            <p style={{ fontSize: '0.93rem', color: 'var(--text-muted)', lineHeight: 1.7, margin: 0 }}>{s.body}</p>
+          </Card>
+        ))}
+      </div>
+    </div>
   </div>
 );
 
 export const PrivacyPolicy: React.FC = () => (
-  <div style={{ padding: '80px 0', maxWidth: '800px', margin: '0 auto', paddingLeft: '24px', paddingRight: '24px', backgroundColor: 'var(--background)', color: 'var(--text-main)' }}>
-    <h1 style={{ fontSize: '2.5rem', fontWeight: 900, color: 'var(--text-main)', marginBottom: '16px' }}>Privacy Policy</h1>
-    <p style={{ color: 'var(--text-muted)', lineHeight: '1.7' }}>
-      At JIVEXA Health OS, your health privacy and medical record security are fundamental. We encrypt all patient data and adhere strictly to national ABHA data protection standards.
-    </p>
-  </div>
+  <LegalDocLayout
+    badge="Data Governance • jivexahealth.com"
+    title="Privacy Policy"
+    subtitle="How Jivexa Health OS protects patient identities, diagnostic reports, appointment histories, and explicit medical consent."
+    sections={[
+      { heading: '1. Patient Data Isolation & Encryption', body: 'Patient records, lab reports, and health profiles are strictly isolated per authenticated user. Sensitive medical documents remain private by default and are never disclosed publicly.' },
+      { heading: '2. Explicit Consent Controls', body: 'Verified doctors may access shared patient reports only when the patient grants consent or shares reports during consultation booking. Patients can revoke access permissions at any time.' },
+      { heading: '3. Audit Logging & Account Security', body: 'Passwords are hashed securely, sessions use authenticated JWT validation, and sensitive administrative and health-record actions are logged for security traceability.' }
+    ]}
+  />
 );
 
 export const Terms: React.FC = () => (
-  <div style={{ padding: '80px 0', maxWidth: '800px', margin: '0 auto', paddingLeft: '24px', paddingRight: '24px', backgroundColor: 'var(--background)', color: 'var(--text-main)' }}>
-    <h1 style={{ fontSize: '2.5rem', fontWeight: 900, color: 'var(--text-main)', marginBottom: '16px' }}>Terms of Service</h1>
-    <p style={{ color: 'var(--text-muted)', lineHeight: '1.7' }}>
-      By using JIVEXA Health OS, you agree to our platform terms. JIVEXA provides AI-assisted clinical triage and ecosystem connection, but does not replace direct clinical emergency diagnosis.
-    </p>
-  </div>
+  <LegalDocLayout
+    badge="Platform Terms • jivexahealth.com"
+    title="Terms & Conditions"
+    subtitle="Terms governing patient accounts, verified medical practitioners, appointment bookings, and AI support tools on Jivexa Health."
+    sections={[
+      { heading: '1. Unified Account & Truthful Credentials', body: 'Each email registers a single unified JIVEXA account. Healthcare practitioners must provide accurate medical council registration numbers and qualifications subject to administrator verification.' },
+      { heading: '2. Acceptable Platform Use', body: 'Users agree not to attempt unauthorized access to another user’s medical records, bypass daily AI usage limits, or misrepresent clinical credentials.' },
+      { heading: '3. Service Availability', body: 'Jivexa Health continuously maintains appointment scheduling, health vaulting, and AI tools; certain future ecosystem services are clearly marked as upcoming roadmap modules.' }
+    ]}
+  />
 );
 
 export const Disclaimer: React.FC = () => (
-  <div style={{ padding: '80px 0', maxWidth: '800px', margin: '0 auto', paddingLeft: '24px', paddingRight: '24px', backgroundColor: 'var(--background)', color: 'var(--text-main)' }}>
-    <h1 style={{ fontSize: '2.5rem', fontWeight: 900, color: 'var(--text-main)', marginBottom: '16px' }}>Medical Disclaimer</h1>
-    <p style={{ color: 'var(--text-muted)', lineHeight: '1.7' }}>
-      JIVEXA Health AI Bot and PDF Analyzer provide simulated evidence-based health guidance. In case of life-threatening emergencies, always dial local emergency response services immediately.
-    </p>
-  </div>
+  <LegalDocLayout
+    badge="Clinical Safety Notice • jivexahealth.com"
+    title="Medical Disclaimer"
+    subtitle="Important clinical boundaries regarding JIVEXA Health AI Assistant, AI Report Analyzer, and informational health guides."
+    sections={[
+      { heading: '1. Informational Support Only', body: 'JIVEXA Health AI Assistant and AI Medical Report Analyzer provide informational support to help users understand medical terminology and lab reference ranges. They do not establish a clinical diagnosis or replace licensed physician judgment.' },
+      { heading: '2. Emergency Guidance', body: 'In case of sudden chest pain, severe breathing difficulty, neurological symptoms, trauma, or any life-threatening medical emergency, contact local emergency medical services or visit the nearest hospital immediately.' },
+      { heading: '3. Practitioner Verification Scope', body: 'Consultation appointments connect you with practitioners verified against submitted registration details; clinical advice during appointments remains the sole responsibility of the consulting doctor.' }
+    ]}
+  />
 );
-

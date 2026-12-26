@@ -1,7 +1,11 @@
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
+
+const normalizeEmailValue = (email) => String(email || '').trim().toLowerCase();
+const generateCanonicalUserId = () => `JIV-USER-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
 
 const User = require('../models/User');
 const Patient = require('../models/Patient');
@@ -93,14 +97,19 @@ const matchesFilter = (doc, filter = {}) => {
     const docVal = getByPath(doc, key);
     if (val && typeof val === 'object' && !Array.isArray(val) && !(val instanceof RegExp)) {
       if (Array.isArray(val.$in)) {
-        if (!val.$in.map(String).includes(String(docVal))) return false;
+        const candidates = Array.isArray(docVal) ? docVal.map(String) : [String(docVal)];
+        if (!val.$in.map(String).some((v) => candidates.includes(v))) return false;
       }
       if (val.$ne !== undefined) {
         if (String(docVal) === String(val.$ne)) return false;
       }
       continue;
     }
-    if (String(docVal) !== String(val)) return false;
+    if (Array.isArray(docVal)) {
+      if (!docVal.map(String).includes(String(val))) return false;
+    } else if (String(docVal) !== String(val)) {
+      return false;
+    }
   }
   return true;
 };
@@ -161,14 +170,24 @@ const findByIdNativeFallback = async (Model, id, extraMethodsFactory = null) => 
 
 const attachUserMethods = (user) => {
   user.toAuthJSON = function () {
+    const primaryRole = String(this.role || 'PATIENT').toUpperCase();
+    const effectiveRoles = Array.isArray(this.roles) && this.roles.length > 0
+      ? [...new Set(this.roles.map((r) => String(r).toUpperCase()))]
+      : [primaryRole];
+    const isDoctor = primaryRole === 'DOCTOR' || effectiveRoles.includes('DOCTOR');
+    const isAdmin = primaryRole === 'ADMIN' || effectiveRoles.includes('ADMIN') || effectiveRoles.includes('SUPER_ADMIN');
     return {
       id: this._id,
       _id: this._id,
+      userId: this.userId || this._id,
       roleId: this.roleId || '',
       name: this.name || this.fullName,
       fullName: this.fullName || this.name,
       email: this.email,
+      normalizedEmail: this.normalizedEmail || normalizeEmailValue(this.email),
       role: this.role || 'PATIENT',
+      roles: effectiveRoles,
+      roleStatuses: this.roleStatuses || { [primaryRole]: isDoctor ? (this.doctorVerification?.status || 'PENDING') : 'ACTIVE' },
       healthId: this.healthId || '',
       phone: this.phone || '',
       age: this.age !== undefined ? this.age : null,
@@ -179,11 +198,11 @@ const attachUserMethods = (user) => {
       verified: Boolean(this.verified),
       accountStatus: this.accountStatus || 'ACTIVE',
       isActive: this.isActive !== false && this.accountStatus !== 'SUSPENDED',
-      ...(this.role === 'ADMIN' ? {
+      ...(isAdmin ? {
         adminRole: this.adminRole || 'SUPER_ADMIN',
         adminPermissions: Array.isArray(this.adminPermissions) ? this.adminPermissions : undefined
       } : {}),
-      doctorVerification: this.role === 'DOCTOR' ? (this.doctorVerification || null) : null,
+      doctorVerification: isDoctor ? (this.doctorVerification || null) : null,
       notificationPreferences: this.notificationPreferences || { inApp: true, email: true, appointmentReminders: true },
       privacySettings: this.privacySettings || { shareHealthSummaryOnBooking: false, allowEmergencyLookup: true, consentLogsEnabled: true },
       professionalDetails: this.professionalDetails || null,
@@ -215,6 +234,28 @@ const wrapUserDoc = (raw) => {
   attachUserMethods(user);
 
   user.save = async function () {
+    if (this.email) {
+      this.email = normalizeEmailValue(this.email);
+      this.normalizedEmail = this.email;
+      const conflict = localStore.users.find(
+        (u) => String(u._id || u.id) !== String(this._id) && normalizeEmailValue(u.email || u.normalizedEmail) === this.normalizedEmail
+      );
+      if (conflict) {
+        const dupError = new Error('This email is already registered with Jivexa Health. Please log in using your existing account.');
+        dupError.code = 11000;
+        throw dupError;
+      }
+    }
+    if (!this.userId) {
+      this.userId = generateCanonicalUserId();
+    }
+    const primaryRole = String(this.role || 'PATIENT').toUpperCase();
+    const baseRoles = Array.isArray(this.roles) && this.roles.length > 0 ? [...this.roles] : [primaryRole];
+    if (!baseRoles.includes(primaryRole)) baseRoles.push(primaryRole);
+    this.roles = [...new Set(baseRoles.map((r) => String(r).toUpperCase()))];
+    if (!this.roleStatuses || typeof this.roleStatuses !== 'object') {
+      this.roleStatuses = { [primaryRole]: primaryRole === 'DOCTOR' ? (this.doctorVerification?.status || 'PENDING') : 'ACTIVE' };
+    }
     this.updatedAt = new Date();
     const copy = { ...this };
     delete copy.save;
@@ -323,8 +364,12 @@ const MongoDb = {
       if (isDatabaseConnected()) {
         try {
           const query = {};
-          if (filter.email) {
-            query.email = filter.email.toLowerCase().trim();
+          if (filter.email || filter.normalizedEmail) {
+            const clean = normalizeEmailValue(filter.email || filter.normalizedEmail);
+            query.$or = [{ normalizedEmail: clean }, { email: clean }];
+          }
+          if (filter.userId) {
+            query.userId = String(filter.userId).trim();
           }
           if (filter.id || filter._id) {
             query._id = String(filter.id || filter._id);
@@ -333,7 +378,7 @@ const MongoDb = {
             query.roleId = String(filter.roleId).trim();
           }
           if (filter.role) {
-            query.role = filter.role;
+            query.$or = [...(query.$or || []), { role: filter.role }, { roles: filter.role }];
           }
           if (filter.healthId) {
             if (typeof filter.healthId === 'string') {
@@ -368,14 +413,21 @@ const MongoDb = {
         }
       }
 
-      const cleanEmail = filter.email ? filter.email.toLowerCase().trim() : null;
+      const cleanEmail = filter.email || filter.normalizedEmail
+        ? normalizeEmailValue(filter.email || filter.normalizedEmail)
+        : null;
+      const targetUserId = filter.userId ? String(filter.userId).trim() : null;
       const targetId = filter.id || filter._id ? String(filter.id || filter._id) : null;
       const targetRoleId = filter.roleId ? String(filter.roleId).trim() : null;
       const cleanHealthId = typeof filter.healthId === 'string' ? filter.healthId.toUpperCase().trim() : null;
 
       const found = localStore.users.find((u) => {
-        if (filter.role && u.role !== filter.role) return false;
-        if (cleanEmail) return Boolean(u.email && u.email.toLowerCase().trim() === cleanEmail);
+        const uRoles = Array.isArray(u.roles) && u.roles.length > 0 ? u.roles : [u.role];
+        if (filter.role && u.role !== filter.role && !uRoles.includes(filter.role)) return false;
+        if (cleanEmail) {
+          return normalizeEmailValue(u.normalizedEmail || u.email) === cleanEmail;
+        }
+        if (targetUserId) return Boolean(u.userId && String(u.userId).trim() === targetUserId);
         if (targetId) return String(u._id || u.id) === targetId;
         if (targetRoleId) return Boolean(u.roleId && String(u.roleId).trim() === targetRoleId);
         if (cleanHealthId && u.healthId) {
@@ -418,6 +470,16 @@ const MongoDb = {
       const payload = { ...userData };
       payload._id = String(payload._id || payload.id || new mongoose.Types.ObjectId());
       payload.id = payload._id;
+      payload.userId = payload.userId || generateCanonicalUserId();
+      payload.email = normalizeEmailValue(payload.email);
+      payload.normalizedEmail = payload.email;
+      const primaryRole = String(payload.role || 'PATIENT').toUpperCase();
+      const baseRoles = Array.isArray(payload.roles) && payload.roles.length > 0 ? [...payload.roles] : [primaryRole];
+      if (!baseRoles.includes(primaryRole)) baseRoles.push(primaryRole);
+      payload.roles = [...new Set(baseRoles.map((r) => String(r).toUpperCase()))];
+      payload.roleStatuses = payload.roleStatuses || {
+        [primaryRole]: primaryRole === 'DOCTOR' ? (payload.doctorVerification?.status || 'PENDING') : 'ACTIVE'
+      };
       payload.fullName = payload.fullName || payload.name;
       payload.isActive = payload.isActive !== false && payload.accountStatus !== 'SUSPENDED';
       payload.createdAt = new Date();
@@ -425,10 +487,10 @@ const MongoDb = {
 
       // Check for duplicate email
       const existing = localStore.users.find(
-        (u) => u.email && u.email.toLowerCase().trim() === String(payload.email).toLowerCase().trim()
+        (u) => normalizeEmailValue(u.normalizedEmail || u.email) === payload.normalizedEmail
       );
       if (existing) {
-        const dupError = new Error('An account with this email already exists.');
+        const dupError = new Error('This email is already registered with Jivexa Health. Please log in using your existing account.');
         dupError.code = 11000;
         throw dupError;
       }

@@ -1,7 +1,9 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const mongoose = require('mongoose');
 const config = require('../config/env');
 const { MongoDb, isDatabaseConnected } = require('../services/mongoDbService');
+const { initializeSuperAdmin } = require('../services/adminBootstrapService');
 const { isDoctorApproved, formatPublicDoctor, loadAllMergedDoctors, resolveDoctorRecord, adminVerifyDoctor } = require('./doctorController');
 const { aiMetrics } = require('../services/aiService');
 const { getGeminiFallbackTelemetry } = require('../services/medicalAi/geminiFallbackExecutor');
@@ -261,118 +263,344 @@ const adminLogout = async (req, res) => {
   }
 };
 
+const collectDatabaseTelemetry = async (preCheckedHealth = null) => {
+  const checkedAt = new Date().toISOString();
+  const dbHealth = preCheckedHealth || (await checkDatabaseHealth().catch(() => ({ connected: false, state: 'DISCONNECTED' })));
+  const dbConnected = Boolean(dbHealth.connected);
+  let collectionCount = null;
+  const documentCounts = {};
+  let storageStats = null;
+
+  if (dbConnected && mongoose.connection.db) {
+    try {
+      const db = mongoose.connection.db;
+      const rawCols = await db.listCollections().toArray();
+      const colNames = rawCols.map((c) => c.name).filter((n) => !n.startsWith('system.')).sort();
+      collectionCount = colNames.length;
+      for (const name of colNames) {
+        documentCounts[name] = await db.collection(name).countDocuments();
+      }
+      try {
+        const rawStats = await db.stats();
+        storageStats = {
+          available: true,
+          dataSizeBytes: Number.isFinite(rawStats.dataSize) ? rawStats.dataSize : null,
+          storageSizeBytes: Number.isFinite(rawStats.storageSize) ? rawStats.storageSize : null,
+          indexSizeBytes: Number.isFinite(rawStats.indexSize) ? rawStats.indexSize : null
+        };
+      } catch {
+        storageStats = { available: false, status: 'Unavailable' };
+      }
+    } catch {
+      storageStats = { available: false, status: 'Unavailable' };
+    }
+  } else {
+    storageStats = { available: false, status: 'Unavailable' };
+  }
+
+  return {
+    checkedAt,
+    dbHealth,
+    dbConnected,
+    databaseState: dbHealth.state || (dbConnected ? 'CONNECTED' : 'DISCONNECTED'),
+    databaseName: dbConnected ? (dbHealth.name || mongoose.connection.name || 'test') : 'Disconnected (Local Resilient Standby)',
+    environment: config.server.nodeEnv,
+    collectionCount,
+    documentCounts,
+    storageStats
+  };
+};
+
+// One-time protected Super Admin Setup (disabled with 403 once any Admin exists or key mismatches)
+const adminSetupSuperAdmin = async (req, res) => {
+  try {
+    const setupKey = String(process.env.ADMIN_SETUP_KEY || '').trim();
+    const providedKey = String(req.headers['x-admin-setup-key'] || '').trim();
+    if (!setupKey || !providedKey || providedKey !== setupKey) {
+      return res.status(403).json({
+        success: false,
+        error: 'Initial admin setup endpoint is disabled or unauthorized.'
+      });
+    }
+
+    const existingUsers = await MongoDb.users.find({});
+    const existingAdmins = (existingUsers || []).filter((u) => String(u.role || '').toUpperCase() === 'ADMIN');
+    if (existingAdmins.length > 0) {
+      return res.status(403).json({
+        success: false,
+        error: 'Super Admin already initialized. Initial setup endpoint is permanently closed.'
+      });
+    }
+
+    const email = String(req.body?.email || config.admin?.email || '').trim().toLowerCase();
+    const password = String(req.body?.password || config.admin?.password || '').trim();
+    const name = String(req.body?.name || config.admin?.name || 'JIVEXA Super Admin').trim();
+
+    const result = await initializeSuperAdmin({ email, password, name });
+    if (!result.initialized) {
+      return res.status(400).json({
+        success: false,
+        error: result.reason || 'Valid administrator credentials are required.'
+      });
+    }
+
+    return res.status(201).json({
+      success: true,
+      message: 'Super Admin initialized securely.',
+      adminId: result.adminId
+    });
+  } catch (error) {
+    console.error('[Admin Initial Setup Error]:', error.message);
+    return res.status(500).json({ success: false, error: 'Failed to initialize Super Admin' });
+  }
+};
+
 // ==============================================================================
 // 2. ADMIN OVERVIEW & BACKEND HEALTH
 // ==============================================================================
+const buildAdminOverviewPayload = async () => {
+  const todayStr = getLocalTodayStr();
+  const todayIstKey = getIstDateKey();
+
+  const [
+    allUsers,
+    allPatients,
+    mergedDoctors,
+    allAppts,
+    allReports,
+    allHealthIds,
+    recentLogs,
+    allUsageDocs,
+    openTickets,
+    dbHealth
+  ] = await Promise.all([
+    MongoDb.users.find({}),
+    MongoDb.patients.find({}),
+    loadAllMergedDoctors(),
+    MongoDb.appointments.find({}),
+    MongoDb.medicalReports.find({}),
+    MongoDb.healthIds.find ? MongoDb.healthIds.find({}) : Promise.resolve([]),
+    MongoDb.auditLogs.find({}),
+    MongoDb.aiDailyUsage.find({}),
+    MongoDb.supportTickets.find({}),
+    checkDatabaseHealth().catch(() => ({ connected: false }))
+  ]);
+
+  const activeAccounts = (allUsers || []).filter((u) => u.accountStatus !== 'SUSPENDED' && u.isActive !== false).length;
+  const suspendedAccounts = (allUsers || []).filter((u) => u.accountStatus === 'SUSPENDED' || u.isActive === false).length;
+  const recentRegistrations = [...(allUsers || [])]
+    .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
+    .slice(0, 10)
+    .map((u) => ({
+      id: String(u._id || u.id),
+      userId: u.userId || String(u._id || u.id),
+      name: u.fullName || u.name || 'User',
+      email: u.normalizedEmail || u.email || '',
+      role: u.role,
+      roles: Array.isArray(u.roles) && u.roles.length > 0 ? u.roles : [u.role],
+      accountStatus: u.accountStatus || 'ACTIVE',
+      createdAt: u.createdAt || null
+    }));
+
+  const patientUserIds = new Set(
+    (allUsers || [])
+      .filter((u) => {
+        const roles = Array.isArray(u.roles) && u.roles.length > 0 ? u.roles : [u.role];
+        return roles.map((r) => String(r || '').toUpperCase()).includes('PATIENT');
+      })
+      .map((u) => String(u._id || u.id))
+  );
+  for (const p of allPatients || []) {
+    if (p.userId) patientUserIds.add(String(p.userId));
+  }
+
+  const doctors = mergedDoctors || [];
+  const pendingVerifications = doctors.filter((d) => {
+    const s = String(d.verificationStatus || d.doctorVerification?.status || 'PENDING').toUpperCase();
+    return s === 'PENDING' || s === 'INFO_REQUESTED';
+  }).length;
+  const rejectedDoctors = doctors.filter(
+    (d) => String(d.verificationStatus || d.doctorVerification?.status || '').toUpperCase() === 'REJECTED'
+  ).length;
+  const approvedDoctors = doctors.filter(isDoctorApproved).length;
+  const pendingAppts = (allAppts || []).filter((a) => a.status === 'Pending').length;
+  const confirmedAppts = (allAppts || []).filter((a) => a.status === 'Confirmed').length;
+  const todayAppts = (allAppts || []).filter((a) => String(a.date) === todayStr).length;
+  const completedAppts = (allAppts || []).filter((a) => a.status === 'Completed').length;
+  const rejectedAppts = (allAppts || []).filter((a) => a.status === 'Rejected').length;
+  const cancelledAppts = (allAppts || []).filter((a) => a.status === 'Cancelled').length;
+
+  const todayUsageDocs = (allUsageDocs || []).filter((d) => d.dateKey === todayIstKey);
+  const dbAiToday = todayUsageDocs.reduce(
+    (sum, d) => sum + (d.reportAnalysesCount || 0) + (d.chatbotRequestsCount || 0) + (d.reportChatRequestsCount || 0),
+    0
+  );
+  const dbAiTotal = (allUsageDocs || []).reduce(
+    (sum, d) => sum + (d.reportAnalysesCount || 0) + (d.chatbotRequestsCount || 0) + (d.reportChatRequestsCount || 0),
+    0
+  );
+  const fallbackTelemetry = getGeminiFallbackTelemetry();
+  const dbTelemetry = await collectDatabaseTelemetry(dbHealth);
+  const totalAiRequests = Math.max(dbAiTotal, aiMetrics.totalRequests + fallbackTelemetry.totalExecutions);
+  const dailyAiUsage = Math.max(dbAiToday, fallbackTelemetry.totalExecutions);
+  const totalMedicalReports = (allReports || []).length;
+  const totalHealthRecords = (allReports || []).length + (allHealthIds || []).length;
+
+  return {
+    totalUsers: (allUsers || []).length,
+    totalRegisteredUsers: (allUsers || []).length,
+    activeAccounts,
+    suspendedAccounts,
+    recentRegistrations,
+    totalPatients: patientUserIds.size,
+    totalDoctors: doctors.length,
+    approvedDoctors,
+    pendingDoctorVerifications: pendingVerifications,
+    pendingDoctorApprovals: pendingVerifications,
+    rejectedDoctors,
+    totalAppointments: (allAppts || []).length,
+    pendingAppointments: pendingAppts,
+    todayAppointments: todayAppts,
+    completedAppointments: completedAppts,
+    cancelledAppointments: cancelledAppts,
+    totalMedicalReports,
+    totalHealthRecords,
+    aiRequestsToday: dailyAiUsage,
+    dailyAiUsage,
+    aiRequestsTotal: totalAiRequests,
+    totalAiRequests,
+    openSupportTickets: (openTickets || []).filter((t) => ['OPEN', 'IN_PROGRESS'].includes(t.status)).length,
+    collections: {
+      users: (allUsers || []).length,
+      patients: (allPatients || []).length,
+      doctors: doctors.filter((d) => Boolean(d.doctorProfileId)).length,
+      appointments: (allAppts || []).length,
+      medicalReports: totalMedicalReports,
+      healthRecords: totalHealthRecords,
+      auditLogs: (recentLogs || []).length
+    },
+    backendHealth: {
+      status: dbTelemetry.dbConnected ? 'HEALTHY' : 'DISCONNECTED',
+      backendApiStatus: 'HEALTHY',
+      dbConnected: dbTelemetry.dbConnected,
+      databaseState: dbTelemetry.databaseState,
+      databaseName: dbTelemetry.databaseName,
+      environment: dbTelemetry.environment,
+      collectionCount: dbTelemetry.collectionCount,
+      documentCounts: dbTelemetry.documentCounts,
+      storageStats: dbTelemetry.storageStats,
+      lastCheckedAt: dbTelemetry.checkedAt,
+      databaseMessage: dbHealth.message || (dbTelemetry.dbConnected ? 'MongoDB Atlas connected and responsive' : 'MongoDB Atlas disconnected'),
+      database: dbTelemetry.dbConnected ? `MongoDB Atlas (${dbTelemetry.databaseName})` : 'Disconnected (Local Resilient Standby)',
+      uptimeSeconds: Math.round(process.uptime()),
+      geminiConfigured: config.chatbotAi.isConfigured() || config.reportAi.isConfigured(),
+      primaryModel: fallbackTelemetry.primaryModel,
+      fallbackModel: fallbackTelemetry.fallbackModel
+    },
+    appointmentsBreakdown: {
+      pending: pendingAppts,
+      confirmed: confirmedAppts,
+      completed: completedAppts,
+      rejected: rejectedAppts,
+      cancelled: cancelledAppts
+    },
+    recentActivity: (recentLogs || []).slice(0, 15)
+  };
+};
+
 const getAdminOverview = async (req, res) => {
   try {
-    const todayStr = getLocalTodayStr();
-    const todayIstKey = getIstDateKey();
-
-    const [
-      allUsers,
-      allPatients,
-      mergedDoctors,
-      allAppts,
-      allReports,
-      recentLogs,
-      allUsageDocs,
-      openTickets,
-      dbHealth
-    ] = await Promise.all([
-      MongoDb.users.find({}),
-      MongoDb.patients.find({}),
-      loadAllMergedDoctors(),
-      MongoDb.appointments.find({}),
-      MongoDb.medicalReports.find({}),
-      MongoDb.auditLogs.find({}),
-      MongoDb.aiDailyUsage.find({}),
-      MongoDb.supportTickets.find({}),
-      checkDatabaseHealth().catch(() => ({ connected: false }))
-    ]);
-
-    const patientUserIds = new Set(
-      (allUsers || [])
-        .filter((u) => String(u.role || '').toUpperCase() === 'PATIENT')
-        .map((u) => String(u._id || u.id))
-    );
-    for (const p of allPatients || []) {
-      if (p.userId) patientUserIds.add(String(p.userId));
-    }
-
-    const doctors = mergedDoctors || [];
-    const pendingVerifications = doctors.filter((d) => {
-      const s = String(d.verificationStatus || d.doctorVerification?.status || 'PENDING').toUpperCase();
-      return s === 'PENDING' || s === 'INFO_REQUESTED';
-    }).length;
-    const rejectedDoctors = doctors.filter(
-      (d) => String(d.verificationStatus || d.doctorVerification?.status || '').toUpperCase() === 'REJECTED'
-    ).length;
-    const approvedDoctors = doctors.filter(isDoctorApproved).length;
-    const todayAppts = (allAppts || []).filter((a) => String(a.date) === todayStr);
-    const completedAppts = (allAppts || []).filter((a) => a.status === 'Completed').length;
-    const cancelledAppts = (allAppts || []).filter((a) => a.status === 'Cancelled').length;
-
-    const todayUsageDocs = (allUsageDocs || []).filter((d) => d.dateKey === todayIstKey);
-    const dbAiToday = todayUsageDocs.reduce(
-      (sum, d) => sum + (d.reportAnalysesCount || 0) + (d.chatbotRequestsCount || 0) + (d.reportChatRequestsCount || 0),
-      0
-    );
-    const dbAiTotal = (allUsageDocs || []).reduce(
-      (sum, d) => sum + (d.reportAnalysesCount || 0) + (d.chatbotRequestsCount || 0) + (d.reportChatRequestsCount || 0),
-      0
-    );
-    const fallbackTelemetry = getGeminiFallbackTelemetry();
-    const dbConnected = Boolean(dbHealth.connected);
-
+    const overview = await buildAdminOverviewPayload();
     return res.status(200).json({
       success: true,
-      overview: {
-        totalPatients: patientUserIds.size,
-        totalDoctors: doctors.length,
-        approvedDoctors,
-        pendingDoctorVerifications: pendingVerifications,
-        rejectedDoctors,
-        totalAppointments: (allAppts || []).length,
-        todayAppointments: todayAppts.length,
-        completedAppointments: completedAppts,
-        cancelledAppointments: cancelledAppts,
-        aiRequestsToday: Math.max(dbAiToday, fallbackTelemetry.totalExecutions),
-        aiRequestsTotal: Math.max(dbAiTotal, aiMetrics.totalRequests + fallbackTelemetry.totalExecutions),
-        openSupportTickets: (openTickets || []).filter((t) => ['OPEN', 'IN_PROGRESS'].includes(t.status)).length,
-        collections: {
-          users: (allUsers || []).length,
-          patients: (allPatients || []).length,
-          doctors: doctors.filter((d) => Boolean(d.doctorProfileId)).length,
-          appointments: (allAppts || []).length,
-          healthRecords: (allReports || []).length,
-          auditLogs: (recentLogs || []).length
-        },
-        backendHealth: {
-          status: dbConnected ? 'HEALTHY' : 'STANDBY',
-          dbConnected,
-          databaseState: dbHealth.state || (dbConnected ? 'CONNECTED' : 'DISCONNECTED'),
-          databaseName: dbHealth.name || (dbConnected ? 'test' : 'Local Resilient Storage'),
-          databaseMessage: dbHealth.message || (dbConnected ? 'MongoDB Atlas connected and responsive' : 'Local Resilient Storage'),
-          database: dbConnected ? `MongoDB Atlas (${dbHealth.name || 'connected'})` : 'Local Resilient Mode (Atlas Disconnected)',
-          uptimeSeconds: Math.round(process.uptime()),
-          geminiConfigured: config.chatbotAi.isConfigured() || config.reportAi.isConfigured(),
-          primaryModel: fallbackTelemetry.primaryModel,
-          fallbackModel: fallbackTelemetry.fallbackModel
-        },
-        appointmentsBreakdown: {
-          pending: (allAppts || []).filter((a) => a.status === 'Pending').length,
-          confirmed: (allAppts || []).filter((a) => a.status === 'Confirmed').length,
-          completed: completedAppts,
-          rejected: (allAppts || []).filter((a) => a.status === 'Rejected').length,
-          cancelled: cancelledAppts
-        },
-        recentActivity: (recentLogs || []).slice(0, 15)
-      }
+      overview,
+      stats: overview
     });
   } catch (error) {
     console.error('[Admin Overview Error]:', error.message);
     return res.status(500).json({ success: false, error: 'Failed to load admin overview' });
+  }
+};
+
+const computeDatabaseIntegrityDiagnostics = async () => {
+  const [allUsers, allPatients, allDoctors] = await Promise.all([
+    MongoDb.users.find({}),
+    MongoDb.patients.find({}),
+    MongoDb.doctors.find({})
+  ]);
+  const usersList = allUsers || [];
+  const patientsList = allPatients || [];
+  const doctorsList = allDoctors || [];
+
+  const userIdsSet = new Set(usersList.map((u) => String(u._id || u.id)));
+  const patUserIdSet = new Set(patientsList.map((p) => String(p.userId)));
+  const docUserIdSet = new Set(doctorsList.map((d) => String(d.userId)));
+
+  const emailBuckets = new Map();
+  let missingPatientProfiles = 0;
+  let missingDoctorProfiles = 0;
+
+  for (const u of usersList) {
+    const uid = String(u._id || u.id);
+    const normEmail = String(u.normalizedEmail || u.email || '').trim().toLowerCase();
+    if (normEmail) {
+      if (!emailBuckets.has(normEmail)) emailBuckets.set(normEmail, []);
+      emailBuckets.get(normEmail).push(u.userId || uid);
+    }
+    const uRoles = Array.isArray(u.roles) && u.roles.length > 0 ? u.roles.map((r) => String(r).toUpperCase()) : [String(u.role || '').toUpperCase()];
+    if (uRoles.includes('PATIENT') && !patUserIdSet.has(uid)) missingPatientProfiles++;
+    if (uRoles.includes('DOCTOR') && !docUserIdSet.has(uid)) missingDoctorProfiles++;
+  }
+
+  const duplicateEmailConflictsList = [...emailBuckets.entries()]
+    .filter(([, ids]) => ids.length > 1)
+    .map(([email, userIds]) => ({ email, count: userIds.length, userIds }));
+
+  const orphanPatients = patientsList.filter((p) => !userIdsSet.has(String(p.userId))).length;
+  const orphanDoctors = doctorsList.filter((d) => !userIdsSet.has(String(d.userId))).length;
+
+  return {
+    userCount: usersList.length,
+    patientProfileCount: patientsList.length,
+    doctorProfileCount: doctorsList.length,
+    duplicateEmailConflicts: duplicateEmailConflictsList.length,
+    duplicateEmailConflictsList,
+    missingProfileReferences: missingPatientProfiles + missingDoctorProfiles,
+    missingPatientProfiles,
+    missingDoctorProfiles,
+    invalidUserReferences: orphanPatients + orphanDoctors,
+    orphanPatients,
+    orphanDoctors
+  };
+};
+
+const getAdminDatabaseHealth = async (req, res) => {
+  try {
+    const [telemetry, integrity] = await Promise.all([
+      collectDatabaseTelemetry(),
+      computeDatabaseIntegrityDiagnostics()
+    ]);
+    return res.status(200).json({
+      success: true,
+      health: {
+        status: telemetry.dbConnected ? 'HEALTHY' : 'DISCONNECTED',
+        backendApiStatus: 'HEALTHY',
+        databaseConnected: telemetry.dbConnected,
+        databaseStatus: telemetry.databaseState,
+        databaseName: telemetry.databaseName,
+        environment: telemetry.environment,
+        collectionCount: telemetry.collectionCount,
+        documentCounts: telemetry.documentCounts,
+        storageStats: telemetry.storageStats,
+        ...integrity,
+        lastCheckedAt: telemetry.checkedAt,
+        uptimeSeconds: Math.round(process.uptime()),
+        message: telemetry.dbHealth.message || (telemetry.dbConnected ? 'MongoDB Atlas connected and responsive' : 'MongoDB disconnected')
+      }
+    });
+  } catch (error) {
+    console.error('[Admin Health Error]:', error.message);
+    return res.status(500).json({ success: false, error: 'Failed to verify database health' });
   }
 };
 
@@ -389,7 +617,10 @@ const listPatients = async (req, res) => {
       MongoDb.healthIds.find ? MongoDb.healthIds.find({}) : Promise.resolve([])
     ]);
 
-    const patientUsers = (allUsers || []).filter((u) => String(u.role || '').toUpperCase() === 'PATIENT');
+    const patientUsers = (allUsers || []).filter((u) => {
+      const roles = Array.isArray(u.roles) && u.roles.length > 0 ? u.roles : [u.role];
+      return roles.map((r) => String(r || '').toUpperCase()).includes('PATIENT');
+    });
     const profileByUserId = new Map((patientProfiles || []).map((p) => [String(p.userId), p]));
 
     const jhidSet = new Set((allHealthIds || []).map((h) => String(h.userId)));
@@ -585,6 +816,86 @@ const getDoctorDetailAdmin = async (req, res) => {
   }
 };
 
+const listPendingDoctorsAdmin = async (req, res) => {
+  try {
+    const [doctors, allAppts] = await Promise.all([
+      loadAllMergedDoctors(),
+      MongoDb.appointments.find({})
+    ]);
+
+    const pending = (doctors || [])
+      .filter((d) => {
+        const st = String(d.verificationStatus || d.doctorVerification?.status || 'PENDING').toUpperCase();
+        return st === 'PENDING' || st === 'INFO_REQUESTED';
+      })
+      .map((d) => {
+        const id = String(d._id || d.id);
+        const docAppts = (allAppts || []).filter((a) => String(a.doctorId) === id || String(a.doctorUserId) === id);
+        return {
+          ...formatPublicDoctor(d),
+          email: d.email,
+          phone: d.phone || '',
+          accountStatus: d.accountStatus || 'PENDING_VERIFICATION',
+          status: d.accountStatus === 'SUSPENDED' ? 'Suspended' : 'Active',
+          doctorVerification: d.doctorVerification || { status: d.verificationStatus || 'PENDING' },
+          appointmentsCount: docAppts.length,
+          createdAt: d.createdAt
+        };
+      });
+
+    return res.status(200).json({ success: true, count: pending.length, doctors: pending });
+  } catch (error) {
+    console.error('[Admin Pending Doctors Error]:', error.message);
+    return res.status(500).json({ success: false, error: 'Failed to load pending doctors' });
+  }
+};
+
+const approveDoctorAdmin = (req, res) => {
+  req.body = { ...(req.body || {}), status: 'APPROVED' };
+  return adminVerifyDoctor(req, res);
+};
+
+const rejectDoctorAdmin = (req, res) => {
+  const reason = String(req.body?.reason || req.body?.notes || '').trim();
+  if (!reason) {
+    return res.status(400).json({
+      success: false,
+      error: 'A rejection reason is required.'
+    });
+  }
+  req.body = { ...(req.body || {}), status: 'REJECTED', notes: reason };
+  return adminVerifyDoctor(req, res);
+};
+
+const listMedicalReportsMetadataAdmin = async (req, res) => {
+  try {
+    const allReports = await MongoDb.medicalReports.find({});
+    const metadataList = (allReports || []).map((r) => ({
+      id: String(r._id || r.id),
+      patientId: String(r.patientId || ''),
+      patientName: r.patientName || 'Patient',
+      reportTitle: r.reportTitle || r.fileName || 'Medical Document',
+      fileName: r.fileName || '',
+      reportDate: r.reportDate || '',
+      healthScore: r.healthScore ?? null,
+      scoreStatus: r.scoreStatus || 'Pending Review',
+      aiStatus: r.aiStatus || '',
+      sharedDoctorCount: Array.isArray(r.sharedWithDoctors) ? r.sharedWithDoctors.length : 0,
+      createdAt: r.createdAt
+    }));
+
+    return res.status(200).json({
+      success: true,
+      count: metadataList.length,
+      privacyNote: 'Metadata only — raw clinical parameters and lab summaries remain isolated to patient & consented doctors.',
+      reports: metadataList
+    });
+  } catch (error) {
+    console.error('[Admin Reports Metadata Error]:', error.message);
+    return res.status(500).json({ success: false, error: 'Failed to load medical reports metadata' });
+  }
+};
+
 const updateDoctorStatusAdmin = async (req, res) => {
   try {
     const { id } = req.params;
@@ -595,7 +906,8 @@ const updateDoctorStatusAdmin = async (req, res) => {
     }
 
     const doc = await MongoDb.users.findById(id);
-    if (!doc || doc.role !== 'DOCTOR') {
+    const docRoles = doc && Array.isArray(doc.roles) && doc.roles.length > 0 ? doc.roles : (doc ? [doc.role] : []);
+    if (!doc || !docRoles.map((r) => String(r || '').toUpperCase()).includes('DOCTOR')) {
       return res.status(404).json({ success: false, error: 'Doctor account not found' });
     }
 
@@ -1401,21 +1713,342 @@ const updateSystemSettingsAdmin = async (req, res) => {
   }
 };
 
+// ==============================================================================
+// 13. UNIFIED USER DIRECTORY, DETAIL INSPECTION & MULTI-ROLE GOVERNANCE
+// ==============================================================================
+const listUnifiedUsersAdmin = async (req, res) => {
+  try {
+    const { search = '', role = 'ALL', status = 'ALL', page = '1', limit = '50' } = req.query;
+    const q = String(search || '').trim().toLowerCase();
+    const roleFilter = String(role || 'ALL').trim().toUpperCase();
+    const statusFilter = String(status || 'ALL').trim().toUpperCase();
+
+    const [allUsers, allPatients, allDoctors, allHealthIds] = await Promise.all([
+      MongoDb.users.find({}),
+      MongoDb.patients.find({}),
+      MongoDb.doctors.find({}),
+      MongoDb.healthIds.find ? MongoDb.healthIds.find({}) : Promise.resolve([])
+    ]);
+
+    const patientByUid = new Map((allPatients || []).map((p) => [String(p.userId), p]));
+    const doctorByUid = new Map((allDoctors || []).map((d) => [String(d.userId), d]));
+    const healthIdByUid = new Map((allHealthIds || []).map((h) => [String(h.userId), h]));
+
+    let users = (allUsers || []).map((u) => {
+      const uid = String(u._id || u.id);
+      const pat = patientByUid.get(uid);
+      const doc = doctorByUid.get(uid);
+      const hid = healthIdByUid.get(uid);
+      const rolesList = Array.isArray(u.roles) && u.roles.length > 0 ? u.roles.map((r) => String(r).toUpperCase()) : [String(u.role || 'PATIENT').toUpperCase()];
+      return {
+        id: uid,
+        userId: u.userId || uid,
+        roleId: u.roleId || '',
+        fullName: u.fullName || u.name || 'User',
+        name: u.name || u.fullName || 'User',
+        email: u.normalizedEmail || u.email || '',
+        phone: u.phone || pat?.phone || doc?.phone || '',
+        role: u.role || 'PATIENT',
+        roles: [...new Set(rolesList)],
+        roleStatuses: u.roleStatuses || { [u.role || 'PATIENT']: u.role === 'DOCTOR' ? (doc?.verificationStatus || 'PENDING') : 'ACTIVE' },
+        adminRole: u.role === 'ADMIN' ? (u.adminRole || 'SUPER_ADMIN') : undefined,
+        emailVerified: Boolean(u.emailVerified || u.verified),
+        accountStatus: u.accountStatus || 'ACTIVE',
+        isActive: u.isActive !== false && u.accountStatus !== 'SUSPENDED',
+        linkedProfiles: {
+          patientProfileId: pat ? String(pat._id || pat.id) : null,
+          patientId: pat?.patientId || null,
+          healthId: u.healthId || pat?.healthId || hid?.healthId || null,
+          doctorProfileId: doc ? String(doc._id || doc.id) : null,
+          doctorId: doc?.doctorId || null,
+          doctorVerificationStatus: doc?.verificationStatus || u.doctorVerification?.status || null
+        },
+        createdAt: u.createdAt || null
+      };
+    });
+
+    users = users.filter((u) => {
+      if (roleFilter !== 'ALL') {
+        if (!u.roles.includes(roleFilter) && !(roleFilter === 'ADMIN' && u.roles.includes('SUPER_ADMIN'))) {
+          return false;
+        }
+      }
+      if (statusFilter !== 'ALL') {
+        if (statusFilter === 'ACTIVE' && (u.accountStatus === 'SUSPENDED' || !u.isActive)) return false;
+        if (statusFilter === 'SUSPENDED' && u.accountStatus !== 'SUSPENDED' && u.isActive) return false;
+        if (statusFilter === 'PENDING' && u.accountStatus !== 'PENDING_VERIFICATION' && u.linkedProfiles.doctorVerificationStatus !== 'PENDING') return false;
+      }
+      if (q) {
+        const hay = [u.userId, u.id, u.fullName, u.email, u.phone, u.roleId, u.linkedProfiles.healthId, ...u.roles].join(' ').toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    users.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.min(200, Math.max(1, parseInt(limit, 10) || 50));
+    const total = users.length;
+    const paged = users.slice((pageNum - 1) * limitNum, pageNum * limitNum);
+
+    return res.status(200).json({
+      success: true,
+      count: total,
+      page: pageNum,
+      limit: limitNum,
+      users: paged
+    });
+  } catch (error) {
+    console.error('[Admin List Unified Users Error]:', error.message);
+    return res.status(500).json({ success: false, error: 'Failed to load unified user directory' });
+  }
+};
+
+const getUnifiedUserDetailAdmin = async (req, res) => {
+  try {
+    const { id } = req.params;
+    let user = await MongoDb.users.findById(id);
+    if (!user) {
+      user = await MongoDb.users.findOne({ userId: id });
+    }
+    if (!user) {
+      return res.status(404).json({ success: false, error: 'User not found' });
+    }
+
+    const uid = String(user._id || user.id);
+    const [patProf, docProf, hidRec, allAppts, allLogs] = await Promise.all([
+      MongoDb.patients.findOne({ userId: uid }),
+      MongoDb.doctors.findOne({ userId: uid }),
+      MongoDb.healthIds.findOne ? MongoDb.healthIds.findOne({ userId: uid }) : Promise.resolve(null),
+      MongoDb.appointments.find({}),
+      MongoDb.auditLogs.find({})
+    ]);
+
+    const relatedAppointments = (allAppts || [])
+      .filter((a) => String(a.patientId) === uid || String(a.patientUserId) === uid || String(a.doctorId) === uid || String(a.doctorUserId) === uid)
+      .slice(0, 25)
+      .map((a) => ({
+        id: String(a._id || a.id),
+        date: a.date,
+        time: a.time,
+        status: a.status,
+        consultationType: a.consultationType,
+        patientName: a.patientName,
+        doctorName: a.doctorName
+      }));
+
+    const auditHistory = (allLogs || [])
+      .filter((l) => String(l.actorId) === uid || String(l.targetId) === uid)
+      .slice(0, 30);
+
+    const safeRoles = Array.isArray(user.roles) && user.roles.length > 0 ? user.roles : [user.role];
+
+    return res.status(200).json({
+      success: true,
+      user: {
+        id: uid,
+        userId: user.userId || uid,
+        roleId: user.roleId || '',
+        fullName: user.fullName || user.name,
+        email: user.normalizedEmail || user.email,
+        phone: user.phone || '',
+        role: user.role,
+        roles: safeRoles,
+        roleStatuses: user.roleStatuses || { [user.role]: user.role === 'DOCTOR' ? (docProf?.verificationStatus || 'PENDING') : 'ACTIVE' },
+        adminRole: user.role === 'ADMIN' ? (user.adminRole || 'SUPER_ADMIN') : undefined,
+        emailVerified: Boolean(user.emailVerified || user.verified),
+        accountStatus: user.accountStatus || 'ACTIVE',
+        isActive: user.isActive !== false && user.accountStatus !== 'SUSPENDED',
+        healthId: user.healthId || hidRec?.healthId || patProf?.healthId || null,
+        createdAt: user.createdAt,
+        updatedAt: user.updatedAt
+      },
+      linkedProfiles: {
+        patientProfile: patProf
+          ? {
+              id: String(patProf._id || patProf.id),
+              patientId: patProf.patientId,
+              healthId: patProf.healthId,
+              dateOfBirth: patProf.dateOfBirth,
+              gender: patProf.gender,
+              bloodGroup: patProf.bloodGroup,
+              createdAt: patProf.createdAt
+            }
+          : null,
+        doctorProfile: docProf
+          ? {
+              id: String(docProf._id || docProf.id),
+              doctorId: docProf.doctorId,
+              specialization: docProf.specialization,
+              qualification: docProf.qualification,
+              medicalRegistrationNumber: docProf.medicalRegistrationNumber,
+              registrationAuthority: docProf.registrationAuthority,
+              experience: docProf.experience,
+              consultationFee: docProf.consultationFee,
+              clinicName: docProf.clinicName,
+              clinicAddress: docProf.clinicAddress,
+              city: docProf.city,
+              verificationStatus: docProf.verificationStatus,
+              approvedAt: docProf.approvedAt,
+              approvedByName: docProf.approvedByName,
+              rejectionReason: docProf.rejectionReason
+            }
+          : null
+      },
+      relatedAppointments,
+      auditHistory
+    });
+  } catch (error) {
+    console.error('[Admin User Detail Error]:', error.message);
+    return res.status(500).json({ success: false, error: 'Failed to load user details' });
+  }
+};
+
+const manageUserRoleAdmin = async (req, res) => {
+  try {
+    const callerRole = req.user.adminRole || ADMIN_ROLES.SUPER_ADMIN;
+    if (callerRole !== ADMIN_ROLES.SUPER_ADMIN) {
+      return res.status(403).json({
+        success: false,
+        error: 'Only Super Admin can manage multi-role assignments or revoke user roles.'
+      });
+    }
+
+    const { id } = req.params;
+    const action = String(req.body?.action || '').trim().toUpperCase();
+    const targetRole = String(req.body?.targetRole || '').trim().toUpperCase();
+    const reason = String(req.body?.reason || '').trim();
+
+    let user = await MongoDb.users.findById(id);
+    if (!user) user = await MongoDb.users.findOne({ userId: id });
+    if (!user) {
+      return res.status(404).json({ success: false, error: 'User account not found' });
+    }
+
+    const uid = String(user._id || user.id);
+    if (uid === String(req.user._id || req.user.id) && (action === 'SUSPEND_USER' || action === 'REVOKE_ROLE')) {
+      return res.status(400).json({ success: false, error: 'You cannot suspend or revoke your own active Super Admin account.' });
+    }
+
+    if (action === 'SUSPEND_USER') {
+      user.accountStatus = 'SUSPENDED';
+      user.isActive = false;
+      await user.save();
+      if (MongoDb.sessions) {
+        await MongoDb.sessions.updateMany({ userId: uid, isRevoked: false }, { $set: { isRevoked: true, revokedAt: new Date() } }).catch(() => {});
+      }
+    } else if (action === 'REACTIVATE_USER') {
+      user.accountStatus = user.role === 'DOCTOR' && user.doctorVerification?.status === 'APPROVED' ? 'VERIFIED' : 'ACTIVE';
+      user.isActive = true;
+      await user.save();
+    } else if (['APPROVE_ROLE', 'REVOKE_ROLE', 'ACTIVATE_ROLE'].includes(action)) {
+      if (!['PATIENT', 'DOCTOR'].includes(targetRole)) {
+        return res.status(400).json({ success: false, error: 'Target role must be PATIENT or DOCTOR.' });
+      }
+      const rolesList = Array.isArray(user.roles) && user.roles.length > 0 ? [...user.roles] : [String(user.role || 'PATIENT').toUpperCase()];
+      const nextStatuses = { ...(user.roleStatuses && typeof user.roleStatuses === 'object' ? user.roleStatuses : {}) };
+
+      if (action === 'REVOKE_ROLE') {
+        user.roles = rolesList.filter((r) => r !== targetRole);
+        if (user.roles.length === 0) user.roles = ['PATIENT'];
+        nextStatuses[targetRole] = 'REVOKED';
+        if (targetRole === 'DOCTOR') {
+          user.doctorVerification = { ...(user.doctorVerification || {}), status: 'REJECTED', rejectionReason: reason || 'Role revoked by Super Admin' };
+          await MongoDb.doctors.findOneAndUpdate({ userId: uid }, { $set: { verificationStatus: 'REJECTED', rejectionReason: reason || 'Role revoked by Super Admin' } }).catch(() => {});
+        }
+        if (user.role === targetRole && user.roles.length > 0) {
+          user.role = user.roles[0];
+        }
+      } else {
+        if (!rolesList.includes(targetRole)) rolesList.push(targetRole);
+        user.roles = [...new Set(rolesList)];
+        nextStatuses[targetRole] = targetRole === 'DOCTOR' ? 'APPROVED' : 'ACTIVE';
+        if (targetRole === 'DOCTOR') {
+          const verifiedAt = new Date();
+          user.doctorVerification = {
+            ...(user.doctorVerification || {}),
+            status: 'APPROVED',
+            verifiedAt,
+            verifiedBy: String(req.user._id || req.user.id),
+            verifiedByName: req.user.name || 'Super Admin',
+            rejectionReason: ''
+          };
+          await MongoDb.doctors.findOneAndUpdate(
+            { userId: uid },
+            {
+              $set: {
+                verificationStatus: 'APPROVED',
+                approvedAt: verifiedAt,
+                approvedBy: String(req.user._id || req.user.id),
+                approvedByName: req.user.name || 'Super Admin',
+                rejectionReason: ''
+              },
+              $setOnInsert: {
+                userId: uid,
+                doctorId: user.roleId || `DOC-${uid.slice(-6).toUpperCase()}`,
+                fullName: user.fullName || user.name || 'Doctor',
+                email: user.normalizedEmail || user.email || '',
+                phone: user.phone || ''
+              }
+            },
+            { upsert: true }
+          ).catch(() => {});
+        }
+      }
+      user.roleStatuses = nextStatuses;
+      if (typeof user.markModified === 'function') {
+        user.markModified('roles');
+        user.markModified('roleStatuses');
+        user.markModified('doctorVerification');
+      }
+      await user.save();
+    } else {
+      return res.status(400).json({ success: false, error: 'Unsupported role management action.' });
+    }
+
+    await recordAuditLog({
+      actorId: String(req.user._id || req.user.id),
+      actorRole: 'ADMIN',
+      action: 'ADMIN_USER_ROLE_UPDATED',
+      targetType: 'User',
+      targetId: uid,
+      details: { action, targetRole: targetRole || null, reason },
+      req
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: `Updated user account (${action})`,
+      user: user.toAuthJSON ? user.toAuthJSON() : user
+    });
+  } catch (error) {
+    console.error('[Admin Manage User Role Error]:', error.message);
+    return res.status(500).json({ success: false, error: 'Failed to update user roles or status' });
+  }
+};
+
 module.exports = {
+  adminSetupSuperAdmin,
   adminLogin,
   adminGetMe,
   adminLogout,
   getAdminOverview,
+  getAdminDatabaseHealth,
   listPatients,
   getPatientDetail,
   updatePatientStatus,
   listDoctorsAdminDetailed,
+  listPendingDoctorsAdmin,
+  approveDoctorAdmin,
+  rejectDoctorAdmin,
   getDoctorDetailAdmin,
   adminVerifyDoctor,
   updateDoctorStatusAdmin,
   listAppointmentsAdmin,
   getAppointmentDetailAdmin,
   getHealthRecordsOversight,
+  listMedicalReportsMetadataAdmin,
   getAiMonitoring,
   listSupportTicketsAdmin,
   respondSupportTicketAdmin,
@@ -1430,6 +2063,9 @@ module.exports = {
   getRolesAndAdmins,
   createAdditionalAdmin,
   updateAdminRoleOrStatus,
+  listUnifiedUsersAdmin,
+  getUnifiedUserDetailAdmin,
+  manageUserRoleAdmin,
   getSystemSettingsAdmin,
   updateSystemSettingsAdmin
 };

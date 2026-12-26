@@ -81,14 +81,25 @@ export const AdminDoctorVerification: React.FC = () => {
   });
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }} className="animate-fade-in">
+      <div
+        className="saas-card gold-hairline-top"
+        style={{
+          borderRadius: '18px',
+          padding: '22px 26px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '16px'
+        }}
+      >
         <div>
-          <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#059669', textTransform: 'uppercase' }}>
+          <span className="gold-accent-pill" style={{ fontSize: '0.68rem', marginBottom: '8px' }}>
             Credential Verification &amp; Audit Trail
           </span>
-          <h1 style={{ margin: '4px 0 0 0', fontSize: '1.5rem', fontWeight: 800 }}>Doctor Verification Console</h1>
-          <p style={{ margin: '4px 0 0 0', fontSize: '0.86rem', color: '#64748b' }}>
+          <h1 style={{ margin: 0, fontSize: '1.45rem', fontWeight: 800, color: 'var(--text-main)' }}>Doctor Verification Console</h1>
+          <p style={{ margin: '4px 0 0 0', fontSize: '0.86rem', color: 'var(--text-muted)' }}>
             Only APPROVED doctors become visible in Patient MVP Find Doctor. Rejected, pending, and info-requested doctors remain hidden.
           </p>
         </div>
@@ -99,7 +110,7 @@ export const AdminDoctorVerification: React.FC = () => {
 
       <AdminErrorBanner error={errorMsg} statusCode={errorStatus} onRetry={loadDoctors} />
 
-      <Card style={{ padding: '16px', borderRadius: '16px' }}>
+      <Card style={{ padding: '16px 20px', borderRadius: '18px' }}>
         <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
           <div style={{ flex: 1, minWidth: '240px' }}>
             <Input
@@ -109,27 +120,32 @@ export const AdminDoctorVerification: React.FC = () => {
               icon={<Search size={16} />}
             />
           </div>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            {(['ALL', 'PENDING', 'INFO_REQUESTED', 'APPROVED', 'REJECTED'] as const).map((st) => (
-              <Button
-                key={st}
-                size="sm"
-                variant={filterStatus === st ? 'primary' : 'outline'}
-                onClick={() => setFilterStatus(st)}
-              >
-                {st.replace('_', ' ')}
-              </Button>
-            ))}
+          <div className="tab-pill-group" style={{ flexWrap: 'wrap' }}>
+            {(['ALL', 'PENDING', 'INFO_REQUESTED', 'APPROVED', 'REJECTED'] as const).map((st) => {
+              const count = st === 'ALL' ? doctors.length : doctors.filter((d) => (d.doctorVerification?.status || d.verificationStatus || 'PENDING') === st).length;
+              return (
+                <button
+                  key={st}
+                  type="button"
+                  className={`tab-pill-btn ${filterStatus === st ? 'active' : ''}`}
+                  onClick={() => setFilterStatus(st)}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                >
+                  <span>{st.replace('_', ' ')}</span>
+                  <span className="tabular-nums" style={{ fontSize: '0.72rem', opacity: 0.8 }}>({count})</span>
+                </button>
+              );
+            })}
           </div>
         </div>
       </Card>
 
       {isLoading ? (
-        <Card style={{ padding: '40px', textAlign: 'center' }}>Loading verification applications...</Card>
+        <Card style={{ padding: '32px', borderRadius: '18px', textAlign: 'center', color: 'var(--text-muted)' }}>Loading verification applications...</Card>
       ) : filtered.length === 0 ? (
-        <Card style={{ padding: '48px', textAlign: 'center' }}>
-          <Stethoscope size={36} style={{ color: '#94a3b8', margin: '0 auto 10px auto' }} />
-          <p style={{ margin: 0, color: '#64748b' }}>No doctor verification applications match this filter.</p>
+        <Card style={{ padding: '48px', borderRadius: '18px', textAlign: 'center' }}>
+          <Stethoscope size={36} style={{ color: 'var(--text-light)', margin: '0 auto 10px auto' }} />
+          <p style={{ margin: 0, color: 'var(--text-muted)', fontWeight: 600 }}>No doctor verification applications match this filter.</p>
         </Card>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -140,56 +156,56 @@ export const AdminDoctorVerification: React.FC = () => {
               : [];
 
             return (
-              <Card key={doc.id} style={{ padding: '20px', borderRadius: '18px' }}>
+              <Card key={doc.id} hoverable style={{ padding: '20px', borderRadius: '16px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '16px' }}>
                   <div style={{ flex: 1, minWidth: '280px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                      <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800 }}>{doc.name}</h3>
+                      <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: 'var(--text-main)' }}>{doc.name}</h3>
                       <span
                         style={{
-                          fontSize: '0.72rem',
+                          fontSize: '0.7rem',
                           fontWeight: 800,
                           padding: '3px 10px',
-                          borderRadius: '10px',
+                          borderRadius: '9999px',
                           backgroundColor:
                             vStatus === 'APPROVED'
-                              ? '#ecfdf5'
+                              ? 'var(--primary-light)'
                               : vStatus === 'REJECTED'
-                                ? '#fef2f2'
+                                ? 'var(--error-light)'
                                 : vStatus === 'INFO_REQUESTED'
-                                  ? '#eff6ff'
-                                  : '#fffbeb',
+                                  ? 'var(--info-light)'
+                                  : 'var(--gold-light)',
                           color:
                             vStatus === 'APPROVED'
-                              ? '#047857'
+                              ? 'var(--primary)'
                               : vStatus === 'REJECTED'
-                                ? '#b91c1c'
+                                ? 'var(--error)'
                                 : vStatus === 'INFO_REQUESTED'
-                                  ? '#1d4ed8'
-                                  : '#b45309'
+                                  ? 'var(--info)'
+                                  : 'var(--gold-deep)'
                         }}
                       >
                         {vStatus.replace('_', ' ')}
                       </span>
                     </div>
 
-                    <div style={{ fontSize: '0.84rem', color: '#059669', fontWeight: 700, marginTop: '4px' }}>
+                    <div style={{ fontSize: '0.84rem', color: 'var(--primary)', fontWeight: 700, marginTop: '4px' }}>
                       {doc.specialization} • {doc.qualifications} • {doc.experienceYears} yrs exp
                     </div>
-                    <div style={{ fontSize: '0.82rem', color: '#475569', marginTop: '4px' }}>
+                    <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '4px' }}>
                       <ShieldCheck size={14} style={{ verticalAlign: 'middle', marginRight: '4px' }} />
-                      NMC Reg: <strong>{doc.nmcRegistrationNumber || 'Not provided'}</strong> ({doc.stateMedicalCouncil || 'Medical Council'}) • Email: {doc.email} • Phone: {doc.phone || '—'}
+                      NMC Reg: <strong style={{ color: 'var(--text-main)' }}>{doc.nmcRegistrationNumber || 'Not provided'}</strong> ({doc.stateMedicalCouncil || 'Medical Council'}) • Email: {doc.email} • Phone: {doc.phone || '—'}
                     </div>
                     {doc.clinicName && (
-                      <div style={{ fontSize: '0.82rem', color: '#475569', marginTop: '2px' }}>
+                      <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '2px' }}>
                         <Building2 size={14} style={{ verticalAlign: 'middle', marginRight: '4px' }} />
                         {doc.clinicName} — {[doc.clinicAddress, doc.city, doc.state, doc.pincode].filter(Boolean).join(', ')} • Fee: ₹{doc.consultationFee}
                       </div>
                     )}
 
                     {history.length > 0 && (
-                      <div style={{ marginTop: '10px', padding: '10px 12px', backgroundColor: '#f8fafc', borderRadius: '10px', fontSize: '0.78rem', color: '#475569' }}>
-                        <strong>Verification Audit Trail:</strong>
+                      <div style={{ marginTop: '10px', padding: '10px 12px', backgroundColor: 'var(--surface-raised)', border: '1px solid var(--border)', borderRadius: '10px', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                        <strong style={{ color: 'var(--text-main)' }}>Verification Audit Trail:</strong>
                         {history.slice(-3).map((h: any, idx: number) => (
                           <div key={idx} style={{ marginTop: '3px' }}>
                             • <strong>{h.status}</strong> by {h.reviewedByName || 'Admin'} ({h.reviewedAt ? new Date(h.reviewedAt).toLocaleString() : '—'}){h.notes ? `: "${h.notes}"` : ''}

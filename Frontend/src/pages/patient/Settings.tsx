@@ -13,6 +13,7 @@ import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
 import { Toast } from '../../components/ui/Toast';
+import { MultiRoleAccountCard } from '../../components/common/MultiRoleAccountCard';
 import { 
   Bell, Lock, Shield, Eye, Trash2, Heart, Smartphone, 
   Key, QrCode, Download, ShieldCheck, Laptop, AlertTriangle, 
@@ -178,66 +179,99 @@ export const PatientSettings: React.FC = () => {
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
 
-    setToastMsg('📥 Encrypted Health Data Backup downloaded successfully!');
+    setToastMsg('Encrypted Health Data Backup downloaded.');
   };
 
   const handleDeleteAccount = () => {
     if (deleteConfirmText.toLowerCase() === 'delete') {
       setIsDeleteOpen(false);
-      alert('Your account is being scheduled for deletion in compliance with account data retention guidelines.');
-      logout();
+      setToastMsg('Your account has been scheduled for deletion in compliance with data retention policy.');
+      setTimeout(() => logout(), 700);
     }
   };
 
+  const ToggleSwitch = ({
+    checked,
+    onToggle,
+    label
+  }: {
+    checked: boolean;
+    onToggle: () => void;
+    label: string;
+  }) => (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={onToggle}
+      style={{
+        width: '46px',
+        height: '26px',
+        borderRadius: '9999px',
+        border: '1px solid',
+        borderColor: checked ? 'var(--primary)' : 'var(--border)',
+        backgroundColor: checked ? 'var(--primary)' : 'var(--surface-raised)',
+        padding: '2px',
+        cursor: 'pointer',
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: checked ? 'flex-end' : 'flex-start',
+        transition: 'background-color 0.2s ease, border-color 0.2s ease',
+        flexShrink: 0
+      }}
+    >
+      <span
+        style={{
+          width: '20px',
+          height: '20px',
+          borderRadius: '50%',
+          backgroundColor: '#ffffff',
+          boxShadow: '0 1px 3px rgba(0, 0, 0, 0.2)'
+        }}
+      />
+    </button>
+  );
+
   return (
-    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '28px' }}>
+    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '24px' }} className="animate-fade-in">
       
       {/* CLINICAL SECURITY HERO BANNER */}
-      <div style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #e2e8f0',
-        borderRadius: '18px',
-        padding: '28px 32px',
-        boxShadow: '0 2px 8px -2px rgba(15, 23, 42, 0.05)',
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: '24px',
-        position: 'relative',
-        overflow: 'hidden'
-      }}>
-        {/* Subtle accent bar on the top edge */}
-        <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '3px', background: 'linear-gradient(90deg, #059669 0%, #0d9488 50%, #10b981 100%)' }} />
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
+      <div
+        className="saas-card gold-hairline-top"
+        style={{
+          borderRadius: '18px',
+          padding: '24px 28px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '20px',
+          position: 'relative',
+          overflow: 'hidden'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '18px' }}>
           <div style={{
-            width: '56px',
-            height: '56px',
+            width: '54px',
+            height: '54px',
             borderRadius: '14px',
             backgroundColor: 'var(--primary-light)',
+            border: '1px solid var(--gold-border)',
             color: 'var(--primary)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             flexShrink: 0
           }}>
-            <Lock size={28} />
+            <Lock size={26} />
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
               <h1 style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--text-main)', margin: 0, letterSpacing: '-0.02em' }}>
                 Account & Security Command Center
               </h1>
-              <span style={{ 
-                backgroundColor: '#ecfdf5', 
-                border: '1px solid #a7f3d0',
-                fontSize: '0.72rem', 
-                fontWeight: 700, 
-                padding: '3px 10px', 
-                borderRadius: '20px', 
-                color: '#047857' 
-              }}>
+              <span className="gold-accent-pill" style={{ fontSize: '0.7rem' }}>
                 TLS 1.3 & Encrypted Storage
               </span>
             </div>
@@ -251,15 +285,6 @@ export const PatientSettings: React.FC = () => {
           <Button 
             variant="outline"
             onClick={() => setIsQrModalOpen(true)}
-            style={{
-              borderRadius: '12px',
-              padding: '10px 18px',
-              fontSize: '0.86rem',
-              fontWeight: 700,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px'
-            }}
           >
             <QrCode size={16} />
             Emergency Health QR Pass
@@ -267,46 +292,107 @@ export const PatientSettings: React.FC = () => {
         </div>
       </div>
 
-      {/* 1. MULTI-FACTOR AUTHENTICATION & SECURITY CONTROLS */}
-      <Card title={<div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><ShieldCheck size={20} style={{ color: 'var(--primary)' }} /><span>Two-Factor Authentication & Biometrics</span></div>}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }} className="flex-col-mobile gap-sm">
-            <div>
-              <span style={{ display: 'block', fontSize: '0.92rem', fontWeight: 800 }}>Two-Factor Authentication (2FA OTP)</span>
-              <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                Require an SMS or Authenticator App OTP code on every new device login.
-              </span>
+      {/* TWO-COLUMN CLINICAL PREFERENCES WORKSPACE */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '24px', alignItems: 'start' }} className="tablet-stack-grid">
+        {/* 1. MULTI-FACTOR AUTHENTICATION & SECURITY CONTROLS */}
+        <Card title={<div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><ShieldCheck size={20} style={{ color: 'var(--primary)' }} /><span>Two-Factor Authentication & Biometrics</span></div>}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px' }}>
+              <div>
+                <span style={{ display: 'block', fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)' }}>Two-Factor Authentication (2FA OTP)</span>
+                <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                  Require an SMS or Authenticator App OTP code on every new device login.
+                </span>
+              </div>
+              <ToggleSwitch
+                checked={enable2FA}
+                label="Toggle Two-Factor Authentication"
+                onToggle={() => {
+                  setEnable2FA(!enable2FA);
+                  setToastMsg(`2FA Security ${!enable2FA ? 'ENABLED' : 'DISABLED'}`);
+                }}
+              />
             </div>
-            <input 
-              type="checkbox" 
-              checked={enable2FA} 
-              onChange={() => {
-                setEnable2FA(!enable2FA);
-                setToastMsg(`2FA Security ${!enable2FA ? 'ENABLED' : 'DISABLED'}`);
-              }}
-              style={{ width: '22px', height: '22px', cursor: 'pointer', accentColor: 'var(--primary)' }}
-            />
-          </div>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border)', paddingTop: '16px' }} className="flex-col-mobile gap-sm">
-            <div>
-              <span style={{ display: 'block', fontSize: '0.92rem', fontWeight: 800 }}>Biometric Lock (Fingerprint / Face ID)</span>
-              <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                Prompt for device biometrics before viewing clinical lab report files or prescriptions.
-              </span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', borderTop: '1px solid var(--border)', paddingTop: '16px' }}>
+              <div>
+                <span style={{ display: 'block', fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)' }}>Biometric Lock (Fingerprint / Face ID)</span>
+                <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                  Prompt for device biometrics before viewing clinical lab report files or prescriptions.
+                </span>
+              </div>
+              <ToggleSwitch
+                checked={enableBiometrics}
+                label="Toggle Biometric Lock"
+                onToggle={() => {
+                  setEnableBiometrics(!enableBiometrics);
+                  setToastMsg(`Biometric Vault Lock ${!enableBiometrics ? 'ENABLED' : 'DISABLED'}`);
+                }}
+              />
             </div>
-            <input 
-              type="checkbox" 
-              checked={enableBiometrics} 
-              onChange={() => {
-                setEnableBiometrics(!enableBiometrics);
-                setToastMsg(`Biometric Vault Lock ${!enableBiometrics ? 'ENABLED' : 'DISABLED'}`);
-              }}
-              style={{ width: '22px', height: '22px', cursor: 'pointer', accentColor: 'var(--primary)' }}
-            />
           </div>
-        </div>
-      </Card>
+        </Card>
+
+        {/* 3. NOTIFICATION PREFERENCES */}
+        <Card title={<div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Bell size={18} style={{ color: 'var(--primary)' }} /><span>Notification Preferences</span></div>}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px' }}>
+              <div>
+                <span style={{ display: 'block', fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)' }}>Enable In-App Dashboard Notifications</span>
+                <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>Receive appointment reminders, pharmacy updates, and doctor messages.</span>
+              </div>
+              <ToggleSwitch
+                checked={allowNotifs}
+                label="Toggle In-App Notifications"
+                onToggle={() => {
+                  const next = !allowNotifs;
+                  setAllowNotifs(next);
+                  persistPreferences({ inApp: next, email: allowEmailNotifs, appointmentReminders: allowApptReminders }, { allowEmergencyLookup, consentLogsEnabled });
+                }}
+              />
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', borderTop: '1px solid var(--border)', paddingTop: '16px' }}>
+              <div>
+                <span style={{ display: 'block', fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)' }}>Enable Email Alerts & Appointment Updates</span>
+                <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                  Send appointment status and health notifications to: <strong>{user?.email || 'patient@jivexahealth.com'}</strong>
+                </span>
+              </div>
+              <ToggleSwitch
+                checked={allowEmailNotifs}
+                label="Toggle Email Alerts"
+                onToggle={() => {
+                  const next = !allowEmailNotifs;
+                  setAllowEmailNotifs(next);
+                  persistPreferences({ inApp: allowNotifs, email: next, appointmentReminders: allowApptReminders }, { allowEmergencyLookup, consentLogsEnabled });
+                }}
+              />
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', borderTop: '1px solid var(--border)', paddingTop: '16px' }}>
+              <div>
+                <span style={{ display: 'block', fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)' }}>Appointment Reminder Alerts</span>
+                <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                  Receive reminders when your doctor confirms or updates your booking.
+                </span>
+              </div>
+              <ToggleSwitch
+                checked={allowApptReminders}
+                label="Toggle Appointment Reminders"
+                onToggle={() => {
+                  const next = !allowApptReminders;
+                  setAllowApptReminders(next);
+                  persistPreferences({ inApp: allowNotifs, email: allowEmailNotifs, appointmentReminders: next }, { allowEmergencyLookup, consentLogsEnabled });
+                }}
+              />
+            </div>
+          </div>
+        </Card>
+      </div>
+
+      {/* UNIFIED IDENTITY & MULTI-ROLE ACCESS */}
+      <MultiRoleAccountCard />
 
       {/* 2. ACTIVE DEVICE SESSIONS & SESSION REVOCATION */}
       <Card title={<div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Laptop size={20} style={{ color: 'var(--primary)' }} /><span>Active Login Sessions & Devices</span></div>}>
@@ -338,8 +424,8 @@ export const PatientSettings: React.FC = () => {
 
           {/* Error State */}
           {!isLoadingSessions && sessionError && (
-            <div style={{ padding: '16px', borderRadius: '12px', backgroundColor: '#fef2f2', border: '1px solid #fecaca', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#dc2626', fontSize: '0.86rem' }}>
+            <div style={{ padding: '16px', borderRadius: '12px', backgroundColor: 'var(--danger-light)', border: '1px solid var(--danger)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--danger)', fontSize: '0.86rem' }}>
                 <AlertTriangle size={18} />
                 <span>{sessionError}</span>
               </div>
@@ -351,9 +437,9 @@ export const PatientSettings: React.FC = () => {
 
           {/* Empty State */}
           {!isLoadingSessions && !sessionError && sessions.length === 0 && (
-            <div style={{ padding: '28px 20px', textAlign: 'center', backgroundColor: '#f8fafc', borderRadius: '14px', border: '1px dashed var(--border)' }}>
+            <div style={{ padding: '28px 20px', textAlign: 'center', backgroundColor: 'var(--surface-raised)', borderRadius: '14px', border: '1px dashed var(--border)' }}>
               <Laptop size={32} style={{ color: 'var(--text-muted)', margin: '0 auto 8px auto', opacity: 0.6 }} />
-              <p style={{ margin: 0, fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-dark)' }}>
+              <p style={{ margin: 0, fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)' }}>
                 No tracked login sessions available.
               </p>
               <p style={{ margin: '4px 0 0 0', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
@@ -362,130 +448,85 @@ export const PatientSettings: React.FC = () => {
             </div>
           )}
 
-          {/* Session List */}
+          {/* Structured Sessions Table */}
           {!isLoadingSessions && !sessionError && sessions.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              {sessions.map((sess) => (
-                <div key={sess.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', border: '1px solid var(--border)', padding: '14px 18px', borderRadius: '16px', backgroundColor: sess.isCurrent ? '#f0fdfa' : 'white' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                    <div style={{ padding: '10px', backgroundColor: sess.isCurrent ? 'var(--primary-light)' : '#f1f5f9', color: sess.isCurrent ? 'var(--primary)' : 'var(--text-muted)', borderRadius: '12px' }}>
-                      {sess.device.includes('Android') || sess.device.includes('iOS') || sess.device.includes('iPhone') || sess.device.includes('Mobile') ? (
-                        <Smartphone size={20} />
-                      ) : (
-                        <Laptop size={20} />
-                      )}
-                    </div>
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <strong style={{ fontSize: '0.92rem', color: 'var(--text-dark)' }}>{sess.device}</strong>
-                        {sess.isCurrent && (
-                          <span style={{ backgroundColor: '#dcfce7', color: '#15803d', fontSize: '0.72rem', fontWeight: 800, padding: '2px 8px', borderRadius: '10px' }}>
+            <div className="saas-table-wrap">
+              <table className="saas-table">
+                <thead>
+                  <tr>
+                    <th>Device</th>
+                    <th>Location & IP</th>
+                    <th>Status</th>
+                    <th>Last Active</th>
+                    <th style={{ textAlign: 'right' }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sessions.map((sess) => (
+                    <tr key={sess.id}>
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                          <div style={{ padding: '8px', backgroundColor: sess.isCurrent ? 'var(--primary-light)' : 'var(--surface-raised)', color: sess.isCurrent ? 'var(--primary)' : 'var(--text-muted)', borderRadius: '10px' }}>
+                            {sess.device.includes('Android') || sess.device.includes('iOS') || sess.device.includes('iPhone') || sess.device.includes('Mobile') ? (
+                              <Smartphone size={16} />
+                            ) : (
+                              <Laptop size={16} />
+                            )}
+                          </div>
+                          <strong style={{ fontSize: '0.88rem', color: 'var(--text-main)' }}>{sess.device}</strong>
+                        </div>
+                      </td>
+                      <td className="tabular-nums" style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                        {sess.location} • {sess.ip}
+                      </td>
+                      <td>
+                        {sess.isCurrent ? (
+                          <span style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary-dark)', border: '1px solid var(--border-brand)', fontSize: '0.7rem', fontWeight: 800, padding: '3px 9px', borderRadius: '9999px' }}>
                             THIS DEVICE
                           </span>
+                        ) : (
+                          <span style={{ backgroundColor: 'var(--surface-raised)', color: 'var(--text-muted)', border: '1px solid var(--border)', fontSize: '0.7rem', fontWeight: 700, padding: '3px 9px', borderRadius: '9999px' }}>
+                            ACTIVE
+                          </span>
                         )}
-                      </div>
-                      <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginTop: '2px' }}>
-                        📍 {sess.location} • IP: {sess.ip} • {sess.lastActive}
-                      </span>
-                    </div>
-                  </div>
-
-                  {!sess.isCurrent && (
-                    <button 
-                      onClick={() => handleRevokeSession(sess.id)}
-                      disabled={revokingSessionId === sess.id}
-                      style={{
-                        backgroundColor: '#fef2f2',
-                        color: '#dc2626',
-                        border: '1px solid #fecaca',
-                        borderRadius: '10px',
-                        padding: '6px 12px',
-                        fontSize: '0.78rem',
-                        fontWeight: 700,
-                        cursor: revokingSessionId === sess.id ? 'wait' : 'pointer',
-                        opacity: revokingSessionId === sess.id ? 0.6 : 1
-                      }}
-                    >
-                      {revokingSessionId === sess.id ? 'Revoking...' : 'Revoke'}
-                    </button>
-                  )}
-                </div>
-              ))}
+                      </td>
+                      <td className="tabular-nums" style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                        {sess.lastActive}
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        {!sess.isCurrent ? (
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            isLoading={revokingSessionId === sess.id}
+                            onClick={() => handleRevokeSession(sess.id)}
+                          >
+                            Revoke
+                          </Button>
+                        ) : (
+                          <span style={{ fontSize: '0.78rem', color: 'var(--text-light)' }}>Current session</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
       </Card>
 
-      {/* 3. NOTIFICATION PREFERENCES */}
-      <Card title={<div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Bell size={18} /><span>Notification Preferences</span></div>}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }} className="flex-col-mobile gap-sm">
-            <div>
-              <span style={{ display: 'block', fontSize: '0.9rem', fontWeight: 700 }}>Enable In-App Dashboard Notifications</span>
-              <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>Receive appointment reminders, pharmacy updates, and doctor messages.</span>
-            </div>
-            <input 
-              type="checkbox" 
-              checked={allowNotifs} 
-              onChange={() => {
-                const next = !allowNotifs;
-                setAllowNotifs(next);
-                persistPreferences({ inApp: next, email: allowEmailNotifs, appointmentReminders: allowApptReminders }, { allowEmergencyLookup, consentLogsEnabled });
-              }}
-              style={{ width: '20px', height: '20px', cursor: 'pointer', accentColor: 'var(--primary)' }}
-            />
-          </div>
+      {/* PASSWORD & PRIVACY TWO-COLUMN GRID */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '24px', alignItems: 'start' }} className="tablet-stack-grid">
+        {/* 4. PASSWORD & CREDENTIAL MANAGEMENT */}
+        <Card title={<div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Lock size={18} style={{ color: 'var(--primary)' }} /><span>Change Account Password</span></div>}>
+          <form onSubmit={handlePasswordChange} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            {passError && (
+              <div style={{ backgroundColor: 'var(--error-light)', border: '1px solid var(--error)', padding: '10px 14px', borderRadius: '12px', color: 'var(--error)', fontSize: '0.82rem', fontWeight: 600 }}>
+                {passError}
+              </div>
+            )}
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border)', paddingTop: '16px' }} className="flex-col-mobile gap-sm">
-            <div>
-              <span style={{ display: 'block', fontSize: '0.9rem', fontWeight: 700 }}>Enable Email Alerts & Appointment Updates</span>
-              <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                Send appointment status and health notifications to: <strong>{user?.email || 'patient@jivexa.in'}</strong>
-              </span>
-            </div>
-            <input 
-              type="checkbox" 
-              checked={allowEmailNotifs} 
-              onChange={() => {
-                const next = !allowEmailNotifs;
-                setAllowEmailNotifs(next);
-                persistPreferences({ inApp: allowNotifs, email: next, appointmentReminders: allowApptReminders }, { allowEmergencyLookup, consentLogsEnabled });
-              }}
-              style={{ width: '20px', height: '20px', cursor: 'pointer', accentColor: 'var(--primary)' }}
-            />
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border)', paddingTop: '16px' }} className="flex-col-mobile gap-sm">
-            <div>
-              <span style={{ display: 'block', fontSize: '0.9rem', fontWeight: 700 }}>Appointment Reminder Alerts</span>
-              <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                Receive reminders when your doctor confirms or updates your booking.
-              </span>
-            </div>
-            <input 
-              type="checkbox" 
-              checked={allowApptReminders} 
-              onChange={() => {
-                const next = !allowApptReminders;
-                setAllowApptReminders(next);
-                persistPreferences({ inApp: allowNotifs, email: allowEmailNotifs, appointmentReminders: next }, { allowEmergencyLookup, consentLogsEnabled });
-              }}
-              style={{ width: '20px', height: '20px', cursor: 'pointer', accentColor: 'var(--primary)' }}
-            />
-          </div>
-        </div>
-      </Card>
-
-      {/* 4. PASSWORD & CREDENTIAL MANAGEMENT */}
-      <Card title={<div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Lock size={18} /><span>Change Account Password</span></div>}>
-        <form onSubmit={handlePasswordChange} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          {passError && (
-            <div style={{ backgroundColor: 'var(--error-light)', border: '1px solid var(--error)', padding: '10px 14px', borderRadius: '12px', color: 'var(--error)', fontSize: '0.82rem', fontWeight: 600 }}>
-              {passError}
-            </div>
-          )}
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }} className="grid-2-mobile">
             <Input 
               label="Current Password *" 
               type="password"
@@ -495,7 +536,6 @@ export const PatientSettings: React.FC = () => {
               required
               disabled={isUpdatingPass}
             />
-            <div />
             <Input 
               label="New Password *" 
               type="password"
@@ -514,106 +554,104 @@ export const PatientSettings: React.FC = () => {
               required
               disabled={isUpdatingPass}
             />
-          </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', borderTop: '1px solid var(--border)', paddingTop: '16px', marginTop: '8px' }}>
-            <Button type="submit" isLoading={isUpdatingPass} style={{ borderRadius: '12px', fontWeight: 800 }}>Change Password</Button>
-          </div>
-        </form>
-      </Card>
-
-      {/* 6. PRIVACY & DANGEROUS ACTIONS */}
-      <Card title={<div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Shield size={18} /><span>Privacy & Data Management</span></div>}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }} className="flex-col-mobile gap-sm">
-            <div>
-              <span style={{ display: 'block', fontSize: '0.9rem', fontWeight: 700 }}>Allow JHID Emergency Lookup</span>
-              <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>Allow emergency responders to look up your public JHID emergency summary (blood group, allergies, emergency contact).</span>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', borderTop: '1px solid var(--border)', paddingTop: '16px', marginTop: '4px' }}>
+              <Button type="submit" isLoading={isUpdatingPass} style={{ borderRadius: '12px', fontWeight: 800 }}>Change Password</Button>
             </div>
-            <input
-              type="checkbox"
-              checked={allowEmergencyLookup}
-              onChange={() => {
-                const next = !allowEmergencyLookup;
-                setAllowEmergencyLookup(next);
-                persistPreferences({ inApp: allowNotifs, email: allowEmailNotifs, appointmentReminders: allowApptReminders }, { allowEmergencyLookup: next, consentLogsEnabled });
-              }}
-              style={{ width: '20px', height: '20px', cursor: 'pointer', accentColor: 'var(--primary)' }}
-            />
-          </div>
+          </form>
+        </Card>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border)', paddingTop: '16px' }} className="flex-col-mobile gap-sm">
-            <div>
-              <span style={{ display: 'block', fontSize: '0.9rem', fontWeight: 700 }}>Strict Per-Report Sharing Consent</span>
-              <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>Doctors can only view lab reports you explicitly select and share during booking or from My Appointments.</span>
-            </div>
-            <input
-              type="checkbox"
-              checked={consentLogsEnabled}
-              onChange={() => {
-                const next = !consentLogsEnabled;
-                setConsentLogsEnabled(next);
-                persistPreferences({ inApp: allowNotifs, email: allowEmailNotifs, appointmentReminders: allowApptReminders }, { allowEmergencyLookup, consentLogsEnabled: next });
-              }}
-              style={{ width: '20px', height: '20px', cursor: 'pointer', accentColor: 'var(--primary)' }}
-            />
-          </div>
-
-          {auditLogs.length > 0 && (
-            <div style={{ borderTop: '1px solid var(--border)', paddingTop: '16px' }}>
-              <span style={{ display: 'block', fontSize: '0.86rem', fontWeight: 800, marginBottom: '8px' }}>Recent Security & Consent Activity</span>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '150px', overflowY: 'auto' }}>
-                {auditLogs.map((log: any) => (
-                  <div key={log.id || log._id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', color: 'var(--text-muted)', padding: '4px 0', borderBottom: '1px dotted var(--border)' }}>
-                    <strong style={{ color: 'var(--text-dark)' }}>{String(log.action).replace(/_/g, ' ')}</strong>
-                    <span>{log.createdAt ? new Date(log.createdAt).toLocaleString() : ''}</span>
-                  </div>
-                ))}
+        {/* 6. PRIVACY & DANGEROUS ACTIONS */}
+        <Card title={<div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Shield size={18} style={{ color: 'var(--primary)' }} /><span>Privacy & Data Management</span></div>}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px' }}>
+              <div>
+                <span style={{ display: 'block', fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)' }}>Allow JHID Emergency Lookup</span>
+                <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>Allow emergency responders to look up your public JHID emergency summary (blood group, allergies, emergency contact).</span>
               </div>
+              <ToggleSwitch
+                checked={allowEmergencyLookup}
+                label="Toggle JHID Emergency Lookup"
+                onToggle={() => {
+                  const next = !allowEmergencyLookup;
+                  setAllowEmergencyLookup(next);
+                  persistPreferences({ inApp: allowNotifs, email: allowEmailNotifs, appointmentReminders: allowApptReminders }, { allowEmergencyLookup: next, consentLogsEnabled });
+                }}
+              />
             </div>
-          )}
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }} className="flex-col-mobile gap-sm">
-            <div>
-              <span style={{ display: 'block', fontSize: '0.9rem', fontWeight: 700 }}>Download Personal Encrypted Data Backup</span>
-              <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>Download a complete encrypted JSON transcript of your logged health metrics, allergies, records, and prescriptions.</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', borderTop: '1px solid var(--border)', paddingTop: '16px' }}>
+              <div>
+                <span style={{ display: 'block', fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)' }}>Strict Per-Report Sharing Consent</span>
+                <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>Doctors can only view lab reports you explicitly select and share during booking or from My Appointments.</span>
+              </div>
+              <ToggleSwitch
+                checked={consentLogsEnabled}
+                label="Toggle Strict Per-Report Sharing Consent"
+                onToggle={() => {
+                  const next = !consentLogsEnabled;
+                  setConsentLogsEnabled(next);
+                  persistPreferences({ inApp: allowNotifs, email: allowEmailNotifs, appointmentReminders: allowApptReminders }, { allowEmergencyLookup, consentLogsEnabled: next });
+                }}
+              />
             </div>
-            <Button variant="outline" onClick={handleDownloadBackup} style={{ borderRadius: '12px', fontWeight: 800 }}>
-              <Download size={16} />
-              Export Data
-            </Button>
-          </div>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--border)', paddingTop: '20px', alignItems: 'center' }} className="flex-col-mobile gap-sm">
-            <div>
-              <span style={{ display: 'block', fontSize: '0.9rem', fontWeight: 700, color: 'var(--error)' }}>Close JIVEXA Account</span>
-              <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>Permanently remove your health profile. This action cannot be undone.</span>
+            {auditLogs.length > 0 && (
+              <div style={{ borderTop: '1px solid var(--border)', paddingTop: '16px' }}>
+                <span style={{ display: 'block', fontSize: '0.86rem', fontWeight: 800, marginBottom: '8px' }}>Recent Security & Consent Activity</span>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '150px', overflowY: 'auto' }}>
+                  {auditLogs.map((log: any) => (
+                    <div key={log.id || log._id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', color: 'var(--text-muted)', padding: '4px 0', borderBottom: '1px dotted var(--border)' }}>
+                      <strong style={{ color: 'var(--text-main)' }}>{String(log.action).replace(/_/g, ' ')}</strong>
+                      <span className="tabular-nums">{log.createdAt ? new Date(log.createdAt).toLocaleString() : ''}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px', borderTop: '1px solid var(--border)', paddingTop: '16px' }} className="flex-col-mobile">
+              <div>
+                <span style={{ display: 'block', fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)' }}>Download Encrypted Data Backup</span>
+                <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>Download a JSON transcript of your logged metrics, allergies, records, and prescriptions.</span>
+              </div>
+              <Button variant="outline" onClick={handleDownloadBackup} style={{ borderRadius: '12px', fontWeight: 800, flexShrink: 0 }}>
+                <Download size={16} />
+                Export Data
+              </Button>
             </div>
-            <Button variant="danger" onClick={() => setIsDeleteOpen(true)} style={{ borderRadius: '12px', fontWeight: 800 }}>
-              Delete Account
-            </Button>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--border)', paddingTop: '16px', alignItems: 'center', gap: '14px' }} className="flex-col-mobile">
+              <div>
+                <span style={{ display: 'block', fontSize: '0.9rem', fontWeight: 700, color: 'var(--error)' }}>Close JIVEXA Account</span>
+                <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>Permanently remove your health profile. This action cannot be undone.</span>
+              </div>
+              <Button variant="danger" onClick={() => setIsDeleteOpen(true)} style={{ borderRadius: '12px', fontWeight: 800, flexShrink: 0 }}>
+                Delete Account
+              </Button>
+            </div>
           </div>
-        </div>
-      </Card>
+        </Card>
+      </div>
 
       {/* EMERGENCY HEALTH QR MODAL */}
       <Modal isOpen={isQrModalOpen} onClose={() => setIsQrModalOpen(false)} title="Emergency Medical QR Pass">
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', textAlign: 'center', alignItems: 'center' }}>
-          <div style={{ backgroundColor: '#f0fdfa', border: '2px solid var(--primary)', borderRadius: '24px', padding: '24px', display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%' }}>
-            <div style={{ width: '160px', height: '160px', backgroundColor: 'white', padding: '12px', borderRadius: '16px', boxShadow: '0 4px 14px rgba(0,0,0,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <QrCode size={136} style={{ color: 'var(--primary)' }} />
+          <div style={{ backgroundColor: 'var(--primary-light)', border: '2px solid var(--primary)', borderRadius: '20px', padding: '24px', display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%' }}>
+            <div style={{ width: '160px', height: '160px', backgroundColor: '#ffffff', padding: '12px', borderRadius: '16px', boxShadow: 'var(--shadow-sm)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <QrCode size={136} style={{ color: '#059669' }} />
             </div>
 
             <div style={{ marginTop: '16px', textAlign: 'center' }}>
-              <h3 style={{ fontSize: '1.1rem', fontWeight: 800 }}>{user?.name}</h3>
-              <span style={{ fontSize: '0.82rem', color: 'var(--primary)', fontWeight: 800, display: 'block' }}>
-                JIVEXA Patient ID: JVX-889420
+              <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-main)' }}>{user?.name}</h3>
+              <span className="tabular-nums" style={{ fontSize: '0.82rem', color: 'var(--primary)', fontWeight: 800, display: 'block' }}>
+                JIVEXA Patient ID: {(user as any)?.healthId || patientProfile?.jivexaHealthId || 'JVX-HEALTH-ID'}
               </span>
-              <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', marginTop: '10px', fontSize: '0.82rem' }}>
-                <span style={{ backgroundColor: '#fee2e2', color: '#b91c1c', padding: '4px 10px', borderRadius: '10px', fontWeight: 800 }}>
+              <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', marginTop: '10px', fontSize: '0.82rem', flexWrap: 'wrap' }}>
+                <span style={{ backgroundColor: 'var(--danger-light)', color: 'var(--danger)', padding: '4px 10px', borderRadius: '9999px', fontWeight: 800 }}>
                   Blood: {patientProfile?.bloodGroup || 'O+'}
                 </span>
-                <span style={{ backgroundColor: '#fef3c7', color: '#d97706', padding: '4px 10px', borderRadius: '10px', fontWeight: 800 }}>
+                <span style={{ backgroundColor: 'var(--warning-light)', color: 'var(--warning)', padding: '4px 10px', borderRadius: '9999px', fontWeight: 800 }}>
                   Allergies: {patientProfile?.allergies || 'None'}
                 </span>
               </div>

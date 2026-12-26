@@ -470,11 +470,11 @@ export const AIAssistantChat: React.FC = () => {
 
   // Quick Starter Chips
   const starterChips = [
-    { label: '🩺 Symptom Triage', prompt: 'I have had a dry cough and mild body aches for 2 days. What could this indicate and what self-care steps help?' },
-    { label: '🔬 Lipid Profile Reading', prompt: 'Explain the difference between LDL, HDL, and Triglycerides in a lipid panel test report.' },
-    { label: '💊 Antibiotic Precautions', prompt: 'What are the most crucial rules when taking prescribed oral antibiotics?' },
-    { label: '🥗 Blood Sugar & Diet', prompt: 'What are evidence-based dietary recommendations for maintaining healthy fasting blood sugar levels?' },
-    { label: '📋 Questions for Cardiologist', prompt: 'What questions should I ask my cardiologist during a routine heart checkup?' }
+    { label: 'Symptom Triage', prompt: 'I have had a dry cough and mild body aches for 2 days. What could this indicate and what self-care steps help?' },
+    { label: 'Lipid Profile Reading', prompt: 'Explain the difference between LDL, HDL, and Triglycerides in a lipid panel test report.' },
+    { label: 'Antibiotic Precautions', prompt: 'What are the most crucial rules when taking prescribed oral antibiotics?' },
+    { label: 'Blood Sugar & Diet', prompt: 'What are evidence-based dietary recommendations for maintaining healthy fasting blood sugar levels?' },
+    { label: 'Questions for Cardiologist', prompt: 'What questions should I ask my cardiologist during a routine heart checkup?' }
   ];
 
   return (
@@ -1047,7 +1047,8 @@ export const AIAssistantChat: React.FC = () => {
               </div>
 
               <div className="composer-security-footer">
-                <span>🔒 Confidential healthcare channel · Not a substitute for primary emergency services</span>
+                <ShieldCheck size={13} style={{ color: 'var(--primary)' }} />
+                <span>Confidential healthcare channel · Not a substitute for primary emergency services</span>
               </div>
             </form>
           </div>
@@ -1108,20 +1109,21 @@ export const AIAssistantChat: React.FC = () => {
           font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
         }
 
-        /* Top Bar */
+        /* Top Bar - Clean SaaS Clinical Header */
         .jivexa-ai-topbar {
-          background: linear-gradient(135deg, #064e3b 0%, #0f766e 55%, #059669 100%);
-          border-radius: 16px;
-          padding: 12px 20px;
-          color: white;
-          box-shadow: 0 6px 20px -4px rgba(15, 118, 110, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+          background: var(--surface);
+          border: 1px solid var(--border);
+          border-top: 2px solid var(--gold);
+          border-radius: 18px;
+          padding: 16px 22px;
+          color: var(--text-main);
+          box-shadow: var(--shadow-saas);
           display: flex;
           justify-content: space-between;
           align-items: center;
           flex-shrink: 0;
           position: relative;
           overflow: hidden;
-          backdrop-filter: blur(20px);
         }
 
         .topbar-branding {
@@ -1132,39 +1134,37 @@ export const AIAssistantChat: React.FC = () => {
         }
 
         .avatar-orb {
-          width: 40px;
-          height: 40px;
-          border-radius: 11px;
-          background: rgba(255, 255, 255, 0.16);
-          border: 1px solid rgba(255, 255, 255, 0.28);
+          width: 44px;
+          height: 44px;
+          border-radius: 12px;
+          background: var(--primary-light);
+          border: 1px solid var(--gold-border);
           display: flex;
           align-items: center;
           justify-content: center;
           position: relative;
-          backdrop-filter: blur(12px);
-          box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
         }
 
         .avatar-icon {
-          color: #ffffff;
+          color: var(--primary);
         }
 
         .live-status-dot {
           position: absolute;
-          bottom: -1px;
-          right: -1px;
+          bottom: -2px;
+          right: -2px;
           width: 10px;
           height: 10px;
           border-radius: 50%;
-          background-color: #34d399;
-          border: 2px solid #064e3b;
-          box-shadow: 0 0 6px #34d399;
+          background-color: #10b981;
+          border: 2px solid var(--surface);
+          box-shadow: 0 0 6px rgba(16, 185, 129, 0.5);
         }
 
         .topbar-titles {
           display: flex;
           flex-direction: column;
-          gap: 1px;
+          gap: 2px;
         }
 
         .topbar-title-row {
@@ -1175,9 +1175,9 @@ export const AIAssistantChat: React.FC = () => {
         }
 
         .topbar-title {
-          font-size: 1.15rem;
+          font-size: 1.18rem;
           font-weight: 800;
-          color: #ffffff;
+          color: var(--text-main);
           margin: 0;
           letter-spacing: -0.02em;
         }
@@ -1186,21 +1186,22 @@ export const AIAssistantChat: React.FC = () => {
           display: inline-flex;
           align-items: center;
           gap: 5px;
-          background: rgba(255, 255, 255, 0.18);
-          border: 1px solid rgba(255, 255, 255, 0.24);
-          padding: 2px 8px;
-          border-radius: 16px;
+          background: var(--gold-light);
+          border: 1px solid var(--gold-border);
+          color: var(--gold-deep);
+          padding: 2px 9px;
+          border-radius: 9999px;
           font-size: 0.68rem;
           font-weight: 700;
-          letter-spacing: 0.02em;
+          letter-spacing: 0.03em;
           text-transform: uppercase;
         }
 
         .pulse-beacon {
-          width: 5px;
-          height: 5px;
+          width: 6px;
+          height: 6px;
           border-radius: 50%;
-          background-color: #34d399;
+          background-color: #10b981;
           animation: pulseBeacon 2s infinite ease-in-out;
         }
 
@@ -1210,8 +1211,8 @@ export const AIAssistantChat: React.FC = () => {
         }
 
         .topbar-subtitle {
-          color: rgba(255, 255, 255, 0.88);
-          font-size: 0.78rem;
+          color: var(--text-muted);
+          font-size: 0.8rem;
           margin: 0;
           font-weight: 450;
         }
@@ -1227,32 +1228,31 @@ export const AIAssistantChat: React.FC = () => {
           display: inline-flex;
           align-items: center;
           gap: 6px;
-          background: rgba(255, 255, 255, 0.18);
-          border: 1px solid rgba(255, 255, 255, 0.32);
-          color: #ffffff;
+          background: var(--primary-light);
+          border: 1px solid var(--border-brand);
+          color: var(--primary);
           font-size: 0.78rem;
           font-weight: 700;
-          padding: 6px 13px;
+          padding: 7px 14px;
           border-radius: 10px;
           cursor: pointer;
-          backdrop-filter: blur(10px);
           transition: all 0.2s ease;
         }
 
         .topbar-new-chat-btn:hover {
-          background: #ffffff;
-          color: #064e3b;
+          background: var(--primary);
+          color: #ffffff;
           transform: translateY(-1px);
-          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+          box-shadow: var(--shadow-sm);
         }
 
         .mobile-sidebar-toggle {
           display: none;
-          padding: 6px 12px;
+          padding: 7px 13px;
           border-radius: 10px;
-          border: 1px solid rgba(255, 255, 255, 0.3);
-          background: rgba(255, 255, 255, 0.18);
-          color: white;
+          border: 1px solid var(--border);
+          background: var(--surface-raised);
+          color: var(--text-main);
           font-weight: 700;
           font-size: 0.78rem;
           cursor: pointer;

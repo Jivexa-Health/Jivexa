@@ -8,6 +8,8 @@ import { AdminErrorBanner } from '../../components/admin/AdminErrorBanner';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
+import { Select } from '../../components/ui/Select';
+import { Skeleton } from '../../components/ui/Skeleton';
 import { Modal } from '../../components/ui/Modal';
 import { Toast } from '../../components/ui/Toast';
 import { Calendar, Search, RefreshCw, Eye } from 'lucide-react';
@@ -89,12 +91,30 @@ export const AdminAppointments: React.FC = () => {
     }
   };
 
+  const pendingCount = appointments.filter((a) => a.status === 'Pending').length;
+  const confirmedCount = appointments.filter((a) => a.status === 'Confirmed').length;
+  const completedCount = appointments.filter((a) => a.status === 'Completed').length;
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }} className="animate-fade-in">
+      <div
+        className="saas-card gold-hairline-top"
+        style={{
+          borderRadius: '18px',
+          padding: '22px 26px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '16px'
+        }}
+      >
         <div>
-          <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#059669', textTransform: 'uppercase' }}>Clinical Scheduling</span>
-          <h1 style={{ margin: '4px 0 0 0', fontSize: '1.5rem', fontWeight: 800 }}>Appointment Management</h1>
+          <span className="gold-accent-pill" style={{ fontSize: '0.68rem', marginBottom: '8px' }}>Clinical Scheduling</span>
+          <h1 style={{ margin: 0, fontSize: '1.45rem', fontWeight: 800, color: 'var(--text-main)' }}>Appointment Management</h1>
+          <p style={{ margin: '4px 0 0 0', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+            Real-time consultation tracking, status moderation, and audit-logged slot rescheduling.
+          </p>
         </div>
         <Button variant="outline" onClick={loadAppointments} isLoading={isLoading}>
           <RefreshCw size={15} /> Refresh
@@ -103,7 +123,22 @@ export const AdminAppointments: React.FC = () => {
 
       <AdminErrorBanner error={errorMsg} statusCode={errorStatus} onRetry={loadAppointments} />
 
-      <Card style={{ padding: '16px', borderRadius: '16px' }}>
+      {/* SUMMARY KPI STRIP */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '14px' }} className="grid-2-mobile">
+        {[
+          { label: 'Visible Bookings', val: appointments.length, accent: 'var(--text-main)' },
+          { label: 'Pending Review', val: pendingCount, accent: 'var(--gold-deep)' },
+          { label: 'Confirmed', val: confirmedCount, accent: 'var(--primary)' },
+          { label: 'Completed', val: completedCount, accent: 'var(--info)' }
+        ].map((stat) => (
+          <Card key={stat.label} style={{ padding: '16px 18px', borderRadius: '16px' }}>
+            <span style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)' }}>{stat.label}</span>
+            <div className="tabular-nums" style={{ fontSize: '1.65rem', fontWeight: 900, color: stat.accent, marginTop: '4px' }}>{stat.val}</div>
+          </Card>
+        ))}
+      </div>
+
+      <Card style={{ padding: '16px 20px', borderRadius: '18px' }}>
         <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
           <div style={{ flex: 1, minWidth: '220px' }}>
             <Input
@@ -113,24 +148,27 @@ export const AdminAppointments: React.FC = () => {
               icon={<Search size={16} />}
             />
           </div>
-          <input
-            type="date"
-            value={dateFilter}
-            onChange={(e) => setDateFilter(e.target.value)}
-            style={{ height: '40px', borderRadius: '10px', border: '1px solid #cbd5e1', padding: '0 10px' }}
-          />
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            style={{ height: '40px', borderRadius: '10px', border: '1px solid #cbd5e1', padding: '0 12px', fontSize: '0.85rem' }}
-          >
-            <option value="ALL">All Statuses</option>
-            <option value="Pending">Pending</option>
-            <option value="Confirmed">Confirmed</option>
-            <option value="Completed">Completed</option>
-            <option value="Rejected">Rejected</option>
-            <option value="Cancelled">Cancelled</option>
-          </select>
+          <div style={{ minWidth: '155px' }}>
+            <Input
+              type="date"
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value)}
+            />
+          </div>
+          <div style={{ minWidth: '160px' }}>
+            <Select
+              value={statusFilter}
+              onChange={(val) => setStatusFilter(val)}
+              options={[
+                { value: 'ALL', label: 'All Statuses' },
+                { value: 'Pending', label: 'Pending' },
+                { value: 'Confirmed', label: 'Confirmed' },
+                { value: 'Completed', label: 'Completed' },
+                { value: 'Rejected', label: 'Rejected' },
+                { value: 'Cancelled', label: 'Cancelled' }
+              ]}
+            />
+          </div>
           {(dateFilter || statusFilter !== 'ALL' || search) && (
             <Button
               size="sm"
@@ -147,82 +185,92 @@ export const AdminAppointments: React.FC = () => {
         </div>
       </Card>
 
-      <Card style={{ padding: 0, borderRadius: '18px', overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem', textAlign: 'left' }}>
-          <thead>
-            <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569' }}>
-              <th style={{ padding: '12px 16px' }}>Patient</th>
-              <th style={{ padding: '12px 16px' }}>Doctor</th>
-              <th style={{ padding: '12px 16px' }}>Date &amp; Slot</th>
-              <th style={{ padding: '12px 16px' }}>Mode &amp; Fee</th>
-              <th style={{ padding: '12px 16px' }}>Status</th>
-              <th style={{ padding: '12px 16px' }}>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {isLoading ? (
-              <tr><td colSpan={6} style={{ padding: '28px', textAlign: 'center', color: '#64748b' }}>Loading appointments...</td></tr>
-            ) : appointments.length === 0 ? (
+      <Card style={{ padding: 0, borderRadius: '18px', overflow: 'hidden' }}>
+        <div className="saas-table-wrap" style={{ border: 'none', borderRadius: 0 }}>
+          <table className="saas-table">
+            <thead>
               <tr>
-                <td colSpan={6} style={{ padding: '36px', textAlign: 'center', color: '#64748b' }}>
-                  <Calendar size={30} style={{ margin: '0 auto 8px auto', opacity: 0.5 }} />
-                  No appointments matched your filters.
-                </td>
+                <th>Patient</th>
+                <th>Doctor</th>
+                <th>Date &amp; Slot</th>
+                <th>Mode &amp; Fee</th>
+                <th>Status</th>
+                <th style={{ textAlign: 'right' }}>Actions</th>
               </tr>
-            ) : (
-              appointments.map((a) => (
-                <tr key={a.id || a._id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                  <td style={{ padding: '12px 16px', fontWeight: 700 }}>{a.patientName}</td>
-                  <td style={{ padding: '12px 16px' }}>
-                    <div style={{ fontWeight: 700 }}>{a.doctorName}</div>
-                    <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{a.doctorSpecialty}</div>
-                  </td>
-                  <td style={{ padding: '12px 16px' }}>
-                    <div>{a.date}</div>
-                    <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{a.time}</div>
-                  </td>
-                  <td style={{ padding: '12px 16px' }}>
-                    {a.consultationType} • ₹{a.consultationFee ?? 0}
-                  </td>
-                  <td style={{ padding: '12px 16px' }}>
-                    <span style={{
-                      fontSize: '0.74rem',
-                      fontWeight: 800,
-                      padding: '3px 9px',
-                      borderRadius: '10px',
-                      backgroundColor: a.status === 'Confirmed' || a.status === 'Completed' ? '#ecfdf5' : a.status === 'Pending' ? '#fffbeb' : '#fef2f2',
-                      color: a.status === 'Confirmed' || a.status === 'Completed' ? '#047857' : a.status === 'Pending' ? '#b45309' : '#b91c1c'
-                    }}>
-                      {a.status}
-                    </span>
-                  </td>
-                  <td style={{ padding: '12px 16px' }}>
-                    <Button size="sm" variant="outline" onClick={() => openDetail(a.id || a._id)}>
-                      <Eye size={13} /> Inspect
-                    </Button>
+            </thead>
+            <tbody>
+              {isLoading ? (
+                <tr>
+                  <td colSpan={6} style={{ padding: '20px' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                      {[1, 2, 3, 4].map((idx) => (
+                        <Skeleton key={idx} width="100%" height="44px" borderRadius="8px" />
+                      ))}
+                    </div>
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : appointments.length === 0 ? (
+                <tr>
+                  <td colSpan={6} style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                    <Calendar size={30} style={{ margin: '0 auto 8px auto', opacity: 0.45 }} />
+                    <div>No appointments matched your filters.</div>
+                  </td>
+                </tr>
+              ) : (
+                appointments.map((a) => (
+                  <tr key={a.id || a._id}>
+                    <td style={{ fontWeight: 700, color: 'var(--text-main)' }}>{a.patientName}</td>
+                    <td>
+                      <div style={{ fontWeight: 700, color: 'var(--text-main)' }}>{a.doctorName}</div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{a.doctorSpecialty}</div>
+                    </td>
+                    <td className="tabular-nums">
+                      <div style={{ fontWeight: 600 }}>{a.date}</div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{a.time}</div>
+                    </td>
+                    <td className="tabular-nums">
+                      {a.consultationType} • ₹{a.consultationFee ?? 0}
+                    </td>
+                    <td>
+                      <span style={{
+                        fontSize: '0.72rem',
+                        fontWeight: 800,
+                        padding: '3px 9px',
+                        borderRadius: '9999px',
+                        backgroundColor: a.status === 'Confirmed' || a.status === 'Completed' ? 'var(--primary-light)' : a.status === 'Pending' ? 'var(--gold-light)' : 'var(--danger-light)',
+                        color: a.status === 'Confirmed' || a.status === 'Completed' ? 'var(--primary)' : a.status === 'Pending' ? 'var(--gold-deep)' : 'var(--danger)'
+                      }}>
+                        {a.status}
+                      </span>
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      <Button size="sm" variant="outline" onClick={() => openDetail(a.id || a._id)}>
+                        <Eye size={13} /> Inspect
+                      </Button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </Card>
 
       <Modal isOpen={Boolean(detailModal)} onClose={() => setDetailModal(null)} title="Appointment Record & Audit Trail">
         {detailModal && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', fontSize: '0.85rem' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', backgroundColor: '#f8fafc', padding: '14px', borderRadius: '12px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', backgroundColor: 'var(--surface-raised)', padding: '14px', borderRadius: '12px', border: '1px solid var(--border)' }} className="grid-2-mobile">
               <div><strong>Patient:</strong> {detailModal.appointment.patientName}</div>
               <div><strong>Doctor:</strong> {detailModal.appointment.doctorName}</div>
-              <div><strong>Date:</strong> {detailModal.appointment.date}</div>
-              <div><strong>Time:</strong> {detailModal.appointment.time}</div>
+              <div className="tabular-nums"><strong>Date:</strong> {detailModal.appointment.date}</div>
+              <div className="tabular-nums"><strong>Time:</strong> {detailModal.appointment.time}</div>
               <div><strong>Status:</strong> {detailModal.appointment.status}</div>
-              <div><strong>Fee:</strong> ₹{detailModal.appointment.consultationFee ?? 0}</div>
+              <div className="tabular-nums"><strong>Fee:</strong> ₹{detailModal.appointment.consultationFee ?? 0}</div>
               <div style={{ gridColumn: '1 / -1' }}><strong>Reason:</strong> {detailModal.appointment.reason || '—'}</div>
             </div>
 
             {['Pending', 'Confirmed'].includes(detailModal.appointment.status) && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', padding: '12px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', padding: '12px', borderRadius: '12px', border: '1px solid var(--border)' }}>
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   {detailModal.appointment.status === 'Pending' && (
                     <Button size="sm" onClick={() => handleStatusChange(detailModal.appointment.id || detailModal.appointment._id, 'Confirmed')}>
@@ -243,13 +291,14 @@ export const AdminAppointments: React.FC = () => {
                   </Button>
                 </div>
 
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', paddingTop: '8px', borderTop: '1px solid #f1f5f9' }}>
-                  <input
-                    type="date"
-                    value={rescheduleDate}
-                    onChange={(e) => setRescheduleDate(e.target.value)}
-                    style={{ height: '36px', borderRadius: '8px', border: '1px solid #cbd5e1', padding: '0 8px' }}
-                  />
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', paddingTop: '8px', borderTop: '1px solid var(--border)' }}>
+                  <div style={{ width: '150px' }}>
+                    <Input
+                      type="date"
+                      value={rescheduleDate}
+                      onChange={(e) => setRescheduleDate(e.target.value)}
+                    />
+                  </div>
                   <Input
                     placeholder="e.g. 10:00 AM"
                     value={rescheduleTime}
@@ -264,14 +313,14 @@ export const AdminAppointments: React.FC = () => {
             )}
 
             <div>
-              <h4 style={{ margin: '0 0 8px 0' }}>Audit History</h4>
+              <h4 style={{ margin: '0 0 8px 0', color: 'var(--text-main)' }}>Audit History</h4>
               {detailModal.auditHistory.length === 0 ? (
-                <p style={{ margin: 0, color: '#64748b' }}>No audit entries recorded for this appointment ID.</p>
+                <p style={{ margin: 0, color: 'var(--text-muted)' }}>No audit entries recorded for this appointment ID.</p>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '180px', overflowY: 'auto' }}>
                   {detailModal.auditHistory.map((h: any, idx: number) => (
-                    <div key={idx} style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '0.78rem' }}>
-                      <strong>{h.action}</strong> by {h.actorRole} • {h.createdAt ? new Date(h.createdAt).toLocaleString() : '—'}
+                    <div key={idx} style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)', backgroundColor: 'var(--surface-raised)', fontSize: '0.78rem' }}>
+                      <strong>{h.action}</strong> by {h.actorRole} • <span className="tabular-nums">{h.createdAt ? new Date(h.createdAt).toLocaleString() : '—'}</span>
                     </div>
                   ))}
                 </div>
@@ -283,7 +332,7 @@ export const AdminAppointments: React.FC = () => {
 
       <Modal isOpen={Boolean(confirmCancelId)} onClose={() => setConfirmCancelId(null)} title="Confirm Appointment Cancellation">
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', fontSize: '0.88rem' }}>
-          <p style={{ margin: 0, color: '#334155' }}>
+          <p style={{ margin: 0, color: 'var(--text-muted)' }}>
             Are you sure you want to cancel this appointment? The booked slot will be released immediately and recorded in the audit trail.
           </p>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>

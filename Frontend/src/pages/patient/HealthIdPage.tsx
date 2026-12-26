@@ -4,6 +4,8 @@ import { useAuth } from '../../context/AuthContext';
 import { useHealthData } from '../../context/HealthDataContext';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
+import { Input } from '../../components/ui/Input';
+import { Skeleton } from '../../components/ui/Skeleton';
 import { Toast } from '../../components/ui/Toast';
 import { Modal } from '../../components/ui/Modal';
 import { getMyHealthIdApi, searchHealthIdApi } from '../../services/healthIdService';
@@ -150,27 +152,15 @@ export const PatientHealthIdPage: React.FC = () => {
         gap: '16px'
       }} className="no-print">
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <button
+          <Button
+            variant="outline"
+            size="sm"
             onClick={() => navigate('/patient/dashboard')}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              backgroundColor: '#ffffff',
-              border: '1px solid #e2e8f0',
-              borderRadius: '10px',
-              padding: '8px 14px',
-              fontSize: '0.84rem',
-              fontWeight: 700,
-              color: 'var(--text-main)',
-              cursor: 'pointer',
-              boxShadow: '0 1px 2px rgba(0,0,0,0.04)'
-            }}
           >
             <ArrowLeft size={16} />
             Back to Dashboard
-          </button>
-          <span style={{ color: '#cbd5e1' }}>/</span>
+          </Button>
+          <span style={{ color: 'var(--border)' }}>/</span>
           <span style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-muted)' }}>Digital Health Identity</span>
         </div>
 
@@ -218,49 +208,47 @@ export const PatientHealthIdPage: React.FC = () => {
       </div>
 
       {/* 2. PAGE TITLE HERO */}
-      <div style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #e2e8f0',
-        borderRadius: '18px',
-        padding: '24px 28px',
-        boxShadow: '0 2px 8px -2px rgba(15, 23, 42, 0.05)',
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: '20px',
-        position: 'relative',
-        overflow: 'hidden'
-      }} className="no-print">
-        <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '3px', background: 'linear-gradient(90deg, #059669 0%, #0d9488 50%, #10b981 100%)' }} />
-
+      <div
+        className="saas-card gold-hairline-top no-print animate-fade-in"
+        style={{
+          borderRadius: '18px',
+          padding: '24px 28px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '20px',
+          position: 'relative',
+          overflow: 'hidden'
+        }}
+      >
         <div>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0', padding: '3px 10px', borderRadius: '20px', fontSize: '0.72rem', fontWeight: 800, color: '#047857', marginBottom: '8px' }}>
-            <ShieldCheck size={13} style={{ color: 'var(--primary)' }} />
+          <div className="gold-accent-pill" style={{ fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '8px' }}>
+            <ShieldCheck size={13} />
             JIVEXA HEALTH OS • PERMANENT PATIENT PASS
           </div>
           <h1 style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--text-main)', margin: 0, letterSpacing: '-0.02em' }}>
             Digital Health Identity (JHID)
           </h1>
-          <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', margin: '4px 0 0 0' }}>
+          <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', margin: '4px 0 0 0', maxWidth: '640px' }}>
             Your universal, consent-gated digital health identity pass. Present this card to practitioners or emergency personnel to facilitate authorized clinical record sharing.
           </p>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <span style={{ 
-            backgroundColor: '#ecfdf5', 
-            border: '1px solid #a7f3d0',
-            color: '#047857',
+            backgroundColor: 'var(--primary-light)', 
+            border: '1px solid rgba(5, 150, 105, 0.28)',
+            color: 'var(--primary)',
             fontSize: '0.76rem',
-            fontWeight: 800,
+            fontWeight: 750,
             padding: '6px 14px',
-            borderRadius: '20px',
+            borderRadius: '9999px',
             display: 'inline-flex',
             alignItems: 'center',
             gap: '6px'
           }}>
-            <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#10b981', display: 'inline-block' }} />
+            <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: 'var(--primary)', display: 'inline-block' }} />
             Verified Active Digital Pass
           </span>
         </div>
@@ -528,11 +516,11 @@ export const PatientHealthIdPage: React.FC = () => {
                   Emergency First Responder Protocol
                 </span>
                 <p style={{ fontSize: '0.82rem', color: '#e6fffa', lineHeight: '1.5', margin: 0 }}>
-                  In an acute clinical emergency, scan this card's QR code or query the JHID at <strong>jivexa.com/health-id-lookup</strong> to view verified emergency triage information: Blood Group, Active Allergies, and Kin Contacts.
+                  In an acute clinical emergency, scan this card's QR code or query the JHID at <strong>jivexahealth.com/health-id-lookup</strong> to view verified emergency triage information: Blood Group, Active Allergies, and Kin Contacts.
                 </p>
                 <div style={{ backgroundColor: 'rgba(0,0,0,0.2)', padding: '10px 14px', borderRadius: '10px', marginTop: '10px', border: '1px solid rgba(255,255,255,0.1)' }}>
                   <span style={{ fontSize: '0.72rem', color: '#ccfbf1', display: 'block' }}>
-                    🔒 <strong>Privacy Guarantee:</strong> Diagnostic reports, private doctor consultations, and medications not tagged as emergency are consent-gated and strictly inaccessible without patient authorization.
+                    <strong>Privacy Guarantee:</strong> Diagnostic reports, private doctor consultations, and medications not tagged as emergency are consent-gated and strictly inaccessible without patient authorization.
                   </span>
                 </div>
               </div>
@@ -540,7 +528,7 @@ export const PatientHealthIdPage: React.FC = () => {
               {/* Emergency Hotline & Barcode Simulation */}
               <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.15)', paddingTop: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontSize: '0.74rem', color: '#ccfbf1', fontWeight: 600 }}>
-                  🚑 National Emergency Ambulance: <strong>108 / 112</strong>
+                  National Emergency Ambulance: <strong>108 / 112</strong>
                 </span>
                 <span style={{ fontSize: '0.72rem', fontFamily: 'monospace', color: '#ffffff', opacity: 0.8 }}>
                   ID: {resolvedHealthId}
@@ -635,6 +623,17 @@ export const PatientHealthIdPage: React.FC = () => {
         </div>
 
         {/* 4-CARD METRIC GRID */}
+        {isLoadingBackendId && !backendPatientData ? (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px' }} className="grid-2-mobile">
+            {[1, 2, 3, 4].map((idx) => (
+              <Card key={idx} style={{ padding: '20px', borderRadius: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <Skeleton width="60%" height="18px" />
+                <Skeleton width="85%" height="22px" />
+                <Skeleton width="70%" height="14px" />
+              </Card>
+            ))}
+          </div>
+        ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px' }} className="grid-2-mobile">
           
           {/* 1. PERSONAL HEALTH IDENTITY */}
@@ -771,6 +770,7 @@ export const PatientHealthIdPage: React.FC = () => {
           </Card>
 
         </div>
+        )}
       </div>
 
       {/* 5. EMERGENCY HEALTH ID LOOKUP SIMULATOR (SECTION 4 OF SPEC) */}
@@ -810,23 +810,14 @@ export const PatientHealthIdPage: React.FC = () => {
               style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}
             >
               <div style={{ flex: 1, minWidth: '260px' }}>
-                <input
+                <Input
                   type="text"
                   value={simQuery}
                   onChange={(e) => setSimQuery(e.target.value.toUpperCase())}
-                  placeholder="Enter JHID (e.g. JIV-2026-685853 or JXV-STVAZREW)"
+                  placeholder="Enter JHID (e.g. JIV-2026-685853)"
                   style={{
-                    width: '100%',
-                    height: '44px',
-                    borderRadius: '12px',
-                    border: '1.5px solid var(--border)',
-                    padding: '0 16px',
-                    fontSize: '0.92rem',
                     fontFamily: 'monospace',
-                    fontWeight: 700,
-                    outline: 'none',
-                    backgroundColor: '#f8fafc',
-                    boxSizing: 'border-box'
+                    fontWeight: 700
                   }}
                 />
               </div>
@@ -835,40 +826,28 @@ export const PatientHealthIdPage: React.FC = () => {
                 type="submit"
                 isLoading={simLoading}
                 style={{
-                  height: '44px',
+                  height: '42px',
                   borderRadius: '12px',
                   padding: '0 22px',
                   fontWeight: 800,
-                  fontSize: '0.88rem',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px'
+                  fontSize: '0.88rem'
                 }}
               >
                 <Search size={15} />
                 <span>Verify Emergency Lookup</span>
               </Button>
 
-              <button
+              <Button
                 type="button"
+                variant="outline"
                 onClick={() => {
                   setSimQuery(resolvedHealthId);
                   handleRunSimulation(resolvedHealthId);
                 }}
-                style={{
-                  height: '44px',
-                  borderRadius: '12px',
-                  border: '1px solid #e2e8f0',
-                  backgroundColor: '#ffffff',
-                  color: 'var(--text-main)',
-                  padding: '0 16px',
-                  fontSize: '0.82rem',
-                  fontWeight: 700,
-                  cursor: 'pointer'
-                }}
+                style={{ height: '42px' }}
               >
                 Use My Health ID
-              </button>
+              </Button>
             </form>
 
             {/* Simulation Error Alert */}
@@ -901,8 +880,8 @@ export const PatientHealthIdPage: React.FC = () => {
             {/* Simulation Success Result Card (Sanitized Emergency Payload View) */}
             {simResult && !simLoading && (
               <div style={{
-                backgroundColor: '#f8fafc',
-                border: '1.5px solid #a7f3d0',
+                backgroundColor: 'var(--surface-raised)',
+                border: '1.5px solid var(--border-brand)',
                 borderRadius: '16px',
                 padding: '24px',
                 display: 'flex',
@@ -913,7 +892,7 @@ export const PatientHealthIdPage: React.FC = () => {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                     <span style={{
-                      backgroundColor: '#10b981',
+                      backgroundColor: 'var(--primary)',
                       color: '#ffffff',
                       fontSize: '0.74rem',
                       fontWeight: 800,
@@ -931,7 +910,7 @@ export const PatientHealthIdPage: React.FC = () => {
                     </span>
                   </div>
 
-                  <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                  <span className="tabular-nums" style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
                     Simulated Responder Query Timestamp: {new Date().toLocaleTimeString()}
                   </span>
                 </div>
@@ -939,7 +918,7 @@ export const PatientHealthIdPage: React.FC = () => {
                 {/* Sanitized Emergency Fields Grid */}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '14px' }} className="grid-3-mobile">
                   
-                  <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '14px' }}>
+                  <div style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '12px', padding: '14px' }}>
                     <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700, display: 'block' }}>
                       Registered Patient Name
                     </span>
@@ -951,23 +930,23 @@ export const PatientHealthIdPage: React.FC = () => {
                     </span>
                   </div>
 
-                  <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '14px' }}>
-                    <span style={{ fontSize: '0.72rem', color: '#dc2626', textTransform: 'uppercase', fontWeight: 800, display: 'block' }}>
+                  <div style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '12px', padding: '14px' }}>
+                    <span style={{ fontSize: '0.72rem', color: 'var(--error)', textTransform: 'uppercase', fontWeight: 800, display: 'block' }}>
                       Emergency Blood Group
                     </span>
-                    <strong style={{ fontSize: '1.25rem', color: '#dc2626', marginTop: '2px', display: 'block' }}>
+                    <strong style={{ fontSize: '1.25rem', color: 'var(--error)', marginTop: '2px', display: 'block' }}>
                       {simResult.patient?.bloodGroup || 'Not specified'}
                     </strong>
-                    <span style={{ fontSize: '0.72rem', color: '#16a34a', fontWeight: 700 }}>
-                      ✓ Emergency Triage Available
+                    <span style={{ fontSize: '0.72rem', color: 'var(--primary)', fontWeight: 700 }}>
+                      Emergency Triage Available
                     </span>
                   </div>
 
-                  <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '14px' }}>
+                  <div style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '12px', padding: '14px' }}>
                     <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700, display: 'block' }}>
                       Critical Allergies
                     </span>
-                    <strong style={{ fontSize: '0.92rem', color: simResult.patient?.healthProfile?.allergies?.length > 0 ? '#dc2626' : '#059669', marginTop: '2px', display: 'block' }}>
+                    <strong style={{ fontSize: '0.92rem', color: simResult.patient?.healthProfile?.allergies?.length > 0 ? 'var(--error)' : 'var(--primary)', marginTop: '2px', display: 'block' }}>
                       {Array.isArray(simResult.patient?.healthProfile?.allergies) && simResult.patient.healthProfile.allergies.length > 0
                         ? simResult.patient.healthProfile.allergies.join(', ')
                         : (typeof simResult.patient?.healthProfile?.allergies === 'string' && simResult.patient.healthProfile.allergies
@@ -983,7 +962,7 @@ export const PatientHealthIdPage: React.FC = () => {
 
                 {/* Emergency Kin & Clinical Notes */}
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }} className="grid-2-mobile">
-                  <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '14px' }}>
+                  <div style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '12px', padding: '14px' }}>
                     <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700, display: 'block' }}>
                       Emergency Kin Contact
                     </span>
@@ -994,7 +973,7 @@ export const PatientHealthIdPage: React.FC = () => {
                     </strong>
                   </div>
 
-                  <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '14px' }}>
+                  <div style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '12px', padding: '14px' }}>
                     <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700, display: 'block' }}>
                       Emergency Medical Notes / Conditions
                     </span>

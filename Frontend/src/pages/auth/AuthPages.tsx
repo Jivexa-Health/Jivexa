@@ -24,35 +24,35 @@ const roleHighlights: Record<UserRole, {
     badge: 'HEALTH VAULT',
     title: 'Your Complete Health Records & Digital Care.',
     desc: 'Easily manage your health records, lab reports, verified doctor appointments, and Digital Health ID in one secure place.',
-    gradient: 'linear-gradient(135deg, #0284c7 0%, #0f766e 100%)',
+    gradient: 'linear-gradient(155deg, #064e3b 0%, #065f46 52%, #0f766e 100%)',
     features: ['Instant Lab Report Analysis', 'Verified Doctor Booking', 'Secure Health ID Access']
   },
   DOCTOR: {
     badge: 'DOCTOR PORTAL',
     title: 'Streamlined Practice & Patient Appointment Management.',
     desc: 'Register your medical practice, manage consultation schedules, accept or review appointments, and view consented patient reports.',
-    gradient: 'linear-gradient(135deg, #059669 0%, #065f46 100%)',
+    gradient: 'linear-gradient(155deg, #064e3b 0%, #047857 52%, #0d9488 100%)',
     features: ['Credential Verification Workflow', 'Appointment & Slot Management', 'Consent-Based Report Access']
   },
   AMBULANCE_PARTNER: {
     badge: 'COMING SOON (V4)',
     title: 'Emergency Dispatch Fleet.',
     desc: 'Ambulance partner onboarding is coming soon.',
-    gradient: 'linear-gradient(135deg, #dc2626 0%, #991b1b 100%)',
+    gradient: 'linear-gradient(155deg, #7f1d1d 0%, #991b1b 100%)',
     features: ['Coming Soon (V4)']
   },
   PHARMACY: {
     badge: 'COMING SOON (V3)',
     title: 'Pharmacy Hub.',
     desc: 'Pharmacy onboarding is coming soon.',
-    gradient: 'linear-gradient(135deg, #d97706 0%, #92400e 100%)',
+    gradient: 'linear-gradient(155deg, #78350f 0%, #92400e 100%)',
     features: ['Coming Soon (V3)']
   },
   ADMIN: {
     badge: 'ADMIN PORTAL',
     title: 'Administrative Security & System Control.',
     desc: 'Platform analytics, practitioner verification, and security compliance.',
-    gradient: 'linear-gradient(135deg, #4338ca 0%, #312e81 100%)',
+    gradient: 'linear-gradient(155deg, #0f172a 0%, #064e3b 100%)',
     features: ['System Verification', 'Practitioner Licensing', 'Platform Controls']
   }
 };
@@ -159,7 +159,7 @@ const AuthHeroPanel: React.FC<{ activeRole: UserRole }> = ({ activeRole }) => {
                 gap: '4px'
               }}
             >
-              <Check size={12} style={{ color: '#38bdf8' }} />
+              <Check size={12} style={{ color: '#fde68a' }} />
               {feat}
             </span>
           ))}
@@ -181,8 +181,8 @@ const RoleSelectorCards: React.FC<{ activeRole: UserRole; onSelectRole: (role: U
       id: 'PATIENT' as UserRole,
       title: 'Patient',
       desc: 'Personal Health & Doctor Booking',
-      icon: <User size={18} style={{ color: activeRole === 'PATIENT' ? '#0284c7' : 'var(--text-muted)' }} />,
-      color: '#0284c7',
+      icon: <User size={18} style={{ color: activeRole === 'PATIENT' ? 'var(--primary)' : 'var(--text-muted)' }} />,
+      color: 'var(--primary)',
       active: true,
       soonLabel: ''
     },
@@ -190,8 +190,8 @@ const RoleSelectorCards: React.FC<{ activeRole: UserRole; onSelectRole: (role: U
       id: 'DOCTOR' as UserRole,
       title: 'Doctor',
       desc: 'Clinical Practice & Appointments',
-      icon: <Stethoscope size={18} style={{ color: activeRole === 'DOCTOR' ? '#10b981' : 'var(--text-muted)' }} />,
-      color: '#10b981',
+      icon: <Stethoscope size={18} style={{ color: activeRole === 'DOCTOR' ? 'var(--secondary)' : 'var(--text-muted)' }} />,
+      color: 'var(--secondary)',
       active: true,
       soonLabel: ''
     },
@@ -236,7 +236,7 @@ const RoleSelectorCards: React.FC<{ activeRole: UserRole; onSelectRole: (role: U
       </div>
 
       {notice && (
-        <div style={{ fontSize: '0.78rem', color: '#0369a1', backgroundColor: '#f0f9ff', border: '1px solid #bae6fd', padding: '6px 10px', borderRadius: '8px', fontWeight: 600 }}>
+        <div style={{ fontSize: '0.78rem', color: 'var(--primary-dark)', backgroundColor: 'var(--primary-light)', border: '1px solid rgba(5, 150, 105, 0.25)', padding: '7px 11px', borderRadius: '8px', fontWeight: 600 }}>
           {notice}
         </div>
       )}
@@ -293,7 +293,7 @@ const RoleSelectorCards: React.FC<{ activeRole: UserRole; onSelectRole: (role: U
                     {r.title}
                   </h4>
                   {isRestricted && (
-                    <span style={{ fontSize: '0.6rem', fontWeight: 800, padding: '1px 5px', borderRadius: '6px', backgroundColor: '#e2e8f0', color: '#64748b' }}>
+                    <span style={{ fontSize: '0.6rem', fontWeight: 800, padding: '1px 6px', borderRadius: '6px', backgroundColor: 'var(--surface-raised)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}>
                       {r.soonLabel}
                     </span>
                   )}
@@ -448,8 +448,8 @@ export const Login: React.FC = () => {
                 </span>
               </div>
             }
-            className="mobile-p-16"
-            style={{ width: '100%', borderRadius: '24px', boxShadow: 'var(--shadow-xl)', padding: '32px' }}
+            className="mobile-p-16 gold-hairline-top"
+            style={{ width: '100%', borderRadius: '20px', boxShadow: 'var(--shadow-xl)', padding: '32px' }}
           >
             {error && (
               <div
@@ -746,8 +746,8 @@ export const Signup: React.FC = () => {
                 </span>
               </div>
             }
-            className="mobile-p-16"
-            style={{ width: '100%', borderRadius: '24px', boxShadow: 'var(--shadow-xl)', padding: '32px' }}
+            className="mobile-p-16 gold-hairline-top"
+            style={{ width: '100%', borderRadius: '20px', boxShadow: 'var(--shadow-xl)', padding: '32px' }}
           >
             {error && (
               <div
@@ -888,7 +888,7 @@ export const Signup: React.FC = () => {
                     required
                   />
 
-                  <div style={{ fontSize: '0.78rem', color: '#0f766e', backgroundColor: '#f0fdfa', border: '1px solid #ccfbf1', borderRadius: '10px', padding: '8px 12px' }}>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--primary-dark)', backgroundColor: 'var(--primary-light)', border: '1px solid rgba(5, 150, 105, 0.25)', borderRadius: '10px', padding: '9px 12px' }}>
                     Doctor accounts are created with <strong>Pending Verification</strong> status and appear in Patient Find Doctor only after credential verification approval.
                   </div>
                 </>
@@ -949,13 +949,17 @@ export const Verify: React.FC = () => {
 };
 
 export const ForgotPassword: React.FC = () => {
-  const { resetPassword } = useAuth();
+  const { resetPassword, completePasswordReset } = useAuth();
+  const navigate = useNavigate();
   const [email, setEmail] = useState('');
+  const [resetToken, setResetToken] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [step, setStep] = useState<'request' | 'confirm'>('request');
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleRequestReset = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError('');
@@ -963,21 +967,65 @@ export const ForgotPassword: React.FC = () => {
     const res = await resetPassword(email);
     setLoading(false);
     if (res.success) {
-      setMsg('Password reset instructions have been sent to your email.');
+      setMsg(res.message || 'If an account matches that email, password reset instructions have been sent.');
+      setStep('confirm');
     } else {
       setError(res.error || 'Password reset request failed.');
     }
   };
 
+  const handleConfirmReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError('');
+    setMsg('');
+    const res = await completePasswordReset(email, resetToken, newPassword);
+    setLoading(false);
+    if (res.success) {
+      setMsg(res.message || 'Password updated securely. Redirecting to login...');
+      setTimeout(() => navigate('/login', { replace: true }), 1200);
+    } else {
+      setError(res.error || 'Invalid or expired reset token.');
+    }
+  };
+
   return (
-    <div style={{ maxWidth: '420px', margin: '40px auto', padding: '0 20px' }}>
-      <Card title="Reset Account Password">
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          {msg && <div style={{ color: '#15803d', backgroundColor: '#dcfce7', padding: '10px 14px', borderRadius: '10px', fontSize: '0.86rem', fontWeight: 700 }}>{msg}</div>}
-          {error && <div style={{ color: 'var(--error)', backgroundColor: 'var(--error-light)', padding: '10px 14px', borderRadius: '10px', fontSize: '0.86rem', fontWeight: 600 }}>{error}</div>}
-          <Input label="Email Address" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-          <Button type="submit" isLoading={loading} style={{ borderRadius: '12px', fontWeight: 800 }}>Send Reset Link</Button>
-        </form>
+    <div style={{ maxWidth: '460px', margin: '56px auto', padding: '0 20px' }} className="animate-fade-in">
+      <Card
+        className="gold-hairline-top"
+        title={
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <span className="gold-accent-pill" style={{ width: 'fit-content', fontSize: '0.68rem', textTransform: 'uppercase' }}>
+              Account Security
+            </span>
+            <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--text-main)', margin: '6px 0 0 0' }}>
+              Reset Account Password
+            </h2>
+            <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', fontWeight: 400, margin: 0 }}>
+              Verify your registered email address to receive a secure password reset token.
+            </p>
+          </div>
+        }
+        style={{ padding: '28px 30px', borderRadius: '20px', boxShadow: 'var(--shadow-xl)' }}
+      >
+        {step === 'request' ? (
+          <form onSubmit={handleRequestReset} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            {msg && <div style={{ color: '#15803d', backgroundColor: '#dcfce7', padding: '10px 14px', borderRadius: '10px', fontSize: '0.86rem', fontWeight: 700 }}>{msg}</div>}
+            {error && <div style={{ color: 'var(--error)', backgroundColor: 'var(--error-light)', padding: '10px 14px', borderRadius: '10px', fontSize: '0.86rem', fontWeight: 600 }}>{error}</div>}
+            <Input label="Email Address" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+            <Button type="submit" isLoading={loading} style={{ borderRadius: '12px', fontWeight: 800 }}>Send Reset Instructions</Button>
+          </form>
+        ) : (
+          <form onSubmit={handleConfirmReset} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            {msg && <div style={{ color: '#15803d', backgroundColor: '#dcfce7', padding: '10px 14px', borderRadius: '10px', fontSize: '0.86rem', fontWeight: 700 }}>{msg}</div>}
+            {error && <div style={{ color: 'var(--error)', backgroundColor: 'var(--error-light)', padding: '10px 14px', borderRadius: '10px', fontSize: '0.86rem', fontWeight: 600 }}>{error}</div>}
+            <Input label="Email Address" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+            <Input label="Reset Token" value={resetToken} onChange={(e) => setResetToken(e.target.value)} placeholder="Paste token from email" required />
+            <Input label="New Password" type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="Minimum 8 characters" required />
+            <Button type="submit" isLoading={loading} style={{ borderRadius: '12px', fontWeight: 800 }}>Set New Password</Button>
+            <Button type="button" variant="ghost" onClick={() => setStep('request')}>Request Another Token</Button>
+          </form>
+        )}
       </Card>
     </div>
   );

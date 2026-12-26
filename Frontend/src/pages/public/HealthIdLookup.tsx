@@ -176,44 +176,31 @@ export const HealthIdLookup: React.FC = () => {
     <div style={{ maxWidth: '1080px', margin: '32px auto', padding: '0 24px', display: 'flex', flexDirection: 'column', gap: '32px', boxSizing: 'border-box' }}>
       
       {/* SIGNATURE EMERGENCY HEADER BANNER */}
-      <div style={{
-        width: '100%',
-        backgroundColor: '#ffffff',
-        border: '1px solid #e2e8f0',
-        borderRadius: '18px',
-        padding: '28px 32px',
-        boxShadow: '0 2px 8px -2px rgba(15, 23, 42, 0.05)',
-        position: 'relative',
-        overflow: 'hidden',
-        boxSizing: 'border-box'
-      }}>
-        {/* Subtle accent bar on the top edge */}
-        <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '3px', background: 'linear-gradient(90deg, #059669 0%, #0d9488 50%, #10b981 100%)' }} />
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', textAlign: 'center', alignItems: 'center' }}>
-          <div style={{ width: '56px', height: '56px', borderRadius: '14px', backgroundColor: 'var(--primary-light)', color: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <ShieldCheck size={28} />
+      <div
+        className="saas-card gold-hairline-top animate-fade-in"
+        style={{
+          width: '100%',
+          borderRadius: '18px',
+          padding: '28px 32px',
+          position: 'relative',
+          overflow: 'hidden',
+          boxSizing: 'border-box'
+        }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', textAlign: 'center', alignItems: 'center' }}>
+          <div style={{ width: '54px', height: '54px', borderRadius: '14px', backgroundColor: 'var(--primary-light)', border: '1px solid var(--gold-border)', color: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <ShieldCheck size={26} />
           </div>
 
-          <span style={{
-            fontSize: '0.72rem',
-            fontWeight: 800,
-            letterSpacing: '0.06em',
-            textTransform: 'uppercase',
-            backgroundColor: '#ecfdf5',
-            color: '#047857',
-            border: '1px solid #a7f3d0',
-            padding: '3px 12px',
-            borderRadius: '20px'
-          }}>
-            🚑 JIVEXA HEALTH OS • PUBLIC EMERGENCY VERIFICATION PORTAL
+          <span className="gold-accent-pill" style={{ fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+            JIVEXA HEALTH OS • PUBLIC EMERGENCY VERIFICATION PORTAL
           </span>
 
           <h1 style={{ fontSize: '1.6rem', fontWeight: 800, margin: 0, letterSpacing: '-0.02em', color: 'var(--text-main)' }}>
             Public Health ID Emergency Lookup
           </h1>
 
-          <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', margin: 0, maxWidth: '640px', lineHeight: '1.5' }}>
+          <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', margin: 0, maxWidth: '640px', lineHeight: '1.55' }}>
             Instantly verify registered patient details, emergency blood group, critical allergies, and emergency kin contacts. Full clinical records remain encrypted at rest and consent-protected.
           </p>
         </div>

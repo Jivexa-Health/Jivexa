@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useHealthData, HealthRecord } from '../../context/HealthDataContext';
 import { Card } from '../../components/ui/Card';
@@ -8,13 +9,13 @@ import { Select } from '../../components/ui/Select';
 import { Modal } from '../../components/ui/Modal';
 import { Toast } from '../../components/ui/Toast';
 import { 
-  FileText, Plus, Search, Trash2, Download, FileCode, 
-  CheckCircle2, ShieldCheck, Sparkles, Filter, Lock, Eye, 
-  Share2, Activity, AlertCircle
+  FileText, Plus, Search, Trash2, Download,
+  ShieldCheck, Sparkles, AlertCircle
 } from 'lucide-react';
 
 export const HealthRecordsExplorer: React.FC = () => {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const { healthRecords, uploadHealthRecord, deleteHealthRecord } = useHealthData();
   
   const [search, setSearch] = useState('');
@@ -24,46 +25,10 @@ export const HealthRecordsExplorer: React.FC = () => {
   const [newDoc, setNewDoc] = useState({ name: '', type: 'Lab Report' as HealthRecord['type'], fileName: '' });
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [deleteTarget, setDeleteTarget] = useState<HealthRecord | null>(null);
   
   const [toastMsg, setToastMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
-
-  // Sample initial records fallback if empty
-  const defaultRecords: HealthRecord[] = [
-    {
-      id: 'rec_cbc_lipid_01',
-      patientId: user?.id || 'anonymous_user',
-      name: 'Complete Blood Count (CBC) & Lipid Profile',
-      type: 'Lab Report',
-      fileName: `${(user?.name || 'Patient').replace(/\s+/g, '_')}_CBC_Lipid_Panel.pdf`,
-      fileSize: '1.4 MB',
-      date: '2026-08-05',
-      uploadedBy: 'Patient',
-      fileUrl: '#'
-    },
-    {
-      id: 'rec_diabetes_02',
-      patientId: user?.id || 'anonymous_user',
-      name: 'HbA1c Diabetes & Thyroid Profile (TSH)',
-      type: 'Lab Report',
-      fileName: 'Diabetes_Thyroid_Screening.pdf',
-      fileSize: '980 KB',
-      date: '2026-08-02',
-      uploadedBy: 'Patient',
-      fileUrl: '#'
-    },
-    {
-      id: 'rec_rx_03',
-      patientId: user?.id || 'anonymous_user',
-      name: 'Cardiology Prescription & Follow-up Plan',
-      type: 'Prescription',
-      fileName: 'Dr_Sarah_Prescription_Cardiology.pdf',
-      fileSize: '620 KB',
-      date: '2026-07-28',
-      uploadedBy: 'Doctor',
-      fileUrl: '#'
-    }
-  ];
 
   const patientRecs = healthRecords.filter((r) => !user?.id || r.patientId === user?.id);
   
@@ -109,7 +74,7 @@ export const HealthRecordsExplorer: React.FC = () => {
         setIsUploading(false);
         setIsUploadOpen(false);
         setNewDoc({ name: '', type: 'Lab Report', fileName: '' });
-        setToastMsg('🎉 Health document uploaded & encrypted in your Vault successfully!');
+        setToastMsg('Health document uploaded and encrypted in your Vault.');
       }, 300);
     } catch (e) {
       clearInterval(progressTimer);
@@ -119,14 +84,14 @@ export const HealthRecordsExplorer: React.FC = () => {
   };
 
   const handleDownload = (recName: string) => {
-    setToastMsg(`📥 Downloading document: "${recName}"...`);
+    setToastMsg(`Downloading document: "${recName}"`);
   };
 
-  const handleDelete = (id: string) => {
-    if (window.confirm('Are you sure you want to delete this document from your Health Vault?')) {
-      deleteHealthRecord(id);
-      setToastMsg('Document removed from Health Vault.');
-    }
+  const confirmDelete = () => {
+    if (!deleteTarget) return;
+    deleteHealthRecord(deleteTarget.id);
+    setDeleteTarget(null);
+    setToastMsg('Document removed from Health Vault.');
   };
 
   const typesOptions = [
@@ -140,51 +105,41 @@ export const HealthRecordsExplorer: React.FC = () => {
     <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '28px' }}>
       
       {/* CLINICAL VAULT HERO BANNER */}
-      <div style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #e2e8f0',
-        borderRadius: '18px',
-        padding: '28px 32px',
-        boxShadow: '0 2px 8px -2px rgba(15, 23, 42, 0.05)',
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: '24px',
-        position: 'relative',
-        overflow: 'hidden'
-      }}>
-        {/* Subtle accent bar on the top edge */}
-        <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '3px', background: 'linear-gradient(90deg, #059669 0%, #0d9488 50%, #10b981 100%)' }} />
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
+      <div
+        className="saas-card gold-hairline-top animate-fade-in"
+        style={{
+          borderRadius: '18px',
+          padding: '24px 28px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '20px',
+          position: 'relative',
+          overflow: 'hidden'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '18px' }}>
           <div style={{
-            width: '56px',
-            height: '56px',
+            width: '54px',
+            height: '54px',
             borderRadius: '14px',
             backgroundColor: 'var(--primary-light)',
+            border: '1px solid var(--gold-border)',
             color: 'var(--primary)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             flexShrink: 0
           }}>
-            <FileText size={28} />
+            <FileText size={26} />
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
               <h1 style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--text-main)', margin: 0, letterSpacing: '-0.02em' }}>
                 My Health Records Vault
               </h1>
-              <span style={{ 
-                backgroundColor: '#ecfdf5', 
-                border: '1px solid #a7f3d0',
-                fontSize: '0.72rem', 
-                fontWeight: 700, 
-                padding: '3px 10px', 
-                borderRadius: '20px', 
-                color: '#047857' 
-              }}>
+              <span className="gold-accent-pill" style={{ fontSize: '0.7rem' }}>
                 Encrypted Storage
               </span>
             </div>
@@ -194,18 +149,7 @@ export const HealthRecordsExplorer: React.FC = () => {
           </div>
         </div>
 
-        <Button 
-          onClick={() => setIsUploadOpen(true)}
-          style={{
-            borderRadius: '12px',
-            padding: '10px 20px',
-            fontWeight: 700,
-            fontSize: '0.88rem',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px'
-          }}
-        >
+        <Button onClick={() => setIsUploadOpen(true)}>
           <Plus size={16} />
           Upload New Document
         </Button>
@@ -226,7 +170,7 @@ export const HealthRecordsExplorer: React.FC = () => {
           
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
             <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-light)', textTransform: 'uppercase', marginRight: '4px' }}>Filter:</span>
-            {['All', 'Lab Report', 'Prescription', 'Other'].map((tag) => {
+            {['All', 'Lab Report', 'Prescription', 'Vaccination', 'Other'].map((tag) => {
               const count = tag === 'All' 
                 ? patientRecs.length 
                 : patientRecs.filter(r => r.type === tag).length;
@@ -235,16 +179,16 @@ export const HealthRecordsExplorer: React.FC = () => {
                   key={tag}
                   onClick={() => setFilterType(tag)}
                   style={{
-                    padding: '8px 16px',
-                    borderRadius: '20px',
+                    padding: '8px 14px',
+                    borderRadius: '9999px',
                     border: '1px solid',
                     borderColor: filterType === tag ? 'var(--primary)' : 'var(--border)',
                     fontSize: '0.82rem',
                     fontWeight: 700,
                     cursor: 'pointer',
-                    backgroundColor: filterType === tag ? 'var(--primary-light)' : 'white',
+                    backgroundColor: filterType === tag ? 'var(--primary-light)' : 'var(--surface)',
                     color: filterType === tag ? 'var(--primary)' : 'var(--text-muted)',
-                    transition: 'all 0.2s ease',
+                    transition: 'all 0.18s ease',
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '6px'
@@ -253,7 +197,7 @@ export const HealthRecordsExplorer: React.FC = () => {
                   <span>{tag === 'All' ? 'All Documents' : tag}</span>
                   <span style={{
                     fontSize: '0.72rem',
-                    backgroundColor: filterType === tag ? 'var(--primary)' : '#f1f5f9',
+                    backgroundColor: filterType === tag ? 'var(--primary)' : 'var(--surface-raised)',
                     color: filterType === tag ? 'white' : 'var(--text-muted)',
                     padding: '1px 7px',
                     borderRadius: '10px'
@@ -269,7 +213,7 @@ export const HealthRecordsExplorer: React.FC = () => {
 
       {/* DOCUMENT CARDS GRID */}
       {filteredRecs.length === 0 ? (
-        <Card style={{ padding: '64px 24px', textAlign: 'center', backgroundColor: 'white', borderRadius: '24px' }}>
+        <Card style={{ padding: '64px 24px', textAlign: 'center', borderRadius: '20px' }}>
           <div style={{ width: '72px', height: '72px', borderRadius: '50%', backgroundColor: 'var(--primary-light)', color: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px auto' }}>
             <FileText size={36} />
           </div>
@@ -277,21 +221,19 @@ export const HealthRecordsExplorer: React.FC = () => {
           <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', marginTop: '6px', maxWidth: '420px', margin: '6px auto 16px auto' }}>
             No documents found matching "{search}". Click "Upload New Document" to add files to your Vault.
           </p>
-          <Button onClick={() => setIsUploadOpen(true)} style={{ borderRadius: '12px' }}>
+          <Button onClick={() => setIsUploadOpen(true)}>
             <Plus size={16} />
             Upload Document Now
           </Button>
         </Card>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '24px' }} className="grid-3-mobile">
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))', gap: '20px' }}>
           {filteredRecs.map((rec) => (
             <Card 
               key={rec.id}
+              hoverable
               style={{
-                borderRadius: '20px',
-                border: '1px solid var(--border)',
-                transition: 'all 0.25s ease',
-                backgroundColor: 'white',
+                borderRadius: '18px',
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'space-between',
@@ -300,35 +242,36 @@ export const HealthRecordsExplorer: React.FC = () => {
             >
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', marginBottom: '12px' }}>
-                  <div style={{ width: '42px', height: '42px', borderRadius: '14px', backgroundColor: rec.type === 'Prescription' ? '#e0f2fe' : 'var(--primary-light)', color: rec.type === 'Prescription' ? '#0284c7' : 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <div style={{ width: '42px', height: '42px', borderRadius: '14px', backgroundColor: rec.type === 'Prescription' ? 'var(--secondary-light)' : 'var(--primary-light)', color: rec.type === 'Prescription' ? 'var(--secondary)' : 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                     <FileText size={22} />
                   </div>
                   <span style={{ 
                     fontSize: '0.72rem', 
                     fontWeight: 800, 
-                    color: rec.type === 'Prescription' ? '#0284c7' : 'var(--primary)',
-                    backgroundColor: rec.type === 'Prescription' ? '#f0f9ff' : 'var(--primary-light)',
+                    color: rec.type === 'Prescription' ? 'var(--secondary)' : 'var(--primary)',
+                    backgroundColor: rec.type === 'Prescription' ? 'var(--secondary-light)' : 'var(--primary-light)',
                     padding: '4px 10px',
-                    borderRadius: '12px',
+                    borderRadius: '9999px',
                     textTransform: 'uppercase'
                   }}>
                     {rec.type}
                   </span>
                 </div>
 
-                <h3 style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--text-dark)', lineHeight: '1.4', marginBottom: '8px' }}>
+                <h3 style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--text-main)', lineHeight: '1.4', marginBottom: '8px' }}>
                   {rec.name}
                 </h3>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                   <span>File: <strong>{rec.fileName}</strong></span>
-                  <span>Size: {rec.fileSize} • Uploaded: {rec.date}</span>
+                  <span className="tabular-nums">Size: {rec.fileSize} • Uploaded: {rec.date}</span>
                 </div>
               </div>
 
-              <div style={{ borderTop: '1px solid #f1f5f9', paddingTop: '16px', marginTop: '18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <a
-                  href="/patient/ai-report-analyzer"
+              <div style={{ borderTop: '1px solid var(--border)', paddingTop: '16px', marginTop: '18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <button
+                  type="button"
+                  onClick={() => navigate('/patient/ai-report-analyzer')}
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -336,25 +279,30 @@ export const HealthRecordsExplorer: React.FC = () => {
                     fontSize: '0.78rem',
                     fontWeight: 800,
                     color: 'var(--primary)',
-                    textDecoration: 'none'
+                    background: 'transparent',
+                    border: 'none',
+                    padding: 0,
+                    cursor: 'pointer'
                   }}
                 >
                   <Sparkles size={14} />
                   <span>Analyze with AI</span>
-                </a>
+                </button>
 
-                <div style={{ display: 'flex', gap: '10px' }}>
+                <div style={{ display: 'flex', gap: '8px' }}>
                   <button 
+                    type="button"
                     onClick={() => handleDownload(rec.name)}
-                    style={{ backgroundColor: '#f8fafc', border: '1px solid var(--border)', borderRadius: '10px', padding: '6px 10px', cursor: 'pointer', color: 'var(--text-main)' }}
+                    style={{ backgroundColor: 'var(--surface-raised)', border: '1px solid var(--border)', borderRadius: '10px', padding: '7px 10px', cursor: 'pointer', color: 'var(--text-main)' }}
                     title="Download File"
                   >
                     <Download size={15} />
                   </button>
 
                   <button 
-                    onClick={() => handleDelete(rec.id)}
-                    style={{ backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '10px', padding: '6px 10px', cursor: 'pointer', color: '#dc2626' }}
+                    type="button"
+                    onClick={() => setDeleteTarget(rec)}
+                    style={{ backgroundColor: 'var(--danger-light)', border: '1px solid var(--danger)', borderRadius: '10px', padding: '7px 10px', cursor: 'pointer', color: 'var(--danger)' }}
                     title="Delete File"
                   >
                     <Trash2 size={15} />
@@ -412,7 +360,7 @@ export const HealthRecordsExplorer: React.FC = () => {
                 <span style={{ color: 'var(--primary)' }}>Encrypting & Uploading to Vault...</span>
                 <span>{uploadProgress}%</span>
               </div>
-              <div style={{ height: '8px', backgroundColor: '#e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
+              <div style={{ height: '8px', backgroundColor: 'var(--border)', borderRadius: '4px', overflow: 'hidden' }}>
                 <div style={{ width: `${uploadProgress}%`, height: '100%', backgroundColor: 'var(--primary)', transition: 'width 0.2s ease' }} />
               </div>
             </div>
@@ -429,8 +377,29 @@ export const HealthRecordsExplorer: React.FC = () => {
         </form>
       </Modal>
 
+      {/* DELETE CONFIRMATION MODAL */}
+      <Modal
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title="Remove Document from Vault"
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', lineHeight: '1.6', margin: 0 }}>
+            Are you sure you want to permanently remove <strong style={{ color: 'var(--text-main)' }}>{deleteTarget?.name}</strong> from your encrypted Health Vault? This action cannot be undone.
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+            <Button type="button" variant="outline" onClick={() => setDeleteTarget(null)}>
+              Keep Document
+            </Button>
+            <Button type="button" variant="danger" onClick={confirmDelete}>
+              Remove Document
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
       {/* STORAGE ENCRYPTION SECURITY NOTICE */}
-      <div style={{ display: 'flex', gap: '14px', alignItems: 'center', backgroundColor: '#f0fdfa', padding: '18px 24px', borderRadius: '20px', border: '1px solid rgba(15, 118, 110, 0.2)' }}>
+      <div className="saas-card" style={{ display: 'flex', gap: '14px', alignItems: 'center', backgroundColor: 'var(--primary-light)', padding: '18px 24px', borderRadius: '18px', border: '1px solid var(--border-brand)' }}>
         <ShieldCheck size={24} style={{ color: 'var(--primary)', flexShrink: 0 }} />
         <span style={{ fontSize: '0.82rem', color: 'var(--text-main)', lineHeight: '1.5' }}>
           <strong>Security Notice:</strong> All uploaded medical documents are protected in transit via TLS 1.3 and stored with database encryption at rest. Practitioners can inspect reports only when you explicitly authorize medical appointments or click share.

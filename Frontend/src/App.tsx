@@ -78,6 +78,8 @@ import { AmbulancePartnerDashboard } from './pages/partner/AmbulancePartnerDashb
 import { AdminLogin } from './pages/admin/AdminLogin';
 import { AdminLayout } from './pages/admin/AdminLayout';
 import { AdminOverview } from './pages/admin/AdminOverview';
+import { AdminUsers } from './pages/admin/AdminUsers';
+import { AdminUserDetail } from './pages/admin/AdminUserDetail';
 import { AdminPatients } from './pages/admin/AdminPatients';
 import { AdminDoctors } from './pages/admin/AdminDoctors';
 import { AdminDoctorVerification } from './pages/admin/AdminDoctorVerification';
@@ -311,6 +313,7 @@ export const App: React.FC = () => {
               </PublicLayout>
             }
           />
+          <Route path="/privacy-policy" element={<Navigate to="/privacy" replace />} />
 
           <Route
             path="/terms"
@@ -515,6 +518,7 @@ export const App: React.FC = () => {
               </ProtectedRoute>
             }
           />
+          <Route path="/patient/health-timeline" element={<Navigate to="/patient/timeline" replace />} />
 
           <Route
             path="/patient/settings"
@@ -768,6 +772,28 @@ export const App: React.FC = () => {
               <ProtectedRoute allowedRoles={['ADMIN']} redirectTo="/admin/login">
                 <AdminLayout>
                   <AdminOverview />
+                </AdminLayout>
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/admin/users"
+            element={
+              <ProtectedRoute allowedRoles={['ADMIN']} redirectTo="/admin/login">
+                <AdminLayout>
+                  <AdminUsers />
+                </AdminLayout>
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/admin/users/:id"
+            element={
+              <ProtectedRoute allowedRoles={['ADMIN']} redirectTo="/admin/login">
+                <AdminLayout>
+                  <AdminUserDetail />
                 </AdminLayout>
               </ProtectedRoute>
             }

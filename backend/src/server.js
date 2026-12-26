@@ -6,7 +6,7 @@ const cors = require('cors');
 const cookieParser = require('cookie-parser');
 const mongoose = require('mongoose');
 
-const { connectDB, isMongoConfigured, checkDatabaseHealth, isDatabaseConnected } = require('./config/db');
+const { connectDB, disconnectDB, isMongoConfigured, checkDatabaseHealth, isDatabaseConnected } = require('./config/db');
 const { MongoDb } = require('./services/mongoDbService');
 const { initializeSuperAdmin } = require('./services/adminBootstrapService');
 const { runIdentityMigration } = require('../scripts/migrate-users-to-role-collections');
@@ -123,33 +123,37 @@ app.use('/api/doctors', requireDbConnection, require('./routes/doctorRoutes'));
 app.use('/api/doctor', requireDbConnection, require('./routes/doctorAuthRoutes'));
 app.use('/api/admin', requireDbConnection, require('./routes/adminRoutes'));
 app.use('/api/support', requireDbConnection, require('./routes/supportRoutes'));
-app.use('/api/health-id', require('./routes/healthIdRoutes'));
-app.use('/api/appointments', require('./routes/appointmentRoutes'));
-app.use('/api/prescriptions', require('./routes/prescriptionRoutes'));
+app.use('/api/health-id', requireDbConnection, require('./routes/healthIdRoutes'));
+app.use('/api/appointments', requireDbConnection, require('./routes/appointmentRoutes'));
+app.use('/api/prescriptions', requireDbConnection, require('./routes/prescriptionRoutes'));
 app.use('/api/pharmacy', require('./routes/pharmacyRoutes'));
 app.use('/api/ambulance', require('./routes/ambulanceRoutes'));
-app.use('/api/ai', require('./routes/aiRoutes'));
+app.use('/api/ai', requireDbConnection, require('./routes/aiRoutes'));
 
-// System Health Check Endpoint
+// System Health Check Endpoint (HTTP 200 only when MongoDB is connected & responsive; HTTP 503 when unavailable)
 app.get('/api/health', async (req, res) => {
   const isMongo = isMongoConfigured();
-  let dbStatus = { configured: isMongo, connected: false };
+  let dbStatus = { configured: isMongo, connected: false, readyState: 0, state: 'DISCONNECTED' };
   try {
     dbStatus = await checkDatabaseHealth();
-  } catch (e) {
-    dbStatus = { configured: isMongo, connected: false, error: e.message };
+  } catch (_) {
+    dbStatus = { configured: isMongo, connected: false, readyState: 0, state: 'UNAVAILABLE' };
   }
 
   const isConnected = Boolean(dbStatus.connected);
   const isResilientReady = Boolean(MongoDb && MongoDb.isAvailable && MongoDb.isAvailable());
+  const httpStatus = isConnected ? 200 : 503;
 
-  res.json({
-    status: isConnected ? 'OK' : (isResilientReady ? 'STANDBY' : 'DEGRADED'),
+  res.status(httpStatus).json({
+    status: isConnected ? 'OK' : 'UNAVAILABLE',
     service: 'JIVEXA Health OS Backend Service',
-    database: isConnected ? 'MongoDB Atlas' : (isResilientReady ? 'MongoDB Atlas (Standby / Local Resilient Mode)' : 'MongoDB Atlas (Unreachable)'),
+    database: isConnected ? 'MongoDB Atlas' : 'MongoDB Atlas (Unavailable)',
     activeDatabase: isConnected
       ? 'MongoDB Atlas'
-      : (isResilientReady ? 'Local Resilient Storage (Atlas Standby)' : 'DISCONNECTED'),
+      : (isResilientReady ? 'Local Resilient Standby (Atlas Disconnected)' : 'DISCONNECTED'),
+    resilientMode: !isConnected && isResilientReady,
+    uptime: Math.round(process.uptime()),
+    uptimeSeconds: Math.round(process.uptime()),
     authProvider: 'Native JWT / MongoDB Auth',
     otp: {
       enabled: config.auth.otpEnabled,
@@ -180,7 +184,15 @@ app.get('/api/health', async (req, res) => {
         { name: 'Hospital & Healthcare Ecosystem Admin', version: 'V5', status: 'COMING_SOON' }
       ]
     },
-    mongodb: dbStatus,
+    mongodb: {
+      configured: Boolean(dbStatus.configured),
+      connected: isConnected,
+      readyState: dbStatus.readyState ?? 0,
+      state: dbStatus.state || (isConnected ? 'CONNECTED' : 'DISCONNECTED'),
+      database: dbStatus.database || 'MongoDB Atlas',
+      ...(dbStatus.name ? { name: dbStatus.name } : {}),
+      message: dbStatus.message || (isConnected ? 'MongoDB Atlas connected and responsive' : 'MongoDB is not currently connected')
+    },
     timestamp: new Date().toISOString()
   });
 });
@@ -219,6 +231,36 @@ process.on('uncaughtException', (err) => {
 const PORT = config.server.port;
 const HOST = config.server.host;
 
+const registerGracefulShutdown = (httpServer) => {
+  let shuttingDown = false;
+  const shutdown = async (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[JIVEXA Backend] Received ${signal}. Closing HTTP server and MongoDB connection gracefully...`);
+
+    const forceTimer = setTimeout(() => {
+      console.error('[JIVEXA Backend] Graceful shutdown timed out after 10s. Exiting.');
+      process.exit(1);
+    }, 10000);
+    if (typeof forceTimer.unref === 'function') forceTimer.unref();
+
+    await new Promise((resolve) => {
+      if (httpServer && httpServer.listening) {
+        httpServer.close(() => resolve());
+      } else {
+        resolve();
+      }
+    });
+
+    await disconnectDB();
+    clearTimeout(forceTimer);
+    process.exit(0);
+  };
+
+  process.once('SIGTERM', () => void shutdown('SIGTERM'));
+  process.once('SIGINT', () => void shutdown('SIGINT'));
+};
+
 const startServer = async () => {
   try {
     // 0. Ensure JWT_SECRET is configured
@@ -227,7 +269,18 @@ const startServer = async () => {
       process.exit(1);
     }
 
-    // 1. Start Express HTTP listener immediately so health & SSE routes never fail startup 503s while Atlas connects
+    // 1. Connect to MongoDB BEFORE opening HTTP listener to avoid cold-start request buffering races
+    if (isMongoConfigured()) {
+      console.log(`[MongoDB] URI detected (${config.db.getMaskedUri()}). Establishing centralized pool before accepting HTTP traffic...`);
+      await connectDB();
+      if (!isDatabaseConnected()) {
+        console.warn('[MongoDB] Initial connection unavailable; starting HTTP server with /api/health returning 503 and background reconnect active.');
+      }
+    } else {
+      console.warn('[MongoDB] Database URI (MONGO_URI / MONGO_URL) is not set. Server starting in Local Resilient Standby mode.');
+    }
+
+    // 2. Start Express HTTP listener
     const listenCallback = () => {
       console.log(
         `[JIVEXA Backend] Production-Grade Auth Server running in ${
@@ -238,6 +291,7 @@ const startServer = async () => {
 
     const bindHost = HOST && HOST !== '0.0.0.0' ? HOST : undefined;
     const server = bindHost ? app.listen(PORT, bindHost, listenCallback) : app.listen(PORT, listenCallback);
+    registerGracefulShutdown(server);
 
     server.on('error', (err) => {
       if (err.code === 'EADDRINUSE') {
@@ -249,52 +303,23 @@ const startServer = async () => {
       }
     });
 
-    // 2. Connect to MongoDB with bounded background retry (up to 3 attempts) without blocking HTTP readiness
-    if (isMongoConfigured()) {
-      console.log(`[MongoDB] URI detected (${config.db.getMaskedUri()}). Connecting to MongoDB...`);
-      (async () => {
-        const MAX_RETRIES = 3;
-        const RETRY_DELAY_MS = 1500;
-        for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-          try {
-            await connectDB();
-            if (isDatabaseConnected()) break;
-          } catch (err) {
-            console.warn(`[MongoDB] Startup connection attempt ${attempt}/${MAX_RETRIES} error:`, err.message);
-          }
-          if (!isDatabaseConnected() && attempt < MAX_RETRIES) {
-            console.log(`[MongoDB] Retrying database connection in ${RETRY_DELAY_MS}ms (attempt ${attempt}/${MAX_RETRIES})...`);
-            await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
-          }
-        }
-        if (!isDatabaseConnected()) {
-          console.warn('[MongoDB] Failed to connect to MongoDB after 3 attempts. Server will run in degraded mode.');
-        }
-        // Bootstrap Super Admin if configured via ADMIN_EMAIL & ADMIN_PASSWORD
-        const bootstrapRes = await initializeSuperAdmin();
-        if (bootstrapRes.initialized) {
-          console.log(`[JIVEXA Admin] Super Admin bootstrap ${bootstrapRes.action}.`);
-        }
-        // Idempotent non-destructive backfill for linked patients/doctors collections when Atlas is online
-        if (isDatabaseConnected()) {
-          try {
-            const migReport = await runIdentityMigration({ dryRun: false });
-            console.log(
-              `[JIVEXA Migration] Atlas sync verified | patientsCreated=${migReport.patientsCreated} doctorsCreated=${migReport.doctorsCreated} ambiguous=${migReport.ambiguousRecords.length}`
-            );
-          } catch (migErr) {
-            console.warn('[JIVEXA Migration Notice]:', migErr.message);
-          }
-        }
-      })();
-    } else {
-      console.warn('[MongoDB] Database URI (MONGO_URI / MONGO_URL) is not set in backend/.env. Server will run in degraded mode until configured.');
-      initializeSuperAdmin().then((bootstrapRes) => {
-        if (bootstrapRes.initialized) {
-          console.log(`[JIVEXA Admin] Super Admin bootstrap ${bootstrapRes.action}.`);
-        }
-      }).catch(() => {});
+    // 3. Post-startup Super Admin bootstrap & non-destructive identity sync
+    try {
+      const bootstrapRes = await initializeSuperAdmin();
+      if (bootstrapRes.initialized) {
+        console.log(`[JIVEXA Admin] Super Admin bootstrap ${bootstrapRes.action}.`);
+      }
+      if (isDatabaseConnected()) {
+        const migReport = await runIdentityMigration({ dryRun: false });
+        console.log(
+          `[JIVEXA Migration] Atlas sync verified | patientsCreated=${migReport.patientsCreated} doctorsCreated=${migReport.doctorsCreated} ambiguous=${migReport.ambiguousRecords.length}`
+        );
+      }
+    } catch (postErr) {
+      console.warn('[JIVEXA Startup Post-Check Notice]:', postErr.message);
     }
+
+    return server;
   } catch (error) {
     console.error('[JIVEXA Backend] Unexpected startup error:', error);
     process.exit(1);

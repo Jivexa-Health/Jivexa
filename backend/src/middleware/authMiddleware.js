@@ -79,6 +79,13 @@ const protect = async (req, res, next) => {
             error: 'SESSION_REVOKED'
           });
         }
+        if (session.expiresAt && new Date(session.expiresAt).getTime() <= Date.now()) {
+          return res.status(401).json({
+            success: false,
+            message: 'Authentication session has expired. Please login again.',
+            error: 'SESSION_EXPIRED'
+          });
+        }
         // Throttled lastActive update (if more than 5 minutes have elapsed)
         const fiveMinsAgo = Date.now() - 5 * 60 * 1000;
         if (!session.lastActive || new Date(session.lastActive).getTime() < fiveMinsAgo) {
@@ -91,6 +98,8 @@ const protect = async (req, res, next) => {
       req.currentSessionId = decoded.sessionId || null;
     }
 
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.set('Pragma', 'no-cache');
     req.user = user;
     next();
   } catch (error) {
@@ -140,7 +149,20 @@ const optionalProtect = async (req, res, next) => {
       user = await MongoDb.users.findOne({ email: String(decoded.email).toLowerCase().trim() });
     }
 
-    req.currentSessionId = decoded.sessionId || null;
+    if (user && (String(user.accountStatus || '').toUpperCase() === 'SUSPENDED' || user.isActive === false)) {
+      user = null;
+    }
+
+    if (user && decoded.sessionId) {
+      const session = await MongoDb.sessions.findOne({ sessionId: decoded.sessionId });
+      if (session && (session.isRevoked || (session.expiresAt && new Date(session.expiresAt).getTime() <= Date.now()))) {
+        req.currentSessionId = null;
+        req.user = null;
+        return next();
+      }
+    }
+
+    req.currentSessionId = user ? (decoded.sessionId || null) : null;
     req.user = user || null;
     next();
   } catch (error) {
@@ -152,10 +174,29 @@ const optionalProtect = async (req, res, next) => {
 
 const { hasAdminPermission } = require('../config/adminPermissions');
 
-// Role authorization guard
+const getUserRoles = (user) => {
+  if (!user) return [];
+  const roleStatuses = user.roleStatuses && typeof user.roleStatuses === 'object' ? user.roleStatuses : {};
+  const list = [];
+  if (user.role) list.push(String(user.role).toUpperCase());
+  if (Array.isArray(user.roles)) {
+    for (const r of user.roles) {
+      if (r) list.push(String(r).toUpperCase());
+    }
+  }
+  if (user.adminRole === 'SUPER_ADMIN' && list.includes('ADMIN') && !list.includes('SUPER_ADMIN')) {
+    list.push('SUPER_ADMIN');
+  }
+  return [...new Set(list)].filter((r) => String(roleStatuses[r] || '').toUpperCase() !== 'REVOKED');
+};
+
+// Role authorization guard (supports multi-role unified identity)
 const authorize = (...roles) => {
+  const allowed = roles.map((r) => String(r).toUpperCase());
   return (req, res, next) => {
-    if (!req.user || !roles.includes(req.user.role)) {
+    const userRoles = getUserRoles(req.user);
+    const hasAccess = req.user && allowed.some((r) => userRoles.includes(r) || (r === 'ADMIN' && userRoles.includes('SUPER_ADMIN')));
+    if (!hasAccess) {
       return res.status(403).json({
         success: false,
         message: `User role '${req.user ? req.user.role : 'Guest'}' is not authorized to perform this action`
@@ -168,7 +209,8 @@ const authorize = (...roles) => {
 // Granular Admin Permission Guard
 const authorizeAdminPermission = (permission) => {
   return (req, res, next) => {
-    if (!req.user || req.user.role !== 'ADMIN') {
+    const userRoles = getUserRoles(req.user);
+    if (!req.user || (!userRoles.includes('ADMIN') && !userRoles.includes('SUPER_ADMIN'))) {
       return res.status(403).json({
         success: false,
         error: 'Administrator authorization required',
@@ -190,5 +232,6 @@ module.exports = {
   protect,
   optionalProtect,
   authorize,
-  authorizeAdminPermission
+  authorizeAdminPermission,
+  getUserRoles
 };

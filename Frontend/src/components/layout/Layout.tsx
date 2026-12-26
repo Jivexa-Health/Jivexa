@@ -16,6 +16,7 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { isAuthenticated, role, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const handleCTA = () => {
     if (isAuthenticated) {
@@ -35,8 +36,33 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', backgroundColor: 'var(--background)' }}>
       {/* Disclaimer Top Bar */}
-      <div style={{ backgroundColor: 'var(--primary)', color: 'white', padding: '8px var(--space-md)', fontSize: '0.8rem', textAlign: 'center', fontWeight: 500 }}>
-        Jivexa Health OS Demo: This platform displays simulated medical guidelines and information. In case of medical emergencies, consult a doctor immediately.
+      <div style={{
+        background: 'linear-gradient(90deg, #065f46 0%, #059669 50%, #0f766e 100%)',
+        color: 'white',
+        padding: '7px var(--space-md)',
+        fontSize: '0.78rem',
+        textAlign: 'center',
+        fontWeight: 500,
+        borderBottom: '1px solid rgba(245, 158, 11, 0.35)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: '8px',
+        flexWrap: 'wrap'
+      }}>
+        <span style={{
+          fontSize: '0.66rem',
+          fontWeight: 800,
+          letterSpacing: '0.06em',
+          padding: '2px 7px',
+          borderRadius: '9999px',
+          backgroundColor: 'rgba(254, 243, 199, 0.16)',
+          border: '1px solid rgba(251, 191, 36, 0.4)',
+          color: '#fef3c7'
+        }}>
+          CLINICAL OS
+        </span>
+        <span>Jivexa Health OS Demo: This platform displays simulated medical guidelines and information. In case of medical emergencies, consult a doctor immediately.</span>
       </div>
 
       {/* Header */}
@@ -45,59 +71,77 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
         top: 0,
         zIndex: 50,
         backgroundColor: 'var(--surface-glass)',
-        backdropFilter: 'blur(10px)',
+        backdropFilter: 'blur(14px)',
+        WebkitBackdropFilter: 'blur(14px)',
         borderBottom: '1px solid var(--border)',
-        height: 'var(--header-height)',
+        boxShadow: '0 1px 16px rgba(15, 23, 42, 0.04)',
+        minHeight: 'var(--header-height)',
         display: 'flex',
         alignItems: 'center'
       }}>
-        <div className="container" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div className="container" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px' }}>
           <BrandLogo size="md" />
 
           {/* Desktop Nav */}
-          <nav style={{ display: 'flex', alignItems: 'center', gap: '32px' }} className="sr-mobile-hide">
-            <Link to="/about" style={{ color: 'var(--text-main)', fontWeight: 500 }}>About</Link>
-            <Link to="/how-it-works" style={{ color: 'var(--text-main)', fontWeight: 500 }}>How It Works</Link>
-            <Link to="/health-id-lookup" style={{ color: 'var(--primary)', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px' }}>
-              <Shield size={16} /> Health ID Lookup
+          <nav style={{ display: 'flex', alignItems: 'center', gap: '6px' }} className="sr-mobile-hide">
+            <Link to="/about" className={`nav-pill-link ${location.pathname === '/about' ? 'active' : ''}`}>About</Link>
+            <Link to="/how-it-works" className={`nav-pill-link ${location.pathname === '/how-it-works' ? 'active' : ''}`}>How It Works</Link>
+            <Link
+              to="/health-id-lookup"
+              className={`nav-pill-link ${location.pathname === '/health-id-lookup' ? 'active' : ''}`}
+              style={{
+                color: 'var(--primary)',
+                fontWeight: 700,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                backgroundColor: location.pathname === '/health-id-lookup' ? 'var(--primary-light)' : 'rgba(5, 150, 105, 0.06)',
+                border: '1px solid rgba(5, 150, 105, 0.18)'
+              }}
+            >
+              <Shield size={15} /> Health ID Lookup
             </Link>
-            <Link to="/for-doctors" style={{ color: 'var(--text-main)', fontWeight: 500 }}>For Doctors</Link>
+            <Link to="/for-doctors" className={`nav-pill-link ${location.pathname === '/for-doctors' ? 'active' : ''}`}>For Doctors</Link>
             {!isPatientMvpOnly() && (
-              <Link to="/for-pharmacies" style={{ color: 'var(--text-main)', fontWeight: 500 }}>For Pharmacies</Link>
+              <Link to="/for-pharmacies" className={`nav-pill-link ${location.pathname === '/for-pharmacies' ? 'active' : ''}`}>For Pharmacies</Link>
             )}
-            <Link to="/faq" style={{ color: 'var(--text-main)', fontWeight: 500 }}>FAQs</Link>
-            <Link to="/contact" style={{ color: 'var(--text-main)', fontWeight: 500 }}>Contact</Link>
+            <Link to="/faq" className={`nav-pill-link ${location.pathname === '/faq' ? 'active' : ''}`}>FAQs</Link>
+            <Link to="/contact" className={`nav-pill-link ${location.pathname === '/contact' ? 'active' : ''}`}>Contact</Link>
           </nav>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }} className="sr-mobile-hide">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }} className="sr-mobile-hide">
               {isAuthenticated ? (
                 <>
-                  <button 
+                  <button
                     onClick={handleCTA}
                     style={{
-                      backgroundColor: 'var(--primary)',
+                      background: 'var(--gradient-brand)',
                       color: 'white',
                       border: 'none',
-                      borderRadius: 'var(--radius-sm)',
-                      padding: '8px 16px',
-                      fontWeight: 600,
+                      borderRadius: '10px',
+                      padding: '9px 18px',
+                      fontWeight: 700,
+                      fontSize: '0.875rem',
                       cursor: 'pointer',
-                      transition: 'background var(--transition-fast)'
+                      boxShadow: 'var(--shadow-emerald-glow)',
+                      transition: 'transform 0.18s ease, box-shadow 0.18s ease'
                     }}
                   >
                     Dashboard
                   </button>
-                  <button 
-                    onClick={logout}
+                  <button
+                    onClick={async () => { await logout(); navigate('/login', { replace: true }); }}
                     style={{
-                      backgroundColor: 'transparent',
+                      backgroundColor: 'var(--surface)',
                       color: 'var(--text-muted)',
                       border: '1px solid var(--border)',
-                      borderRadius: 'var(--radius-sm)',
-                      padding: '8px 16px',
+                      borderRadius: '10px',
+                      padding: '9px 16px',
                       fontWeight: 600,
-                      cursor: 'pointer'
+                      fontSize: '0.875rem',
+                      cursor: 'pointer',
+                      transition: 'all 0.18s ease'
                     }}
                   >
                     Logout
@@ -105,16 +149,26 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
                 </>
               ) : (
                 <>
-                  <Link to="/login" style={{ color: 'var(--text-main)', fontWeight: 600 }}>Login</Link>
-                  <Link 
-                    to="/signup" 
+                  <Link
+                    to="/login"
+                    className="nav-pill-link"
+                    style={{ color: 'var(--text-main)', fontWeight: 650, padding: '8px 14px' }}
+                  >
+                    Login
+                  </Link>
+                  <Link
+                    to="/signup"
                     style={{
-                      backgroundColor: 'var(--primary)',
+                      background: 'var(--gradient-brand)',
                       color: 'white',
-                      borderRadius: 'var(--radius-sm)',
-                      padding: '8px 18px',
-                      fontWeight: 600,
-                      transition: 'background var(--transition-fast)'
+                      borderRadius: '10px',
+                      padding: '9px 20px',
+                      fontWeight: 700,
+                      fontSize: '0.875rem',
+                      boxShadow: 'var(--shadow-emerald-glow)',
+                      border: '1px solid rgba(251, 191, 36, 0.25)',
+                      transition: 'transform 0.18s ease, box-shadow 0.18s ease',
+                      whiteSpace: 'nowrap'
                     }}
                   >
                     Get Started
@@ -128,6 +182,7 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
 
             {/* Mobile Menu Icon */}
             <button 
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
               style={{ display: 'none', background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-main)' }} 
               className="sr-mobile-show"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
@@ -143,41 +198,60 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
       {mobileMenuOpen && (
         <div style={{
           position: 'fixed',
-          top: 'calc(var(--header-height) + 26px)',
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: 'var(--surface)',
-          zIndex: 49,
-          padding: '24px',
+          inset: 0,
+          backgroundColor: 'var(--surface, #ffffff)',
+          zIndex: 9999,
+          padding: '20px 24px 28px',
           display: 'flex',
           flexDirection: 'column',
-          gap: '20px',
-          boxShadow: 'var(--shadow-lg)',
-          animation: 'fadeIn 0.2s ease'
+          gap: '14px',
+          overflowY: 'auto',
+          boxShadow: 'var(--shadow-lg)'
         }}>
-          <Link to="/about" onClick={() => setMobileMenuOpen(false)} style={{ fontSize: '1.2rem', color: 'var(--text-main)', borderBottom: '1px solid var(--border)', paddingBottom: '8px' }}>About</Link>
-          <Link to="/how-it-works" onClick={() => setMobileMenuOpen(false)} style={{ fontSize: '1.2rem', color: 'var(--text-main)', borderBottom: '1px solid var(--border)', paddingBottom: '8px' }}>How It Works</Link>
-          <Link to="/health-id-lookup" onClick={() => setMobileMenuOpen(false)} style={{ fontSize: '1.2rem', color: 'var(--primary)', fontWeight: 700, borderBottom: '1px solid var(--border)', paddingBottom: '8px' }}>Health ID Lookup</Link>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: '12px', borderBottom: '1px solid var(--border)' }}>
+            <BrandLogo size="sm" />
+            <button
+              onClick={() => setMobileMenuOpen(false)}
+              aria-label="Close mobile menu"
+              style={{
+                background: 'var(--surface-raised)',
+                border: '1px solid var(--border)',
+                borderRadius: '10px',
+                width: '36px',
+                height: '36px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                color: 'var(--text-main)'
+              }}
+            >
+              <X size={20} />
+            </button>
+          </div>
+
+          <Link to="/about" onClick={() => setMobileMenuOpen(false)} style={{ fontSize: '1.08rem', fontWeight: 600, color: 'var(--text-main)', borderBottom: '1px solid var(--border)', paddingBottom: '10px' }}>About</Link>
+          <Link to="/how-it-works" onClick={() => setMobileMenuOpen(false)} style={{ fontSize: '1.08rem', fontWeight: 600, color: 'var(--text-main)', borderBottom: '1px solid var(--border)', paddingBottom: '10px' }}>How It Works</Link>
+          <Link to="/health-id-lookup" onClick={() => setMobileMenuOpen(false)} style={{ fontSize: '1.08rem', color: 'var(--primary)', fontWeight: 700, borderBottom: '1px solid var(--border)', paddingBottom: '10px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Shield size={16} /> Health ID Lookup
+          </Link>
+          <Link to="/for-doctors" onClick={() => setMobileMenuOpen(false)} style={{ fontSize: '1.08rem', fontWeight: 600, color: 'var(--text-main)', borderBottom: '1px solid var(--border)', paddingBottom: '10px' }}>For Doctors</Link>
           {!isPatientMvpOnly() && (
-            <>
-              <Link to="/for-doctors" onClick={() => setMobileMenuOpen(false)} style={{ fontSize: '1.2rem', color: 'var(--text-main)', borderBottom: '1px solid var(--border)', paddingBottom: '8px' }}>For Doctors</Link>
-              <Link to="/for-pharmacies" onClick={() => setMobileMenuOpen(false)} style={{ fontSize: '1.2rem', color: 'var(--text-main)', borderBottom: '1px solid var(--border)', paddingBottom: '8px' }}>For Pharmacies</Link>
-            </>
+            <Link to="/for-pharmacies" onClick={() => setMobileMenuOpen(false)} style={{ fontSize: '1.08rem', fontWeight: 600, color: 'var(--text-main)', borderBottom: '1px solid var(--border)', paddingBottom: '10px' }}>For Pharmacies</Link>
           )}
-          <Link to="/faq" onClick={() => setMobileMenuOpen(false)} style={{ fontSize: '1.2rem', color: 'var(--text-main)', borderBottom: '1px solid var(--border)', paddingBottom: '8px' }}>FAQs</Link>
-          <Link to="/contact" onClick={() => setMobileMenuOpen(false)} style={{ fontSize: '1.2rem', color: 'var(--text-main)', borderBottom: '1px solid var(--border)', paddingBottom: '8px' }}>Contact</Link>
+          <Link to="/faq" onClick={() => setMobileMenuOpen(false)} style={{ fontSize: '1.08rem', fontWeight: 600, color: 'var(--text-main)', borderBottom: '1px solid var(--border)', paddingBottom: '10px' }}>FAQs</Link>
+          <Link to="/contact" onClick={() => setMobileMenuOpen(false)} style={{ fontSize: '1.08rem', fontWeight: 600, color: 'var(--text-main)', borderBottom: '1px solid var(--border)', paddingBottom: '10px' }}>Contact</Link>
           
-          <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div style={{ marginTop: 'auto', paddingTop: '12px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
             {isAuthenticated ? (
               <>
-                <button onClick={() => { setMobileMenuOpen(false); handleCTA(); }} style={{ backgroundColor: 'var(--primary)', color: 'white', border: 'none', padding: '12px', borderRadius: 'var(--radius-md)', fontWeight: 600, width: '100%' }}>Dashboard</button>
-                <button onClick={() => { setMobileMenuOpen(false); logout(); }} style={{ border: '1px solid var(--border)', padding: '12px', borderRadius: 'var(--radius-md)', fontWeight: 600, width: '100%' }}>Logout</button>
+                <button onClick={() => { setMobileMenuOpen(false); handleCTA(); }} style={{ background: 'var(--gradient-brand)', color: 'white', border: 'none', padding: '13px', borderRadius: '12px', fontWeight: 700, width: '100%' }}>Dashboard</button>
+                <button onClick={async () => { setMobileMenuOpen(false); await logout(); navigate('/login', { replace: true }); }} style={{ border: '1px solid var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-main)', padding: '13px', borderRadius: '12px', fontWeight: 600, width: '100%' }}>Logout</button>
               </>
             ) : (
               <>
-                <Link to="/login" onClick={() => setMobileMenuOpen(false)} style={{ border: '1px solid var(--border)', padding: '12px', borderRadius: 'var(--radius-md)', fontWeight: 600, textAlign: 'center' }}>Login</Link>
-                <Link to="/signup" onClick={() => setMobileMenuOpen(false)} style={{ backgroundColor: 'var(--primary)', color: 'white', padding: '12px', borderRadius: 'var(--radius-md)', fontWeight: 600, textAlign: 'center' }}>Get Started</Link>
+                <Link to="/login" onClick={() => setMobileMenuOpen(false)} style={{ border: '1px solid var(--border)', padding: '13px', borderRadius: '12px', fontWeight: 600, textAlign: 'center', color: 'var(--text-main)' }}>Login</Link>
+                <Link to="/signup" onClick={() => setMobileMenuOpen(false)} style={{ background: 'var(--gradient-brand)', color: 'white', padding: '13px', borderRadius: '12px', fontWeight: 700, textAlign: 'center' }}>Get Started</Link>
               </>
             )}
           </div>
@@ -198,8 +272,11 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
               <p style={{ fontSize: '0.9rem', lineHeight: '1.6', marginBottom: '20px', maxWidth: '360px' }}>
                 Combining intelligent technology, healthcare information, and patient support to help you understand and manage your health journey.
               </p>
-              <div style={{ fontSize: '0.8rem', color: 'rgba(255,255,255,0.4)' }}>
-                Primary Domain: <a href="https://jivexa.in" style={{ color: 'white' }}>jivexa.in</a>
+              <div style={{ fontSize: '0.82rem', color: 'rgba(255,255,255,0.5)' }}>
+                Primary Domain:{' '}
+                <a href="https://jivexahealth.com" style={{ color: '#5eead4', fontWeight: 600 }}>
+                  jivexahealth.com
+                </a>
               </div>
             </div>
 
@@ -281,7 +358,7 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
 
 // --- DASHBOARD LAYOUT ---
 export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, role, logout } = useAuth();
+  const { user, role, roles, switchActiveRole, logout } = useAuth();
   const { notifications, markNotificationAsRead } = useHealthData();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -365,24 +442,50 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({ child
         flexDirection: 'column',
         flexShrink: 0
       }} className="sr-mobile-hide">
-        <div style={{ height: 'var(--header-height)', display: 'flex', alignItems: 'center', padding: '0 var(--space-lg)', borderBottom: '1px solid var(--border)', gap: '10px' }}>
+        <div style={{ height: 'var(--header-height)', display: 'flex', alignItems: 'center', padding: '0 14px', borderBottom: '1px solid var(--border)', gap: '8px', justifyContent: 'space-between', overflow: 'hidden' }}>
           <BrandLogo size="sm" />
-          <span style={{ fontSize: '0.65rem', fontWeight: 700, padding: '3px 6px', background: roleLabel.bg, color: roleLabel.color, borderRadius: '6px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+          <span style={{
+            fontSize: '0.58rem',
+            fontWeight: 800,
+            padding: '2px 7px',
+            background: roleLabel.bg,
+            color: roleLabel.color,
+            border: '1px solid rgba(5, 150, 105, 0.16)',
+            borderRadius: '9999px',
+            textTransform: 'uppercase',
+            letterSpacing: '0.03em',
+            whiteSpace: 'nowrap',
+            flexShrink: 0
+          }}>
             {roleLabel.text}
           </span>
         </div>
 
-        <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: '12px', backgroundColor: 'var(--surface-raised)' }}>
-          <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: 'linear-gradient(135deg, #059669 0%, #10b981 100%)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: '1rem', boxShadow: '0 2px 8px rgba(5, 150, 105, 0.25)' }}>
+        <div style={{ margin: '12px 12px 4px', padding: '12px 12px', borderRadius: '14px', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: '12px', background: 'linear-gradient(135deg, var(--surface-raised) 0%, var(--primary-light) 140%)' }}>
+          <div style={{
+            width: '38px',
+            height: '38px',
+            borderRadius: '11px',
+            background: 'var(--gradient-brand)',
+            color: 'white',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontWeight: 800,
+            fontSize: '0.98rem',
+            boxShadow: '0 3px 10px rgba(5, 150, 105, 0.25)',
+            border: '1.5px solid rgba(251, 191, 36, 0.45)',
+            flexShrink: 0
+          }}>
             <span style={{ margin: 'auto' }}>{user?.name.charAt(0)}</span>
           </div>
-          <div style={{ overflow: 'hidden' }}>
-            <h5 style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-main)', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>{user?.name}</h5>
-            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>{user?.email}</span>
+          <div style={{ overflow: 'hidden', minWidth: 0 }}>
+            <h5 style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-main)', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden', margin: 0 }}>{user?.name}</h5>
+            <span style={{ fontSize: '0.71rem', color: 'var(--text-muted)', display: 'block', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>{user?.email}</span>
           </div>
         </div>
 
-        <nav style={{ flex: 1, padding: '12px 10px', display: 'flex', flexDirection: 'column', gap: '3px', overflowY: 'auto' }}>
+        <nav style={{ flex: 1, padding: '10px 10px', display: 'flex', flexDirection: 'column', gap: '4px', overflowY: 'auto' }}>
           {activeLinks.map((link) => {
             const isActive = location.pathname === link.path || (link.path === '/patient/doctors' && location.pathname.startsWith('/patient/doctors/'));
             return (
@@ -394,17 +497,17 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({ child
                   alignItems: 'center',
                   gap: '12px',
                   padding: '9px 12px',
-                  borderRadius: '10px',
-                  color: isActive ? '#047857' : 'var(--text-muted)',
-                  backgroundColor: isActive ? 'var(--primary-light)' : 'transparent',
+                  borderRadius: '11px',
+                  color: isActive ? '#065f46' : 'var(--text-muted)',
+                  background: isActive ? 'linear-gradient(90deg, rgba(5, 150, 105, 0.13) 0%, rgba(13, 148, 136, 0.06) 100%)' : 'transparent',
                   borderLeft: isActive ? '3px solid var(--primary)' : '3px solid transparent',
-                  fontWeight: isActive ? 650 : 500,
-                  boxShadow: isActive ? '0 1px 3px rgba(5, 150, 105, 0.08)' : 'none',
-                  transition: 'all var(--transition-fast)'
+                  fontWeight: isActive ? 700 : 500,
+                  boxShadow: isActive ? '0 1px 4px rgba(5, 150, 105, 0.08)' : 'none',
+                  transition: 'all 0.18s ease'
                 }}
               >
-                {link.icon}
-                <span style={{ fontSize: '0.9rem', flex: 1 }}>{link.label}</span>
+                <span style={{ color: isActive ? 'var(--primary)' : 'inherit', display: 'flex', alignItems: 'center' }}>{link.icon}</span>
+                <span style={{ fontSize: '0.89rem', flex: 1 }}>{link.label}</span>
                 {link.comingSoon && (
                   <span style={{
                     fontSize: '0.62rem',
@@ -422,9 +525,37 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({ child
           })}
         </nav>
 
-        <div style={{ padding: 'var(--space-md)', borderTop: '1px solid var(--border)' }}>
+        <div style={{ padding: 'var(--space-md)', borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          {(roles.includes('PATIENT') && roles.includes('DOCTOR') && (role === 'PATIENT' || role === 'DOCTOR')) && (
+            <button
+              onClick={async () => {
+                const nextRole = role === 'DOCTOR' ? 'PATIENT' : 'DOCTOR';
+                const res = await switchActiveRole(nextRole);
+                if (res.success) {
+                  navigate(nextRole === 'DOCTOR' ? '/doctor/dashboard' : '/patient/dashboard', { replace: true });
+                }
+              }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
+                width: '100%',
+                padding: '9px 14px',
+                border: '1px solid var(--border)',
+                backgroundColor: '#f8fafc',
+                color: 'var(--primary)',
+                fontWeight: 700,
+                cursor: 'pointer',
+                borderRadius: 'var(--radius-sm)',
+                fontSize: '0.82rem'
+              }}
+            >
+              <ShieldCheck size={16} />
+              <span>{role === 'DOCTOR' ? 'Switch to Patient View' : 'Switch to Doctor View'}</span>
+            </button>
+          )}
           <button 
-            onClick={logout}
+            onClick={async () => { await logout(); navigate('/login', { replace: true }); }}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -452,13 +583,16 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({ child
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
         <header style={{
           height: 'var(--header-height)',
-          backgroundColor: 'var(--surface)',
+          backgroundColor: 'var(--surface-glass)',
+          backdropFilter: 'blur(12px)',
+          WebkitBackdropFilter: 'blur(12px)',
           borderBottom: '1px solid var(--border)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           padding: '0 var(--space-lg)',
-          position: 'relative'
+          position: 'relative',
+          zIndex: 40
         }}>
           <div style={{ display: 'none', alignItems: 'center', gap: '12px' }} className="sr-mobile-flex">
             <button 
@@ -471,12 +605,12 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({ child
           </div>
 
           <div className="sr-mobile-hide" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#10b981', boxShadow: '0 0 6px rgba(16, 185, 129, 0.6)' }} />
-            <span style={{ fontWeight: 650, color: 'var(--text-main)', fontSize: '0.90rem', letterSpacing: '-0.01em' }}>
+            <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#10b981', boxShadow: '0 0 8px rgba(16, 185, 129, 0.65)' }} />
+            <span style={{ fontWeight: 700, color: 'var(--text-main)', fontSize: '0.92rem', letterSpacing: '-0.01em' }}>
               JIVEXA Health Operating System
             </span>
-            <span style={{ fontSize: '0.68rem', fontWeight: 700, backgroundColor: 'var(--primary-light)', color: 'var(--primary)', border: '1px solid rgba(5, 150, 105, 0.2)', padding: '2px 8px', borderRadius: '12px' }}>
-              {isMvp ? 'Patient Health MVP' : 'Clinical Health OS'}
+            <span className="gold-accent-pill" style={{ padding: '2px 9px', fontSize: '0.68rem' }}>
+              {role === 'DOCTOR' ? 'Clinical Practitioner OS' : (isMvp ? 'Patient Health MVP' : 'Clinical Health OS')}
             </span>
           </div>
 
@@ -657,14 +791,13 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({ child
             onClick={(e) => e.stopPropagation()}
           >
             <div style={{ height: 'var(--header-height)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 var(--space-md)', borderBottom: '1px solid var(--border)' }}>
-              <Link to="/" className="logo-lockup" onClick={() => setMobileMenuOpen(false)}>
-                <div className="logo-lockup-icon-wrapper" style={{ width: '34px', height: '34px', borderRadius: '4px' }}>
-                  <img src="/assets/logo.jpg" alt="Jivexa Logo" className="logo-lockup-icon" />
-                </div>
-                <span className="logo-lockup-text" style={{ fontSize: '1.15rem' }}>JIVEXA</span>
-              </Link>
+              <div onClick={() => setMobileMenuOpen(false)}>
+                <BrandLogo size="sm" />
+              </div>
               <button 
+                type="button"
                 onClick={() => setMobileMenuOpen(false)}
+                aria-label="Close navigation menu"
                 style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
               >
                 <X size={20} />
@@ -721,7 +854,7 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({ child
 
             <div style={{ padding: '16px', borderTop: '1px solid var(--border)' }}>
               <button 
-                onClick={() => { setMobileMenuOpen(false); logout(); }}
+                onClick={async () => { setMobileMenuOpen(false); await logout(); navigate('/login', { replace: true }); }}
                 style={{
                   display: 'flex',
                   alignItems: 'center',

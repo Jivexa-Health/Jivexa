@@ -113,7 +113,8 @@ const run = async () => {
     // 1. Health Endpoint
     {
       const r = await invokeApp('GET', '/api/health');
-      assert(r.status === 200 && r.data?.mvpMode?.mode === 'PATIENT_AND_DOCTOR_MVP', 'Health endpoint reports PATIENT_AND_DOCTOR_MVP');
+      const expectedStatus = r.data?.mongodb?.connected ? 200 : 503;
+      assert(r.status === expectedStatus && r.data?.mvpMode?.mode === 'PATIENT_AND_DOCTOR_MVP', 'Health endpoint reports PATIENT_AND_DOCTOR_MVP and accurate DB availability HTTP status');
     }
 
     // 2. Patient Registration & Login + Portal Separation

@@ -37,7 +37,7 @@ export const AdminOverview: React.FC = () => {
       getBackendHealthPublicApi().catch(() => ({ ok: false, status: 0, data: null }))
     ]);
 
-    if (healthRes.ok && healthRes.data) {
+    if (healthRes.data && typeof healthRes.data === 'object') {
       setPublicHealth(healthRes.data);
     }
 
@@ -68,48 +68,60 @@ export const AdminOverview: React.FC = () => {
   };
 
   const metricCards = [
+    { label: 'Total Registered Users', value: formatMetric(overview?.totalUsers), icon: <Users size={20} />, bg: '#f0fdfa', color: '#0f766e', link: '/admin/patients' },
     { label: 'Total Patients', value: formatMetric(overview?.totalPatients), icon: <Users size={20} />, bg: '#ecfdf5', color: '#059669', link: '/admin/patients' },
     { label: 'Total Doctors', value: formatMetric(overview?.totalDoctors), icon: <Stethoscope size={20} />, bg: '#f0fdfa', color: '#0f766e', link: '/admin/doctors' },
+    { label: 'Pending Doctor Approvals', value: formatMetric(overview?.pendingDoctorApprovals ?? overview?.pendingDoctorVerifications), icon: <BadgeCheck size={20} />, bg: '#fffbeb', color: '#d97706', link: '/admin/doctor-verification' },
     { label: 'Approved Doctors', value: formatMetric(overview?.approvedDoctors), icon: <CheckCircle2 size={20} />, bg: '#ecfdf5', color: '#047857', link: '/admin/doctors' },
-    { label: 'Pending Verifications', value: formatMetric(overview?.pendingDoctorVerifications), icon: <BadgeCheck size={20} />, bg: '#fffbeb', color: '#d97706', link: '/admin/doctor-verification' },
     { label: 'Rejected Doctors', value: formatMetric(overview?.rejectedDoctors), icon: <XCircle size={20} />, bg: '#fef2f2', color: '#dc2626', link: '/admin/doctor-verification' },
     { label: 'Total Appointments', value: formatMetric(overview?.totalAppointments), icon: <Calendar size={20} />, bg: '#eff6ff', color: '#2563eb', link: '/admin/appointments' },
-    { label: "Today's Appointments", value: formatMetric(overview?.todayAppointments), icon: <Clock size={20} />, bg: '#f0fdf4', color: '#15803d', link: '/admin/appointments' },
+    { label: 'Pending Appointments', value: formatMetric(overview?.pendingAppointments ?? overview?.appointmentsBreakdown?.pending), icon: <Clock size={20} />, bg: '#fffbeb', color: '#b45309', link: '/admin/appointments' },
     { label: 'Completed Appointments', value: formatMetric(overview?.completedAppointments ?? overview?.appointmentsBreakdown?.completed), icon: <CheckCircle2 size={20} />, bg: '#f0fdfa', color: '#0f766e', link: '/admin/appointments' },
     { label: 'Cancelled Appointments', value: formatMetric(overview?.cancelledAppointments ?? overview?.appointmentsBreakdown?.cancelled), icon: <XCircle size={20} />, bg: '#f8fafc', color: '#475569', link: '/admin/appointments' },
-    { label: 'AI Requests', value: formatMetric(overview?.aiRequestsTotal), icon: <Cpu size={20} />, bg: '#f5f3ff', color: '#7c3aed', link: '/admin/ai-monitoring' },
+    { label: 'Total Medical Reports', value: formatMetric(overview?.totalMedicalReports), icon: <Activity size={20} />, bg: '#ecfeff', color: '#0e7490', link: '/admin/health-records' },
+    { label: 'Total Health Records', value: formatMetric(overview?.totalHealthRecords), icon: <Activity size={20} />, bg: '#ecfdf5', color: '#047857', link: '/admin/health-records' },
+    { label: 'Total AI Requests', value: formatMetric(overview?.totalAiRequests ?? overview?.aiRequestsTotal), icon: <Cpu size={20} />, bg: '#f5f3ff', color: '#7c3aed', link: '/admin/ai-monitoring' },
+    { label: 'Daily AI Usage', value: formatMetric(overview?.dailyAiUsage ?? overview?.aiRequestsToday), icon: <Cpu size={20} />, bg: '#eef2ff', color: '#4f46e5', link: '/admin/ai-monitoring' },
     { label: 'Open Support Tickets', value: formatMetric(overview?.openSupportTickets), icon: <LifeBuoy size={20} />, bg: '#fff7ed', color: '#c2410c', link: '/admin/support' }
   ];
 
   const health = overview?.backendHealth;
-  const derivedDbStatus =
-    health?.status ||
-    (isLoading
+  const isDbHealthy = Boolean(health?.dbConnected ?? publicHealth?.mongodb?.connected);
+  const derivedDbStatus = health
+    ? (isDbHealthy ? 'CONNECTED' : 'DISCONNECTED')
+    : isLoading
       ? 'CHECKING'
       : publicHealth?.mongodb?.connected
-        ? 'HEALTHY'
-        : publicHealth?.status === 'STANDBY'
-          ? 'STANDBY'
-          : 'UNAVAILABLE');
+        ? 'CONNECTED'
+        : publicHealth?.status
+          ? 'DISCONNECTED'
+          : 'UNAVAILABLE';
   const derivedDbLabel =
     health?.database ||
     (isLoading
       ? 'Checking...'
       : publicHealth?.mongodb?.connected
         ? `MongoDB Atlas (${publicHealth?.mongodb?.name || 'connected'})`
-        : publicHealth?.activeDatabase || 'Unverified (Overview API error)');
+        : publicHealth?.activeDatabase || 'Unavailable');
+
+  const formatStorageBytes = (bytes?: number | null) => {
+    if (bytes === undefined || bytes === null || !Number.isFinite(bytes)) return 'Unavailable';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }} className="animate-fade-in">
+      <div className="saas-card gold-hairline-top" style={{ padding: '22px 26px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
         <div>
-          <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#059669', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+          <span className="gold-accent-pill" style={{ fontSize: '0.68rem', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>
             Executive Control Overview
           </span>
-          <h1 style={{ margin: '4px 0 0 0', fontSize: '1.6rem', fontWeight: 800, color: '#0f172a' }}>
+          <h1 style={{ margin: '4px 0 0 0', fontSize: '1.55rem', fontWeight: 800, color: 'var(--text-main)' }}>
             Platform Command Center
           </h1>
-          <p style={{ margin: '4px 0 0 0', fontSize: '0.88rem', color: '#64748b' }}>
+          <p style={{ margin: '4px 0 0 0', fontSize: '0.86rem', color: 'var(--text-muted)' }}>
             Real-time operational telemetry across JIVEXA patients, practitioners, appointments, and AI systems.
           </p>
         </div>
@@ -123,15 +135,14 @@ export const AdminOverview: React.FC = () => {
       <AdminErrorBanner error={errorMsg} statusCode={errorStatus} onRetry={loadOverview} />
 
       {/* KPI Metrics Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '16px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(215px, 1fr))', gap: '14px' }}>
         {metricCards.map((m) => (
           <Link key={m.label} to={m.link} style={{ textDecoration: 'none' }}>
             <Card
+              hoverable
               style={{
                 padding: '18px 20px',
                 borderRadius: '16px',
-                border: '1px solid #e2e8f0',
-                backgroundColor: '#ffffff',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '14px'
@@ -141,8 +152,8 @@ export const AdminOverview: React.FC = () => {
                 {m.icon}
               </div>
               <div>
-                <div style={{ fontSize: '0.74rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>{m.label}</div>
-                <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#0f172a', marginTop: '2px' }}>{m.value}</div>
+                <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>{m.label}</div>
+                <div className="tabular-nums" style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--text-main)', marginTop: '2px' }}>{m.value}</div>
               </div>
             </Card>
           </Link>
@@ -164,17 +175,17 @@ export const AdminOverview: React.FC = () => {
                 padding: '3px 10px',
                 borderRadius: '12px',
                 backgroundColor:
-                  derivedDbStatus === 'HEALTHY'
+                  derivedDbStatus === 'CONNECTED'
                     ? '#ecfdf5'
-                    : derivedDbStatus === 'UNAVAILABLE'
-                      ? '#fef2f2'
-                      : '#fffbeb',
+                    : derivedDbStatus === 'CHECKING'
+                      ? '#fffbeb'
+                      : '#fef2f2',
                 color:
-                  derivedDbStatus === 'HEALTHY'
+                  derivedDbStatus === 'CONNECTED'
                     ? '#047857'
-                    : derivedDbStatus === 'UNAVAILABLE'
-                      ? '#b91c1c'
-                      : '#b45309'
+                    : derivedDbStatus === 'CHECKING'
+                      ? '#b45309'
+                      : '#b91c1c'
               }}
             >
               {derivedDbStatus}
@@ -183,12 +194,34 @@ export const AdminOverview: React.FC = () => {
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.86rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #f1f5f9' }}>
-              <span style={{ color: '#64748b' }}>Primary Database</span>
-              <strong style={{ color: '#0f172a' }}>{derivedDbLabel}</strong>
+              <span style={{ color: '#64748b' }}>Active Database &amp; Env</span>
+              <strong style={{ color: '#0f172a' }}>
+                {derivedDbLabel}{health?.environment ? ` • ${health.environment}` : ''}
+              </strong>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #f1f5f9' }}>
-              <span style={{ color: '#64748b' }}>Server Uptime</span>
-              <strong style={{ color: '#0f172a' }}>{health ? `${health.uptimeSeconds}s` : '—'}</strong>
+              <span style={{ color: '#64748b' }}>Collections / Storage</span>
+              <strong style={{ color: '#0f172a' }}>
+                {health?.collectionCount !== null && health?.collectionCount !== undefined
+                  ? `${health.collectionCount} collections`
+                  : 'Unavailable'}
+                {' • '}
+                {health?.storageStats?.available
+                  ? formatStorageBytes(health.storageStats.storageSizeBytes)
+                  : 'Unavailable'}
+              </strong>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #f1f5f9' }}>
+              <span style={{ color: '#64748b' }}>Backend API &amp; Uptime</span>
+              <strong style={{ color: '#0f172a' }}>
+                {health?.backendApiStatus || (publicHealth?.status ? 'HEALTHY' : 'Unavailable')} ({health ? `${health.uptimeSeconds}s` : '—'})
+              </strong>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #f1f5f9' }}>
+              <span style={{ color: '#64748b' }}>Last DB Check</span>
+              <strong style={{ color: '#0f172a' }}>
+                {health?.lastCheckedAt ? new Date(health.lastCheckedAt).toLocaleString() : '—'}
+              </strong>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #f1f5f9' }}>
               <span style={{ color: '#64748b' }}>AI Provider</span>
@@ -292,29 +325,29 @@ export const AdminOverview: React.FC = () => {
         {(overview?.recentActivity || []).length === 0 ? (
           <p style={{ margin: 0, color: '#64748b', fontSize: '0.86rem' }}>No recent platform audit events yet.</p>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem', textAlign: 'left' }}>
+          <div className="saas-table-wrap">
+            <table className="saas-table">
               <thead>
-                <tr style={{ borderBottom: '1px solid #e2e8f0', color: '#64748b' }}>
-                  <th style={{ padding: '10px 12px' }}>Timestamp</th>
-                  <th style={{ padding: '10px 12px' }}>Action</th>
-                  <th style={{ padding: '10px 12px' }}>Actor Role</th>
-                  <th style={{ padding: '10px 12px' }}>Target</th>
+                <tr>
+                  <th>Timestamp</th>
+                  <th>Action</th>
+                  <th>Actor Role</th>
+                  <th>Target</th>
                 </tr>
               </thead>
               <tbody>
                 {(overview?.recentActivity || []).map((log: any, idx: number) => (
-                  <tr key={log.id || log._id || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                    <td style={{ padding: '10px 12px', color: '#64748b', whiteSpace: 'nowrap' }}>
+                  <tr key={log.id || log._id || idx}>
+                    <td style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
                       {log.createdAt ? new Date(log.createdAt).toLocaleString() : '—'}
                     </td>
-                    <td style={{ padding: '10px 12px', fontWeight: 700, color: '#0f172a' }}>{log.action}</td>
-                    <td style={{ padding: '10px 12px' }}>
-                      <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '2px 8px', borderRadius: '8px', backgroundColor: '#f1f5f9', color: '#334155' }}>
+                    <td style={{ fontWeight: 700, color: 'var(--text-main)' }}>{log.action}</td>
+                    <td>
+                      <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '3px 9px', borderRadius: '9999px', backgroundColor: 'var(--surface-raised)', border: '1px solid var(--border)', color: 'var(--text-main)' }}>
                         {log.actorRole}
                       </span>
                     </td>
-                    <td style={{ padding: '10px 12px', color: '#475569' }}>
+                    <td style={{ color: 'var(--text-muted)' }}>
                       {log.targetType || 'System'} {log.targetId ? `(${String(log.targetId).slice(0, 14)})` : ''}
                     </td>
                   </tr>

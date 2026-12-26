@@ -23,9 +23,9 @@ export const AdminErrorBanner: React.FC<AdminErrorBannerProps> = ({ error, statu
     <Card
       style={{
         padding: '16px 18px',
-        backgroundColor: '#fef2f2',
-        border: '1px solid #fecaca',
-        color: '#991b1b',
+        backgroundColor: 'var(--error-light)',
+        border: '1px solid rgba(239, 68, 68, 0.35)',
+        color: 'var(--error)',
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'center',
@@ -34,7 +34,7 @@ export const AdminErrorBanner: React.FC<AdminErrorBannerProps> = ({ error, statu
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: '240px' }}>
-        <AlertTriangle size={18} style={{ color: '#dc2626', flexShrink: 0 }} />
+        <AlertTriangle size={18} style={{ color: 'var(--error)', flexShrink: 0 }} />
         <div>
           <div style={{ fontWeight: 800, fontSize: '0.88rem' }}>
             {isAuthIssue ? 'Administrator Authentication Required' : 'Backend Telemetry Error'}

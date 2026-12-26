@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useHealthData, Medication } from '../../context/HealthDataContext';
+import { getAppointmentByIdApi } from '../../services/clinicalService';
+import { getSharedPatientRecordsApi } from '../../services/doctorService';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
@@ -29,7 +31,7 @@ const INSTRUCTION_PRESETS = ['Take after meals', 'Take on empty stomach (before 
 
 export const DoctorConsultation: React.FC = () => {
   const { appointmentId } = useParams<{ appointmentId: string }>();
-  const { appointments, healthRecords, completeConsultation } = useHealthData();
+  const { appointments, completeConsultation } = useHealthData();
   const navigate = useNavigate();
 
   const appt = appointments.find((a) => a.id === appointmentId);
@@ -50,24 +52,36 @@ export const DoctorConsultation: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
 
+  const [sharedBackendDocs, setSharedBackendDocs] = useState<any[]>([]);
+
   useEffect(() => {
-    if (!patientId) return;
+    if (!appointmentId && !patientId) return;
+    let mounted = true;
     setLoadingPatient(true);
 
-    const timer = setTimeout(() => {
+    Promise.all([
+      appointmentId ? getAppointmentByIdApi(appointmentId).catch(() => null) : Promise.resolve(null),
+      patientId ? getSharedPatientRecordsApi(patientId).catch(() => null) : Promise.resolve(null)
+    ]).then(([apptRes, sharedRes]) => {
+      if (!mounted) return;
+      const apptData = (apptRes as any)?.appointment || appt;
+      const fetchedReports = (sharedRes as any)?.reports || (apptRes as any)?.sharedReports || [];
+      setSharedBackendDocs(fetchedReports);
       setPatientDetails({
-        bloodGroup: 'O+ Positive',
-        allergies: 'Peanuts, Penicillin (mild)',
-        conditions: 'Mild Asthma, Eczema',
-        emergencyContact: 'Neha Gangwar (+91 99887 76655)'
+        bloodGroup: apptData?.patientBloodGroup || 'Not Shared',
+        allergies: apptData?.patientAllergies || 'Not Shared',
+        conditions: apptData?.reason || 'No chronic conditions shared',
+        emergencyContact: apptData?.patientPhone || 'Protected'
       });
       setLoadingPatient(false);
-    }, 100);
+    });
 
-    return () => clearTimeout(timer);
-  }, [patientId]);
+    return () => {
+      mounted = false;
+    };
+  }, [appointmentId, patientId]);
 
-  const sharedDocs = healthRecords.filter((r) => r.patientId === patientId);
+  const sharedDocs = sharedBackendDocs;
 
   const handleAddMedicine = () => {
     setMeds([...meds, { name: '', dosage: '1 tablet', frequency: 'Once daily (OD)', duration: '5 Days', instructions: 'Take after meals' }]);
@@ -121,7 +135,7 @@ export const DoctorConsultation: React.FC = () => {
       setToastMsg(
         status === 'Draft' 
           ? 'Consultation progress saved as Draft.' 
-          : '🎉 Consultation completed and digital prescription issued successfully!'
+          : 'Consultation completed and digital prescription issued successfully.'
       );
       
       setTimeout(() => {
@@ -144,54 +158,67 @@ export const DoctorConsultation: React.FC = () => {
   }
 
   return (
-    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '28px' }}>
+    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '24px' }} className="animate-fade-in">
       
       {toastMsg && <Toast message={toastMsg} onClose={() => setToastMsg('')} />}
 
-      {/* BRAND HEADER BANNER */}
-      <div style={{
-        background: 'linear-gradient(135deg, #0f766e 0%, #0d9488 50%, #10b981 100%)',
-        borderRadius: '24px',
-        padding: '32px 36px',
-        color: 'white',
-        boxShadow: '0 12px 30px -8px rgba(15, 118, 110, 0.4)',
+      {/* WORKSTATION HEADER */}
+      <div className="saas-card gold-hairline-top" style={{
+        padding: '24px 28px',
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'center',
         flexWrap: 'wrap',
-        gap: '20px'
+        gap: '16px'
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
           <button 
             onClick={() => navigate('/doctor/dashboard')}
+            aria-label="Back to dashboard"
             style={{
-              background: 'rgba(255, 255, 255, 0.2)',
-              border: '1px solid rgba(255, 255, 255, 0.4)',
-              padding: '12px',
-              borderRadius: '50%',
+              backgroundColor: 'var(--surface-raised)',
+              border: '1px solid var(--border)',
+              width: '40px',
+              height: '40px',
+              borderRadius: '10px',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: 'white',
-              backdropFilter: 'blur(8px)'
+              color: 'var(--text-main)',
+              flexShrink: 0
             }}
           >
-            <ArrowLeft size={20} />
+            <ArrowLeft size={18} />
           </button>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <h1 style={{ fontSize: '1.6rem', fontWeight: 800, color: 'white' }}>Consultation Workstation: {appt.patientName}</h1>
-              <span style={{ backgroundColor: 'rgba(255, 255, 255, 0.25)', fontSize: '0.72rem', fontWeight: 700, padding: '2px 10px', borderRadius: '12px', color: 'white' }}>📹 Live Consultation</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <h1 style={{ fontSize: '1.38rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>
+                Consultation Workstation: {appt.patientName}
+              </h1>
+              <span style={{
+                backgroundColor: 'var(--primary-light)',
+                border: '1px solid rgba(5, 150, 105, 0.25)',
+                fontSize: '0.72rem',
+                fontWeight: 700,
+                padding: '3px 10px',
+                borderRadius: '9999px',
+                color: 'var(--primary)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px'
+              }}>
+                <Stethoscope size={12} /> Active Session
+              </span>
             </div>
-            <p style={{ opacity: 0.9, fontSize: '0.88rem', marginTop: '4px' }}>
-              Patient ID: <strong>{appt.patientId}</strong> • Date: <strong>{appt.date}</strong> • Time Slot: <strong>{appt.time}</strong>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.84rem', marginTop: '4px', marginBottom: 0 }}>
+              Patient ID: <strong style={{ color: 'var(--text-main)' }}>{appt.patientId}</strong> • Date: <strong style={{ color: 'var(--text-main)' }}>{appt.date}</strong> • Time Slot: <strong style={{ color: 'var(--text-main)' }}>{appt.time}</strong>
             </p>
           </div>
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '28px' }} className="grid-2-mobile">
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '24px' }} className="grid-2-mobile tablet-stack-grid">
         
         {/* LEFT COLUMN: PATIENT CLINICAL DETAILS & SHARED RECORDS */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
@@ -211,11 +238,11 @@ export const DoctorConsultation: React.FC = () => {
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', borderBottom: '1px solid var(--border)', paddingBottom: '10px' }}>
                   <span style={{ color: 'var(--text-light)' }}>Chronic Conditions</span>
-                  <span style={{ fontWeight: 700, color: 'var(--text-dark)' }}>{patientDetails.conditions}</span>
+                  <span style={{ fontWeight: 700, color: 'var(--text-main)' }}>{patientDetails.conditions}</span>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
                   <span style={{ color: 'var(--text-light)' }}>Emergency Contact</span>
-                  <span style={{ fontWeight: 700, color: 'var(--text-dark)' }}>{patientDetails.emergencyContact}</span>
+                  <span style={{ fontWeight: 700, color: 'var(--text-main)' }}>{patientDetails.emergencyContact}</span>
                 </div>
               </div>
             ) : (
@@ -231,7 +258,7 @@ export const DoctorConsultation: React.FC = () => {
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 {sharedDocs.map((doc) => (
-                  <div key={doc.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderRadius: '12px', border: '1px solid var(--border)', backgroundColor: '#f8fafc' }}>
+                  <div key={doc.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderRadius: '12px', border: '1px solid var(--border)', backgroundColor: 'var(--surface-raised)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                       <FileText size={18} style={{ color: 'var(--primary)' }} />
                       <div>
@@ -265,21 +292,24 @@ export const DoctorConsultation: React.FC = () => {
             )}
 
             {/* CONSULTATION SUMMARY */}
-            <Card title={<div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--primary)' }}><Clipboard size={20} /><span style={{ fontWeight: 800, fontSize: '1.1rem', color: 'var(--text-dark)' }}>Clinical Consultation Summary & Diagnosis</span></div>}>
+            <Card title={<div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--primary)' }}><Clipboard size={20} /><span style={{ fontWeight: 750, fontSize: '1.05rem', color: 'var(--text-main)' }}>Clinical Consultation Summary & Diagnosis</span></div>}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <label style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-dark)' }}>Diagnosis & Clinical Assessment Notes *</label>
+                <label style={{ fontSize: '0.84rem', fontWeight: 650, color: 'var(--text-main)' }}>Diagnosis & Clinical Assessment Notes *</label>
                 <textarea
+                  className="input-textarea"
                   rows={4}
                   placeholder="Record summary of diagnosis, physical examinations, and patient advice."
                   value={summary}
                   onChange={(e) => setSummary(e.target.value)}
                   disabled={isSubmitting}
                   style={{
-                    padding: '14px',
-                    borderRadius: '14px',
+                    padding: '12px 14px',
+                    borderRadius: '10px',
                     border: '1px solid var(--border)',
+                    backgroundColor: 'var(--surface)',
+                    color: 'var(--text-main)',
                     fontFamily: 'var(--font-sans)',
-                    fontSize: '0.92rem',
+                    fontSize: '0.9rem',
                     outline: 'none',
                     width: '100%',
                     resize: 'vertical'
@@ -291,33 +321,33 @@ export const DoctorConsultation: React.FC = () => {
 
             {/* PRESCRIPTION COMPOSER */}
             <Card 
-              title={<div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--primary)' }}><Pill size={20} /><span style={{ fontWeight: 800, fontSize: '1.1rem', color: 'var(--text-dark)' }}>Prescription Composer & Drug Catalog</span></div>}
+              title={<div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--primary)' }}><Pill size={20} /><span style={{ fontWeight: 750, fontSize: '1.05rem', color: 'var(--text-main)' }}>Prescription Composer & Drug Catalog</span></div>}
               headerAction={
-                <Button type="button" variant="outline" onClick={handleAddMedicine} style={{ height: '36px', fontSize: '0.8rem', borderRadius: '10px', fontWeight: 800 }}>
+                <Button type="button" variant="outline" size="sm" onClick={handleAddMedicine}>
                   <Plus size={14} />
                   Add Medicine Line
                 </Button>
               }
             >
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
                 
                 {/* QUICK DRUG SEARCH BADGES */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', backgroundColor: '#f0fdfa', padding: '14px 18px', borderRadius: '16px', border: '1px solid #99f6e4' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', fontWeight: 800, color: '#0f766e', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', backgroundColor: 'var(--primary-light)', padding: '14px 16px', borderRadius: '12px', border: '1px solid rgba(5, 150, 105, 0.2)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.74rem', fontWeight: 800, color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                     <Sparkles size={14} /> 1-Click Common Drug Autofill
                   </div>
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '2px' }}>
                     {PRODUCT_SUGGESTIONS.slice(0, 6).map((drug) => (
                       <button
                         key={drug}
                         type="button"
                         onClick={() => handleQuickAddMed(drug)}
                         style={{
-                          backgroundColor: 'white',
-                          color: '#0f766e',
-                          border: '1px solid #0d9488',
-                          borderRadius: '20px',
-                          padding: '4px 12px',
+                          backgroundColor: 'var(--surface)',
+                          color: 'var(--primary)',
+                          border: '1px solid rgba(5, 150, 105, 0.3)',
+                          borderRadius: '9999px',
+                          padding: '5px 12px',
                           fontSize: '0.75rem',
                           fontWeight: 700,
                           cursor: 'pointer',
@@ -337,9 +367,9 @@ export const DoctorConsultation: React.FC = () => {
                     key={idx}
                     style={{
                       border: '1px solid var(--border)',
-                      borderRadius: '16px',
+                      borderRadius: '14px',
                       padding: '18px',
-                      backgroundColor: 'white',
+                      backgroundColor: 'var(--surface-raised)',
                       display: 'flex',
                       flexDirection: 'column',
                       gap: '14px',
@@ -354,20 +384,20 @@ export const DoctorConsultation: React.FC = () => {
                           position: 'absolute',
                           top: '14px',
                           right: '14px',
-                          background: '#fef2f2',
-                          border: '1px solid #fecaca',
+                          background: 'var(--error-light)',
+                          border: '1px solid rgba(239, 68, 68, 0.3)',
                           borderRadius: '8px',
                           padding: '6px',
-                          color: '#dc2626',
+                          color: 'var(--error)',
                           cursor: 'pointer',
                           zIndex: 10
                         }}
                       >
-                        <Trash2 size={16} />
+                        <Trash2 size={15} />
                       </button>
                     )}
 
-                    <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr', gap: '14px', position: 'relative' }} className="grid-2-mobile">
+                    <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr', gap: '14px', position: 'relative' }} className="grid-2-mobile tablet-grid-2">
                       
                       <div style={{ position: 'relative' }}>
                         <Input 
@@ -386,10 +416,10 @@ export const DoctorConsultation: React.FC = () => {
                             top: '100%',
                             left: 0,
                             right: 0,
-                            backgroundColor: 'white',
+                            backgroundColor: 'var(--surface)',
                             border: '1px solid var(--border)',
                             borderRadius: '12px',
-                            boxShadow: '0 10px 25px rgba(0,0,0,0.15)',
+                            boxShadow: 'var(--shadow-lg)',
                             zIndex: 100,
                             maxHeight: '200px',
                             overflowY: 'auto',
@@ -405,12 +435,14 @@ export const DoctorConsultation: React.FC = () => {
                                   padding: '10px 14px',
                                   fontSize: '0.84rem',
                                   cursor: 'pointer',
-                                  borderBottom: '1px solid #f1f5f9'
+                                  color: 'var(--text-main)',
+                                  borderBottom: '1px solid var(--border)'
                                 }}
-                                onMouseOver={(e) => e.currentTarget.style.backgroundColor = '#f0fdfa'}
-                                onMouseOut={(e) => e.currentTarget.style.backgroundColor = 'white'}
+                                onMouseOver={(e) => e.currentTarget.style.backgroundColor = 'var(--primary-light)'}
+                                onMouseOut={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
                               >
-                                💊 <strong>{name}</strong>
+                                <Pill size={13} style={{ display: 'inline', verticalAlign: 'middle', marginRight: '6px', color: 'var(--primary)' }} />
+                                <strong>{name}</strong>
                               </div>
                             ))}
                           </div>
@@ -427,7 +459,7 @@ export const DoctorConsultation: React.FC = () => {
                         />
                         <div style={{ display: 'flex', gap: '4px', marginTop: '4px', flexWrap: 'wrap' }}>
                           {DOSAGE_PRESETS.slice(0, 2).map((d) => (
-                            <span key={d} onClick={() => handleMedChange(idx, 'dosage', d)} style={{ fontSize: '0.68rem', backgroundColor: '#f1f5f9', padding: '2px 6px', borderRadius: '6px', cursor: 'pointer', color: 'var(--text-muted)' }}>
+                            <span key={d} onClick={() => handleMedChange(idx, 'dosage', d)} style={{ fontSize: '0.68rem', backgroundColor: 'var(--surface)', border: '1px solid var(--border)', padding: '2px 7px', borderRadius: '6px', cursor: 'pointer', color: 'var(--text-muted)' }}>
                               {d}
                             </span>
                           ))}
@@ -444,7 +476,7 @@ export const DoctorConsultation: React.FC = () => {
                         />
                         <div style={{ display: 'flex', gap: '4px', marginTop: '4px', flexWrap: 'wrap' }}>
                           {FREQUENCY_PRESETS.slice(0, 2).map((f) => (
-                            <span key={f} onClick={() => handleMedChange(idx, 'frequency', f)} style={{ fontSize: '0.68rem', backgroundColor: '#f1f5f9', padding: '2px 6px', borderRadius: '6px', cursor: 'pointer', color: 'var(--text-muted)' }}>
+                            <span key={f} onClick={() => handleMedChange(idx, 'frequency', f)} style={{ fontSize: '0.68rem', backgroundColor: 'var(--surface)', border: '1px solid var(--border)', padding: '2px 7px', borderRadius: '6px', cursor: 'pointer', color: 'var(--text-muted)' }}>
                               {f.split(' ')[0]}
                             </span>
                           ))}
@@ -461,7 +493,7 @@ export const DoctorConsultation: React.FC = () => {
                         />
                         <div style={{ display: 'flex', gap: '4px', marginTop: '4px', flexWrap: 'wrap' }}>
                           {DURATION_PRESETS.slice(0, 2).map((dur) => (
-                            <span key={dur} onClick={() => handleMedChange(idx, 'duration', dur)} style={{ fontSize: '0.68rem', backgroundColor: '#f1f5f9', padding: '2px 6px', borderRadius: '6px', cursor: 'pointer', color: 'var(--text-muted)' }}>
+                            <span key={dur} onClick={() => handleMedChange(idx, 'duration', dur)} style={{ fontSize: '0.68rem', backgroundColor: 'var(--surface)', border: '1px solid var(--border)', padding: '2px 7px', borderRadius: '6px', cursor: 'pointer', color: 'var(--text-muted)' }}>
                               {dur}
                             </span>
                           ))}
@@ -498,15 +530,15 @@ export const DoctorConsultation: React.FC = () => {
               </div>
             </Card>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '16px' }}>
-              <Button type="button" variant="outline" onClick={() => navigate('/doctor/dashboard')} disabled={isSubmitting} style={{ borderRadius: '12px', padding: '12px 24px', fontWeight: 700 }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', flexWrap: 'wrap' }}>
+              <Button type="button" variant="outline" onClick={() => navigate('/doctor/dashboard')} disabled={isSubmitting}>
                 Discard
               </Button>
               <Button 
                 type="button" 
+                variant="outline"
                 onClick={(e) => handleCompleteSubmit(e, 'Draft')} 
                 disabled={isSubmitting}
-                style={{ backgroundColor: 'white', color: 'var(--text-dark)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px 24px', fontWeight: 800 }}
               >
                 Save as Draft
               </Button>
@@ -514,7 +546,7 @@ export const DoctorConsultation: React.FC = () => {
                 type="button" 
                 onClick={(e) => handleCompleteSubmit(e, 'Issued')} 
                 isLoading={isSubmitting}
-                style={{ borderRadius: '12px', padding: '12px 32px', fontWeight: 800, backgroundColor: 'var(--primary)', boxShadow: '0 4px 14px rgba(15, 118, 110, 0.3)' }}
+                size="lg"
               >
                 Issue Digital Prescription
               </Button>
@@ -526,10 +558,10 @@ export const DoctorConsultation: React.FC = () => {
 
       </div>
 
-      <div style={{ display: 'flex', gap: '12px', alignItems: 'center', backgroundColor: '#f0fdfa', padding: '18px 24px', borderRadius: '16px', border: '1px solid #99f6e4' }}>
-        <ShieldCheck size={24} style={{ color: '#0d9488', flexShrink: 0 }} />
-        <span style={{ fontSize: '0.84rem', color: '#115e59' }}>
-          <strong>Prescription Integrity Standard:</strong> Completing this session signs the prescription digitally with your clinical credentials and dispatches the record to the patient and database securely.
+      <div className="saas-card" style={{ display: 'flex', gap: '12px', alignItems: 'center', padding: '16px 20px', borderLeft: '3px solid var(--gold)' }}>
+        <ShieldCheck size={20} style={{ color: 'var(--primary)', flexShrink: 0 }} />
+        <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+          <strong style={{ color: 'var(--text-main)' }}>Prescription Integrity Standard:</strong> Completing this session signs the prescription digitally with your clinical credentials and dispatches the record to the patient and database securely.
         </span>
       </div>
 

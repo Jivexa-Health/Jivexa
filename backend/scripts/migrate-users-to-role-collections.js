@@ -10,10 +10,13 @@
  *   node backend/scripts/migrate-users-to-role-collections.js --apply    # Apply idempotent creation
  */
 
+const crypto = require('crypto');
 const mongoose = require('mongoose');
 const config = require('../src/config/env');
 const { connectDB, isDatabaseConnected, disconnectDB } = require('../src/config/db');
 const { MongoDb } = require('../src/services/mongoDbService');
+
+const generateBackfillUserId = () => `JIV-USER-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
 
 const runIdentityMigration = async ({ dryRun = true } = {}) => {
   const report = {
@@ -30,6 +33,7 @@ const runIdentityMigration = async ({ dryRun = true } = {}) => {
     patientsSkippedExisting: 0,
     doctorsCreated: 0,
     doctorsSkippedExisting: 0,
+    usersIdentityBackfilled: 0,
     appointmentsLinked: 0
   };
 
@@ -87,10 +91,43 @@ const runIdentityMigration = async ({ dryRun = true } = {}) => {
   const patientByUserId = new Map((existingPatients || []).map((p) => [String(p.userId), p]));
   const doctorByUserId = new Map((existingDoctors || []).map((d) => [String(d.userId), d]));
 
+  const duplicateEmailSet = new Set(report.duplicateEmails.map((d) => d.email));
+
   for (const u of allUsers || []) {
     const uid = String(u._id || u.id);
     const role = String(u.role || '').trim().toUpperCase();
+    const cleanEmail = String(u.email || '').trim().toLowerCase();
     const hasDoctorCreds = Boolean(u.professionalDetails?.nmcRegistrationNumber || u.doctorVerification?.status);
+
+    // Idempotently backfill missing userId, normalizedEmail, roles[], roleStatuses (skip email normalization if email is duplicated so Admin resolves conflict manually)
+    const needsIdentityPatch =
+      !u.userId ||
+      (!u.normalizedEmail && cleanEmail && !duplicateEmailSet.has(cleanEmail)) ||
+      !Array.isArray(u.roles) ||
+      u.roles.length === 0 ||
+      !u.roleStatuses;
+    if (needsIdentityPatch) {
+      if (!dryRun) {
+        const loadedUser = await MongoDb.users.findById(uid);
+        if (loadedUser) {
+          if (!loadedUser.userId) loadedUser.userId = generateBackfillUserId();
+          if (!loadedUser.normalizedEmail && cleanEmail && !duplicateEmailSet.has(cleanEmail)) {
+            loadedUser.normalizedEmail = cleanEmail;
+          }
+          if (!Array.isArray(loadedUser.roles) || loadedUser.roles.length === 0) {
+            loadedUser.roles = [role || 'PATIENT'];
+          }
+          if (!loadedUser.roleStatuses) {
+            loadedUser.roleStatuses = {
+              [role || 'PATIENT']:
+                role === 'DOCTOR' ? (loadedUser.doctorVerification?.status || 'PENDING') : 'ACTIVE'
+            };
+          }
+          await loadedUser.save().catch(() => {});
+        }
+      }
+      report.usersIdentityBackfilled++;
+    }
 
     if (role === 'ADMIN' || role === 'PHARMACY' || role === 'AMBULANCE_PARTNER') {
       continue;

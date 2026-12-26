@@ -55,7 +55,7 @@ export const PatientAmbulanceBooking: React.FC = () => {
     setIsBooking(false);
 
     if (res.success) {
-      setToastMsg(`⚡ Emergency ${selectedType} Ambulance Dispatched! Driver is en route.`);
+      setToastMsg(`Emergency ${selectedType} Ambulance Dispatched! Driver is en route.`);
     }
   };
 

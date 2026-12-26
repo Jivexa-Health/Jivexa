@@ -86,6 +86,10 @@ footer {
   color: var(--text-main) !important;
 }
 
+[data-theme='dark'] header a.nav-pill-link {
+  color: var(--text-main);
+}
+
 [data-theme='dark'] [style*="color: #475569"],
 [data-theme='dark'] [style*="color: '#475569'"],
 [data-theme='dark'] [style*="color: #64748b"],
@@ -191,12 +195,234 @@ a:hover {
   to { opacity: 1; transform: translateY(0); }
 }
 
+@keyframes floatGentle {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-6px); }
+}
+
 .animate-fade-in {
   animation: fadeIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-pulse-glow {
   animation: pulseGlow 2.5s infinite ease-in-out;
+}
+
+/* ─── Premium Healthcare SaaS Utilities (Stripe / Linear / Apple Health) ───── */
+h1, h2, h3, h4, .font-display {
+  font-family: var(--font-display, 'Plus Jakarta Sans', 'Outfit', var(--font-sans));
+  letter-spacing: -0.025em;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.saas-card {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-saas);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 0.18s ease;
+}
+
+.saas-card-interactive:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-saas-hover);
+  border-color: rgba(5, 150, 105, 0.32);
+}
+
+.saas-panel {
+  background-color: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.saas-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background-color: var(--surface);
+}
+
+.saas-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  text-align: left;
+}
+
+.saas-table th {
+  padding: 12px 16px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  background-color: var(--surface-raised);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.saas-table td {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-main);
+  vertical-align: middle;
+}
+
+.saas-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.saas-table tbody tr {
+  transition: background-color 0.14s ease;
+}
+
+.saas-table tbody tr:hover {
+  background-color: var(--surface-raised);
+}
+
+@keyframes skeletonShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(90deg, var(--surface-raised) 25%, var(--border) 50%, var(--surface-raised) 75%);
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1.6s ease-in-out infinite;
+}
+
+.input:focus,
+.select:focus,
+textarea.input-textarea:focus {
+  border-color: var(--primary) !important;
+  box-shadow: 0 0 0 3px var(--ring-focus) !important;
+}
+
+.input-error:focus,
+.select-error:focus {
+  border-color: var(--error) !important;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.18) !important;
+}
+
+.saas-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.03);
+}
+
+.saas-btn:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.gold-accent-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 9999px;
+  background-color: var(--gold-light);
+  color: var(--gold-deep);
+  border: 1px solid var(--gold-border);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.gold-hairline-top {
+  position: relative;
+  overflow: hidden;
+}
+
+.gold-hairline-top::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--gradient-gold-rule);
+}
+
+.nav-pill-link {
+  padding: 7px 12px;
+  border-radius: 10px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  transition: color 0.18s ease, background-color 0.18s ease;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.nav-pill-link:hover {
+  color: var(--primary);
+  background-color: var(--primary-light);
+}
+
+.nav-pill-link.active {
+  color: var(--primary-dark);
+  background-color: var(--primary-light);
+  font-weight: 700;
+}
+
+.tab-pill-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px;
+  background-color: var(--surface-raised, #f1f5f9);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.tab-pill-btn {
+  padding: 9px 16px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-weight: 700;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  white-space: nowrap;
+}
+
+.tab-pill-btn:hover {
+  color: var(--text-main);
+}
+
+.tab-pill-btn.active {
+  background-color: var(--surface);
+  color: var(--primary);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+}
+
+@media (max-width: 1024px) {
+  .tablet-stack-grid {
+    grid-template-columns: 1fr !important;
+  }
+  .tablet-grid-2 {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .tablet-grid-2 {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in, .animate-pulse-glow, .saas-card {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
 /* 7. Grid & Responsive Layout Utilities */
@@ -233,7 +459,12 @@ a:hover {
   .grid-3-mobile,
   .grid-4-mobile,
   .grid-5-mobile {
-    grid-template-columns: 1fr !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .grid-1-mobile > *,
+  .grid-2-mobile > *,
+  .grid-3-mobile > * {
+    min-width: 0;
   }
   .flex-col-mobile {
     flex-direction: column !important;

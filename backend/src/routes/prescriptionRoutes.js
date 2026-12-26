@@ -6,14 +6,14 @@ const {
   getPrescriptionById,
   updatePrescription
 } = require('../controllers/prescriptionController');
-const { protect } = require('../middleware/authMiddleware');
+const { protect, authorize } = require('../middleware/authMiddleware');
 
 // All prescription routes require authentication
 router.use(protect);
 
-router.post('/', createPrescription);
-router.get('/', getPrescriptions);
-router.get('/:id', getPrescriptionById);
-router.patch('/:id', updatePrescription);
+router.post('/', authorize('DOCTOR', 'ADMIN'), createPrescription);
+router.get('/', authorize('PATIENT', 'DOCTOR', 'ADMIN'), getPrescriptions);
+router.get('/:id', authorize('PATIENT', 'DOCTOR', 'ADMIN'), getPrescriptionById);
+router.patch('/:id', authorize('DOCTOR', 'ADMIN'), updatePrescription);
 
 module.exports = router;

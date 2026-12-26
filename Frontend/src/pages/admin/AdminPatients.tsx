@@ -108,62 +108,62 @@ export const AdminPatients: React.FC = () => {
         </div>
       </Card>
 
-      <Card style={{ padding: 0, borderRadius: '18px', overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem', textAlign: 'left' }}>
+      <Card style={{ padding: 0, borderRadius: '16px', overflowX: 'auto' }}>
+        <table className="saas-table">
           <thead>
-            <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569' }}>
-              <th style={{ padding: '12px 16px' }}>Patient Name</th>
-              <th style={{ padding: '12px 16px' }}>Contact</th>
-              <th style={{ padding: '12px 16px' }}>JHID Status</th>
-              <th style={{ padding: '12px 16px' }}>Appointments</th>
-              <th style={{ padding: '12px 16px' }}>Account Status</th>
-              <th style={{ padding: '12px 16px' }}>Actions</th>
+            <tr>
+              <th>Patient Name</th>
+              <th>Contact</th>
+              <th>JHID Status</th>
+              <th>Appointments</th>
+              <th>Account Status</th>
+              <th>Actions</th>
             </tr>
           </thead>
           <tbody>
             {isLoading ? (
-              <tr><td colSpan={6} style={{ padding: '28px', textAlign: 'center', color: '#64748b' }}>Loading patients...</td></tr>
+              <tr><td colSpan={6} style={{ padding: '28px', textAlign: 'center', color: 'var(--text-muted)' }}>Loading patients...</td></tr>
             ) : patients.length === 0 ? (
               <tr>
-                <td colSpan={6} style={{ padding: '36px', textAlign: 'center', color: '#64748b' }}>
+                <td colSpan={6} style={{ padding: '36px', textAlign: 'center', color: 'var(--text-muted)' }}>
                   <Users size={30} style={{ margin: '0 auto 8px auto', opacity: 0.5 }} />
                   <div>No patient records matched your filter.</div>
                 </td>
               </tr>
             ) : (
               patients.map((p) => (
-                <tr key={p.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                  <td style={{ padding: '12px 16px' }}>
-                    <div style={{ fontWeight: 700, color: '#0f172a' }}>{p.name}</div>
-                    <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{p.roleId || p.id.slice(0, 10)}</div>
+                <tr key={p.id}>
+                  <td>
+                    <div style={{ fontWeight: 700, color: 'var(--text-main)' }}>{p.name}</div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{p.roleId || p.id.slice(0, 10)}</div>
                   </td>
-                  <td style={{ padding: '12px 16px' }}>
+                  <td>
                     <div>{p.email}</div>
-                    <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{p.phone || 'No phone'}</div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{p.phone || 'No phone'}</div>
                   </td>
-                  <td style={{ padding: '12px 16px' }}>
+                  <td>
                     {p.healthId ? (
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.76rem', fontWeight: 700, color: '#047857', backgroundColor: '#ecfdf5', padding: '3px 8px', borderRadius: '8px' }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.76rem', fontWeight: 700, color: 'var(--primary)', backgroundColor: 'var(--primary-light)', padding: '3px 9px', borderRadius: '8px' }}>
                         <ShieldCheck size={13} /> {p.healthId}
                       </span>
                     ) : (
-                      <span style={{ fontSize: '0.76rem', color: '#64748b' }}>Unassigned</span>
+                      <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>Unassigned</span>
                     )}
                   </td>
-                  <td style={{ padding: '12px 16px', fontWeight: 700 }}>{p.appointmentsCount}</td>
-                  <td style={{ padding: '12px 16px' }}>
+                  <td style={{ fontWeight: 700 }}>{p.appointmentsCount}</td>
+                  <td>
                     <span style={{
                       fontSize: '0.74rem',
                       fontWeight: 800,
                       padding: '3px 9px',
-                      borderRadius: '10px',
-                      backgroundColor: p.status === 'Active' ? '#ecfdf5' : '#fef2f2',
-                      color: p.status === 'Active' ? '#047857' : '#b91c1c'
+                      borderRadius: '9999px',
+                      backgroundColor: p.status === 'Active' ? 'var(--primary-light)' : 'var(--error-light)',
+                      color: p.status === 'Active' ? 'var(--primary)' : 'var(--error)'
                     }}>
                       {p.status}
                     </span>
                   </td>
-                  <td style={{ padding: '12px 16px' }}>
+                  <td>
                     <div style={{ display: 'flex', gap: '8px' }}>
                       <Button size="sm" variant="outline" onClick={() => handleViewDetail(p.id)}>
                         <Eye size={13} /> Profile

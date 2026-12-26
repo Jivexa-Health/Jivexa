@@ -19,7 +19,7 @@ const {
   deleteConversation,
   clearAllConversations
 } = require('../controllers/aiController');
-const { protect, optionalProtect } = require('../middleware/authMiddleware');
+const { protect, optionalProtect, authorize } = require('../middleware/authMiddleware');
 
 // Streaming SSE Chat Endpoint (identifies user if authenticated, supports reportContext)
 router.post('/chat', optionalProtect, handleChatRequest);
@@ -32,11 +32,11 @@ router.post('/analyze-report', optionalProtect, handleAnalyzeReport);
 // Token Usage & Subscription Status
 router.get('/usage', optionalProtect, getUserUsageStats);
 
-// Upgrade to Pro Subscription
-router.post('/upgrade', optionalProtect, upgradeUserPro);
+// Upgrade to Pro Subscription (Authenticated user only)
+router.post('/upgrade', protect, upgradeUserPro);
 
 // Admin Metrics & Monitoring
-router.get('/metrics', getAdminAiMetrics);
+router.get('/metrics', protect, authorize('ADMIN'), getAdminAiMetrics);
 
 // Persistent Conversation History Endpoints (Protected by Auth)
 router.get('/conversations', protect, getConversations);

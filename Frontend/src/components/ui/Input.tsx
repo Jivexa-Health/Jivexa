@@ -25,7 +25,7 @@ export const Input: React.FC<InputProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '100%' }}>
-      {label && <label style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-main)', letterSpacing: '-0.01em' }}>{label}</label>}
+      {label && <label style={{ fontSize: '0.84rem', fontWeight: 650, color: 'var(--text-main)', letterSpacing: '-0.01em' }}>{label}</label>}
       <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
         {icon && <span style={{ position: 'absolute', left: '14px', color: 'var(--text-light)', display: 'flex', pointerEvents: 'none', zIndex: 1 }}>{icon}</span>}
         
@@ -34,21 +34,21 @@ export const Input: React.FC<InputProps> = ({
           className={`input ${error ? 'input-error' : ''} ${className}`}
           style={{
             width: '100%',
-            height: '44px',
+            height: '42px',
             paddingLeft: icon ? '42px' : '14px',
             paddingRight: isPasswordField ? '42px' : '14px',
-            paddingTop: '10px',
-            paddingBottom: '10px',
+            paddingTop: '8px',
+            paddingBottom: '8px',
             borderRadius: '10px',
             border: error ? '1.5px solid var(--error)' : '1px solid var(--border)',
-            fontSize: '0.92rem',
+            fontSize: '0.9rem',
             fontFamily: 'var(--font-sans)',
             backgroundColor: 'var(--surface)',
             color: 'var(--text-main)',
             outline: 'none',
             boxSizing: 'border-box',
             transition: 'border-color 0.18s ease, box-shadow 0.18s ease',
-            boxShadow: 'var(--shadow-sm)',
+            boxShadow: '0 1px 2px rgba(15, 23, 42, 0.03)',
             ...style,
           }}
           {...props}

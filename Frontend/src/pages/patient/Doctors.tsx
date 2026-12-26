@@ -9,6 +9,7 @@ import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { Modal } from '../../components/ui/Modal';
+import { Skeleton } from '../../components/ui/Skeleton';
 import {
   Search, MapPin, Clock, Building2, CheckCircle2,
   Stethoscope, RefreshCw, AlertCircle, Calendar, Navigation,
@@ -296,58 +297,46 @@ export const DoctorDiscovery: React.FC = () => {
   };
 
   return (
-    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '24px' }}>
+    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '24px' }} className="animate-fade-in">
       {/* HEADER BANNER */}
       <div
+        className="saas-card gold-hairline-top"
         style={{
-          background: 'linear-gradient(135deg, #0f766e 0%, #0d9488 50%, #10b981 100%)',
-          borderRadius: '20px',
-          padding: '28px 32px',
-          color: 'white',
-          boxShadow: '0 10px 26px -8px rgba(15, 118, 110, 0.35)',
+          padding: '24px 28px',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: '20px'
+          gap: '18px'
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '18px' }}>
           <div
             style={{
-              width: '58px',
-              height: '58px',
-              borderRadius: '16px',
-              backgroundColor: 'rgba(255, 255, 255, 0.2)',
-              border: '1px solid rgba(255, 255, 255, 0.35)',
+              width: '54px',
+              height: '54px',
+              borderRadius: '14px',
+              backgroundColor: 'var(--primary-light)',
+              border: '1px solid var(--gold-border)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: 'white',
+              color: 'var(--primary)',
               flexShrink: 0
             }}
           >
-            <Stethoscope size={28} />
+            <Stethoscope size={26} />
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <h1 style={{ fontSize: '1.5rem', fontWeight: 800, color: 'white', margin: 0 }}>
+              <h1 style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>
                 Find My Doctor
               </h1>
-              <span
-                style={{
-                  backgroundColor: 'rgba(255, 255, 255, 0.22)',
-                  fontSize: '0.72rem',
-                  fontWeight: 700,
-                  padding: '3px 10px',
-                  borderRadius: '12px',
-                  color: 'white'
-                }}
-              >
+              <span className="gold-accent-pill" style={{ fontSize: '0.7rem' }}>
                 GPS Location-Aware Discovery
               </span>
             </div>
-            <p style={{ opacity: 0.92, fontSize: '0.88rem', marginTop: '4px', marginBottom: 0 }}>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.86rem', marginTop: '5px', marginBottom: 0 }}>
               Discover approved medical practitioners near your location, check distances, and book verified consultation slots.
             </p>
           </div>
@@ -356,17 +345,6 @@ export const DoctorDiscovery: React.FC = () => {
         <Button
           variant="outline"
           onClick={() => navigate('/patient/appointments')}
-          style={{
-            backgroundColor: 'white',
-            color: '#0f766e',
-            border: 'none',
-            borderRadius: '12px',
-            padding: '10px 18px',
-            fontWeight: 800,
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px'
-          }}
         >
           <Calendar size={16} />
           My Appointments
@@ -374,7 +352,7 @@ export const DoctorDiscovery: React.FC = () => {
       </div>
 
       {/* LOCATION SELECTOR & GPS CONTROL BAR */}
-      <Card style={{ borderRadius: '18px', padding: '16px 20px', border: '1px solid #99f6e4', backgroundColor: 'var(--secondary-light)' }}>
+      <Card style={{ borderRadius: '16px', padding: '16px 20px', border: '1px solid rgba(5, 150, 105, 0.25)', backgroundColor: 'var(--secondary-light)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
             <div
@@ -382,8 +360,9 @@ export const DoctorDiscovery: React.FC = () => {
                 width: '40px',
                 height: '40px',
                 borderRadius: '12px',
-                backgroundColor: gpsError ? '#fef3c7' : '#ccfbf1',
-                color: gpsError ? '#b45309' : '#0f766e',
+                backgroundColor: gpsError ? 'var(--gold-light)' : 'var(--primary-light)',
+                color: gpsError ? 'var(--gold-deep)' : 'var(--primary)',
+                border: '1px solid rgba(5, 150, 105, 0.2)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -539,25 +518,37 @@ export const DoctorDiscovery: React.FC = () => {
 
       {/* LOADING STATE */}
       {(isLoading || isLocating) && (
-        <Card style={{ padding: '48px 24px', textAlign: 'center', borderRadius: '20px' }}>
-          <RefreshCw size={28} className="animate-spin" style={{ color: 'var(--primary)', margin: '0 auto 12px auto' }} />
-          <p style={{ color: 'var(--text-muted)', fontSize: '0.92rem', fontWeight: 600, margin: 0 }}>
-            {isLocating
-              ? 'Detecting your live GPS location...'
-              : `Scanning verified doctors near ${location.label}...`}
-          </p>
-        </Card>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '20px' }}>
+          {[1, 2, 3].map((i) => (
+            <Card key={i} style={{ padding: '22px', borderRadius: '18px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              <div style={{ display: 'flex', gap: '14px', alignItems: 'center' }}>
+                <Skeleton width="62px" height="62px" borderRadius="16px" />
+                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <Skeleton width="65%" height="18px" />
+                  <Skeleton width="45%" height="14px" />
+                  <Skeleton width="55%" height="12px" />
+                </div>
+              </div>
+              <Skeleton width="100%" height="14px" />
+              <Skeleton width="80%" height="14px" />
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '12px', borderTop: '1px solid var(--border)' }}>
+                <Skeleton width="90px" height="24px" />
+                <Skeleton width="120px" height="38px" borderRadius="12px" />
+              </div>
+            </Card>
+          ))}
+        </div>
       )}
 
       {/* ERROR STATE */}
       {!isLoading && !isLocating && errorMsg && (
-        <Card style={{ padding: '32px 24px', textAlign: 'center', borderRadius: '20px', border: '1px solid #fecaca', backgroundColor: '#fef2f2' }}>
-          <AlertCircle size={32} style={{ color: '#dc2626', margin: '0 auto 10px auto' }} />
-          <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#991b1b', margin: '0 0 6px 0' }}>
+        <Card style={{ padding: '32px 24px', textAlign: 'center', borderRadius: '18px', border: '1px solid rgba(239, 68, 68, 0.35)', backgroundColor: 'var(--error-light)' }}>
+          <AlertCircle size={32} style={{ color: 'var(--error)', margin: '0 auto 10px auto' }} />
+          <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--error)', margin: '0 0 6px 0' }}>
             Unable to load nearby doctors
           </h3>
-          <p style={{ fontSize: '0.86rem', color: '#b91c1c', margin: '0 0 16px 0' }}>{errorMsg}</p>
-          <Button onClick={loadDoctors} style={{ borderRadius: '12px' }}>
+          <p style={{ fontSize: '0.86rem', color: 'var(--text-main)', margin: '0 0 16px 0' }}>{errorMsg}</p>
+          <Button onClick={loadDoctors}>
             Try Again
           </Button>
         </Card>
@@ -605,19 +596,18 @@ export const DoctorDiscovery: React.FC = () => {
 
       {/* DOCTORS CARDS GRID */}
       {!isLoading && !isLocating && !errorMsg && filteredDoctors.length > 0 && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: '20px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '20px' }}>
           {filteredDoctors.map((doc) => (
             <Card
               key={doc.id}
+              hoverable
               style={{
-                borderRadius: '20px',
-                border: '1px solid var(--border)',
+                borderRadius: '18px',
                 padding: '22px',
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'space-between',
-                gap: '16px',
-                boxShadow: 'var(--shadow-sm)'
+                gap: '16px'
               }}
             >
               <div>
@@ -664,7 +654,7 @@ export const DoctorDiscovery: React.FC = () => {
                         color: 'white',
                         borderRadius: '50%',
                         padding: '3px',
-                        border: '2px solid white'
+                        border: '2px solid var(--surface)'
                       }}
                     >
                       <CheckCircle2 size={13} />
@@ -679,13 +669,13 @@ export const DoctorDiscovery: React.FC = () => {
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                         <span
                           style={{
-                            backgroundColor: '#ecfdf5',
-                            color: '#047857',
-                            border: '1px solid #a7f3d0',
+                            backgroundColor: 'var(--primary-light)',
+                            color: 'var(--primary-dark)',
+                            border: '1px solid var(--border-brand)',
                             fontSize: '0.68rem',
                             fontWeight: 800,
                             padding: '2px 8px',
-                            borderRadius: '10px',
+                            borderRadius: '9999px',
                             whiteSpace: 'nowrap',
                             display: 'inline-flex',
                             alignItems: 'center',

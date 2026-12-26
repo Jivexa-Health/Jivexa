@@ -24,16 +24,16 @@ export const Button: React.FC<ButtonProps> = ({
       case 'secondary':
         return {
           backgroundColor: 'var(--primary-light)',
-          color: 'var(--primary)',
-          border: '1px solid rgba(5, 150, 105, 0.25)',
+          color: 'var(--primary-dark)',
+          border: '1px solid rgba(5, 150, 105, 0.24)',
           boxShadow: 'none',
         };
       case 'outline':
         return {
-          backgroundColor: 'transparent',
+          backgroundColor: 'var(--surface)',
           color: 'var(--text-main)',
           border: '1px solid var(--border)',
-          boxShadow: 'var(--shadow-sm)',
+          boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
         };
       case 'ghost':
       case 'text':
@@ -41,25 +41,25 @@ export const Button: React.FC<ButtonProps> = ({
           backgroundColor: 'transparent',
           color: 'var(--primary)',
           border: '1px solid transparent',
-          padding: '0 8px',
+          padding: '0 10px',
           height: 'auto',
           minHeight: '36px',
           boxShadow: 'none',
         };
       case 'danger':
         return {
-          background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)',
+          backgroundColor: '#dc2626',
           color: 'white',
-          border: 'none',
-          boxShadow: '0 2px 8px -1px rgba(239, 68, 68, 0.35)',
+          border: '1px solid #b91c1c',
+          boxShadow: '0 1px 2px rgba(220, 38, 38, 0.2)',
         };
       case 'primary':
       default:
         return {
-          background: 'linear-gradient(135deg, #059669 0%, #047857 100%)',
+          background: 'var(--gradient-brand)',
           color: 'white',
-          border: 'none',
-          boxShadow: '0 2px 8px -1px rgba(5, 150, 105, 0.35)',
+          border: '1px solid rgba(6, 95, 70, 0.2)',
+          boxShadow: '0 1px 2px rgba(5, 150, 105, 0.2), 0 4px 12px -2px rgba(5, 150, 105, 0.24)',
         };
     }
   };
@@ -67,12 +67,12 @@ export const Button: React.FC<ButtonProps> = ({
   const getSizeStyles = (): React.CSSProperties => {
     switch (size) {
       case 'sm':
-        return { padding: '6px 14px', fontSize: '0.82rem', height: '34px', borderRadius: 'var(--radius-sm)' };
+        return { padding: '6px 13px', fontSize: '0.82rem', height: '34px', borderRadius: '9px' };
       case 'lg':
-        return { padding: '14px 28px', fontSize: '1rem', height: '50px', borderRadius: 'var(--radius-md)' };
+        return { padding: '13px 26px', fontSize: '0.98rem', height: '48px', borderRadius: '12px' };
       case 'md':
       default:
-        return { padding: '10px 20px', fontSize: '0.92rem', height: '42px', borderRadius: 'var(--radius-md)' };
+        return { padding: '9px 18px', fontSize: '0.89rem', height: '40px', borderRadius: '10px' };
     }
   };
 
@@ -81,13 +81,13 @@ export const Button: React.FC<ButtonProps> = ({
     alignItems: 'center',
     justifyContent: 'center',
     gap: '8px',
-    fontWeight: 700,
+    fontWeight: 650,
     letterSpacing: '-0.01em',
     whiteSpace: 'nowrap',
     lineHeight: 1,
     cursor: disabled || isLoading ? 'not-allowed' : 'pointer',
-    opacity: disabled || isLoading ? 0.65 : 1,
-    transition: 'all 0.18s cubic-bezier(0.4, 0, 0.2, 1)',
+    opacity: disabled || isLoading ? 0.62 : 1,
+    transition: 'transform 0.15s ease, box-shadow 0.18s ease, background-color 0.18s ease, border-color 0.18s ease, filter 0.15s ease',
     width: fullWidth ? '100%' : 'auto',
     fontFamily: 'var(--font-sans)',
     boxSizing: 'border-box',
@@ -99,7 +99,7 @@ export const Button: React.FC<ButtonProps> = ({
 
   return (
     <button
-      className={`btn btn-${variant} ${className}`}
+      className={`btn btn-${variant} saas-btn ${className}`}
       disabled={disabled || isLoading}
       style={baseStyles}
       {...props}

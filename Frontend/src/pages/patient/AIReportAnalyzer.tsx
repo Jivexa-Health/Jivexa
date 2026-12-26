@@ -3,6 +3,8 @@ import { useAuth } from '../../context/AuthContext';
 import { useHealthData } from '../../context/HealthDataContext';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
+import { Input } from '../../components/ui/Input';
+import { Select } from '../../components/ui/Select';
 import { Modal } from '../../components/ui/Modal';
 import { Toast } from '../../components/ui/Toast';
 import { processAndAnalyzeReport, SAMPLE_LAB_REPORTS, recomputeReportScores } from '../../services/ai/reportAnalyzer';
@@ -392,37 +394,37 @@ export const AIReportAnalyzer: React.FC = () => {
   };
 
   const CHIP_QUESTIONS = [
-    { label: '💊 Do I need medicine?', text: 'Do I need medicine?' },
-    { label: '🥗 What foods should I eat?', text: 'What foods should I eat based on my report?' },
-    { label: '🏃 Can I exercise?', text: 'Can I exercise safely with these parameters?' },
-    { label: '🩺 Questions for my doctor?', text: 'What questions should I ask my doctor?' },
-    { label: '❤️ Explain my abnormal tests', text: 'Explain my abnormal test findings in simple terms' },
-    { label: '⚡ Explain Fasting Glucose', text: 'Explain my Fasting Blood Sugar result' }
+    { label: 'Do I need medicine?', text: 'Do I need medicine?' },
+    { label: 'Recommended diet & foods?', text: 'What foods should I eat based on my report?' },
+    { label: 'Safe exercise plan?', text: 'Can I exercise safely with these parameters?' },
+    { label: 'Questions for my doctor?', text: 'What questions should I ask my doctor?' },
+    { label: 'Explain abnormal tests', text: 'Explain my abnormal test findings in simple terms' },
+    { label: 'Explain Fasting Glucose', text: 'Explain my Fasting Blood Sugar result' }
   ];
 
   // Helper for Truthful AI / Extraction Status Badge
   const getTruthfulStatusInfo = (analysis: AIReportAnalysisResult | null) => {
     if (!analysis) {
-      return { label: 'NO_REPORT_SELECTED', color: '#64748b', bg: '#f1f5f9', icon: '⚪' };
+      return { label: 'NO_REPORT_SELECTED', color: '#64748b', bg: '#f1f5f9', icon: '•' };
     }
     const paramCount = analysis.parameters ? analysis.parameters.length : (analysis.summaryCounts?.total || 0);
 
     if (paramCount === 0 || analysis.extractionStatus === 'EXTRACTION_FAILED' || analysis.extractionStatus === 'REPORT_EXTRACTION_FAILED') {
-      return { label: 'EXTRACTION_FAILED', color: '#dc2626', bg: '#fee2e2', icon: '🔴' };
+      return { label: 'EXTRACTION_FAILED', color: '#dc2626', bg: '#fee2e2', icon: '•' };
     }
     if (paramCount < 3 || analysis.extractionStatus === 'EXTRACTION_PARTIALLY_SUCCESSFUL') {
-      return { label: 'EXTRACTION_PARTIALLY_SUCCESSFUL', color: '#d97706', bg: '#fef3c7', icon: '🟡' };
+      return { label: 'EXTRACTION_PARTIALLY_SUCCESSFUL', color: '#d97706', bg: '#fef3c7', icon: '•' };
     }
     if (analysis.aiStatus === 'AI_SUCCESS') {
-      return { label: 'AI_SUCCESS', color: '#059669', bg: '#d1fae5', icon: '🟢' };
+      return { label: 'AI_SUCCESS', color: '#059669', bg: '#d1fae5', icon: '•' };
     }
     if (analysis.aiStatus === 'AI_NOT_CONFIGURED') {
-      return { label: 'Clinical Summary Pending', color: '#d97706', bg: '#fef3c7', icon: '🟡' };
+      return { label: 'Clinical Summary Pending', color: '#d97706', bg: '#fef3c7', icon: '•' };
     }
     if (analysis.aiStatus === 'AI_TEMPORARILY_UNAVAILABLE' || analysis.aiStatus === 'AI_ERROR') {
-      return { label: 'AI Summary Unavailable', color: '#dc2626', bg: '#fee2e2', icon: '🔴' };
+      return { label: 'AI Summary Unavailable', color: '#dc2626', bg: '#fee2e2', icon: '•' };
     }
-    return { label: 'EXTRACTION_SUCCESSFUL', color: '#0284c7', bg: '#e0f2fe', icon: '🔵' };
+    return { label: 'EXTRACTION_SUCCESSFUL', color: '#0284c7', bg: '#e0f2fe', icon: '•' };
   };
 
   const getScoreColor = (score: number | null | undefined) => {
@@ -547,42 +549,26 @@ export const AIReportAnalyzer: React.FC = () => {
       {toastMsg && <Toast message={toastMsg} onClose={() => setToastMsg('')} />}
 
       {/* CLINICAL REPORT ANALYZER HERO BANNER */}
-      <div style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #e2e8f0',
-        borderRadius: '18px',
-        padding: '28px 32px',
-        boxShadow: '0 2px 8px -2px rgba(15, 23, 42, 0.05)',
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: '24px',
-        position: 'relative',
-        overflow: 'hidden'
-      }}>
-        {/* Subtle accent bar on the top edge */}
-        <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '3px', background: 'linear-gradient(90deg, #059669 0%, #0d9488 50%, #10b981 100%)' }} />
-
+      <div
+        className="saas-card gold-hairline-top animate-fade-in"
+        style={{
+          borderRadius: '18px',
+          padding: '24px 28px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '20px',
+          position: 'relative',
+          overflow: 'hidden'
+        }}
+      >
         <div style={{ maxWidth: '640px' }}>
-          <div style={{ 
-            display: 'inline-flex', 
-            alignItems: 'center', 
-            gap: '8px', 
-            backgroundColor: '#ecfdf5', 
-            border: '1px solid #a7f3d0',
-            color: '#047857',
-            padding: '4px 12px', 
-            borderRadius: '20px', 
-            fontSize: '0.74rem', 
-            fontWeight: 800, 
-            letterSpacing: '0.04em', 
-            marginBottom: '10px' 
-          }}>
-            <Sparkles size={13} style={{ color: 'var(--primary)' }} />
+          <div className="gold-accent-pill" style={{ marginBottom: '10px', fontSize: '0.7rem', letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+            <Sparkles size={13} />
             JIVEXA HEALTH OS • CLINICAL LAB INTELLIGENCE
           </div>
-          <h1 style={{ color: 'var(--text-main)', fontWeight: 800, fontSize: '1.5rem', marginBottom: '6px', letterSpacing: '-0.02em', margin: 0 }}>
+          <h1 style={{ color: 'var(--text-main)', fontWeight: 800, fontSize: '1.48rem', letterSpacing: '-0.02em', margin: 0 }}>
             Accurate Medical Report Analyzer
           </h1>
           <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', lineHeight: '1.55', marginTop: '6px', marginBottom: 0 }}>
@@ -591,23 +577,25 @@ export const AIReportAnalyzer: React.FC = () => {
         </div>
 
         {/* Tab switch */}
-        <div style={{ display: 'flex', gap: '10px' }}>
-          <Button 
-            onClick={() => setActiveTab('Analyzer')} 
-            variant={activeTab === 'Analyzer' ? 'primary' : 'outline'}
-            style={{ height: '42px', borderRadius: '12px', padding: '0 18px', fontWeight: 700, fontSize: '0.86rem' }}
+        <div className="tab-pill-group">
+          <button
+            type="button"
+            onClick={() => setActiveTab('Analyzer')}
+            className={`tab-pill-btn ${activeTab === 'Analyzer' ? 'active' : ''}`}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}
           >
             <Sparkles size={15} />
             Report Analyzer
-          </Button>
-          <Button 
-            onClick={() => setActiveTab('History')} 
-            variant={activeTab === 'History' ? 'primary' : 'outline'}
-            style={{ height: '42px', borderRadius: '12px', padding: '0 18px', fontWeight: 700, fontSize: '0.86rem' }}
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('History')}
+            className={`tab-pill-btn ${activeTab === 'History' ? 'active' : ''}`}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}
           >
             <History size={15} />
             Report Vault & Scorecard ({vaultReportCount})
-          </Button>
+          </button>
         </div>
       </div>
 
@@ -617,40 +605,42 @@ export const AIReportAnalyzer: React.FC = () => {
           
           {/* DAILY USAGE INDICATOR CARD */}
           {dailyUsage && dailyUsage.reportAnalysis && (
-            <div style={{
-              backgroundColor: '#ffffff',
-              border: dailyUsage.reportAnalysis.limitReached ? '1px solid #fecaca' : '1px solid #e2e8f0',
-              borderRadius: '16px',
-              padding: '16px 20px',
-              boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '10px'
-            }}>
+            <div
+              className="saas-card"
+              style={{
+                backgroundColor: 'var(--surface)',
+                border: dailyUsage.reportAnalysis.limitReached ? '1px solid rgba(239, 68, 68, 0.35)' : '1px solid var(--border)',
+                borderRadius: '16px',
+                padding: '16px 20px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px'
+              }}
+            >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <Activity size={18} style={{ color: dailyUsage.reportAnalysis.limitReached ? '#dc2626' : '#059669' }} />
-                  <span style={{ fontWeight: 800, fontSize: '0.92rem', color: '#1e293b' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <Activity size={18} style={{ color: dailyUsage.reportAnalysis.limitReached ? 'var(--error)' : 'var(--primary)' }} />
+                  <span style={{ fontWeight: 750, fontSize: '0.92rem', color: 'var(--text-main)' }}>
                     AI Report Analysis Usage
                   </span>
                   <span style={{
                     fontSize: '0.75rem',
                     fontWeight: 700,
-                    padding: '2px 8px',
-                    borderRadius: '12px',
-                    backgroundColor: dailyUsage.reportAnalysis.limitReached ? '#fee2e2' : '#ecfdf5',
-                    color: dailyUsage.reportAnalysis.limitReached ? '#b91c1c' : '#047857'
+                    padding: '2px 9px',
+                    borderRadius: '9999px',
+                    backgroundColor: dailyUsage.reportAnalysis.limitReached ? 'var(--error-light)' : 'var(--primary-light)',
+                    color: dailyUsage.reportAnalysis.limitReached ? 'var(--error)' : 'var(--primary)'
                   }}>
                     {dailyUsage.reportAnalysis.used} / {dailyUsage.reportAnalysis.limit} reports used today
                   </span>
                 </div>
-                <div style={{ fontSize: '0.78rem', color: '#64748b', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <span>Resets at 12:00 AM IST</span>
                   <span>({dailyUsage.formattedRemaining} left)</span>
                   <button 
                     onClick={refreshUsage}
                     title="Refresh Usage"
-                    style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '2px', color: '#64748b' }}
+                    style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '2px', color: 'var(--text-muted)' }}
                   >
                     <RefreshCw size={12} />
                   </button>
@@ -658,16 +648,16 @@ export const AIReportAnalyzer: React.FC = () => {
               </div>
 
               {/* Progress Bar */}
-              <div style={{ width: '100%', height: '8px', backgroundColor: '#e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
+              <div style={{ width: '100%', height: '8px', backgroundColor: 'var(--surface-raised)', borderRadius: '4px', overflow: 'hidden', border: '1px solid var(--border)' }}>
                 <div 
                   style={{
                     width: `${dailyUsage.reportAnalysis.percentage}%`,
                     height: '100%',
                     backgroundColor: dailyUsage.reportAnalysis.limitReached 
-                      ? '#ef4444' 
+                      ? 'var(--error)' 
                       : dailyUsage.reportAnalysis.percentage > 66 
-                        ? '#f59e0b' 
-                        : '#10b981',
+                        ? 'var(--gold)' 
+                        : 'var(--primary)',
                     borderRadius: '4px',
                     transition: 'width 0.3s ease'
                   }}
@@ -675,7 +665,7 @@ export const AIReportAnalyzer: React.FC = () => {
               </div>
 
               {dailyUsage.reportAnalysis.limitReached && (
-                <div style={{ fontSize: '0.82rem', color: '#b91c1c', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <div style={{ fontSize: '0.82rem', color: 'var(--error)', display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <AlertCircle size={14} />
                   <span>Daily limit reached. You can review saved reports in your Report Vault while waiting for the 12:00 AM IST reset.</span>
                 </div>
@@ -702,10 +692,10 @@ export const AIReportAnalyzer: React.FC = () => {
                   onDragLeave={handleDragLeave}
                   onDrop={handleDrop}
                   style={{
-                    border: isDragging ? '2.5px dashed var(--primary)' : '2px dashed #cbd5e1',
-                    backgroundColor: isDragging ? 'rgba(15, 118, 110, 0.06)' : '#f8fafc',
-                    borderRadius: '20px',
-                    padding: '48px 24px',
+                    border: isDragging ? '2px dashed var(--primary)' : '2px dashed var(--border)',
+                    backgroundColor: isDragging ? 'var(--primary-light)' : 'var(--surface-raised)',
+                    borderRadius: '16px',
+                    padding: '44px 24px',
                     textAlign: 'center',
                     cursor: 'pointer',
                     display: 'flex',
@@ -713,7 +703,7 @@ export const AIReportAnalyzer: React.FC = () => {
                     alignItems: 'center',
                     justifyContent: 'center',
                     gap: '14px',
-                    transition: 'all 0.25s ease'
+                    transition: 'all 0.2s ease'
                   }}
                 >
                   <div style={{ width: '60px', height: '60px', borderRadius: '16px', backgroundColor: 'var(--primary-light)', color: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -763,7 +753,7 @@ export const AIReportAnalyzer: React.FC = () => {
                       padding: '4px 8px'
                     }}
                   >
-                    {isDemoMode ? '✕ Hide Developer Demo Samples' : '🧪 Developer Sandbox: Test Synthetic Reports'}
+                    {isDemoMode ? 'Hide Developer Demo Samples' : 'Developer Sandbox: Test Synthetic Reports'}
                   </button>
                 </div>
 
@@ -837,17 +827,21 @@ export const AIReportAnalyzer: React.FC = () => {
 
           {/* UNSELECTED REPORT CHAT PROMPT (Chatbot B) */}
           {!currentAnalysis && !isProcessing && (
-            <Card style={{ borderRadius: '24px', padding: '28px' }} title={<div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}><Activity size={22} style={{ color: 'var(--primary)' }} /><span style={{ fontWeight: 800, fontSize: '1.15rem' }}>AI Medical Report Assistant (Chatbot B)</span><span style={{ fontSize: '0.72rem', fontWeight: 800, padding: '3px 10px', borderRadius: '12px', backgroundColor: '#f1f5f9', color: '#64748b' }}>⚪ WAITING_FOR_REPORT</span></div>}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', backgroundColor: '#f8fafc', padding: '24px', borderRadius: '18px', border: '1px dashed var(--border)' }}>
-                <p style={{ margin: 0, fontSize: '0.92rem', color: 'var(--text-muted)', lineHeight: '1.6' }}>
-                  💡 <strong>No active report context selected:</strong> Upload a medical lab report (PDF/Image) above or select one from your Report Vault to unlock dedicated report follow-up questions with JIVEXA Report Assistant.
+            <Card style={{ borderRadius: '20px', padding: '24px' }} title={<div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}><Activity size={20} style={{ color: 'var(--primary)' }} /><span style={{ fontWeight: 800, fontSize: '1.1rem' }}>AI Medical Report Assistant</span><span style={{ fontSize: '0.7rem', fontWeight: 800, padding: '3px 10px', borderRadius: '9999px', backgroundColor: 'var(--surface-raised)', border: '1px solid var(--border)', color: 'var(--text-muted)' }}>Waiting for report</span></div>}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', backgroundColor: 'var(--surface-raised)', padding: '22px', borderRadius: '16px', border: '1px dashed var(--border)' }}>
+                <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-muted)', lineHeight: '1.6', display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                  <Lightbulb size={18} style={{ color: 'var(--primary)', flexShrink: 0, marginTop: '2px' }} />
+                  <span>
+                    <strong>No active report context selected:</strong> Upload a medical lab report (PDF or Image) above or open one from your Report Vault to unlock dedicated report Q&amp;A.
+                  </span>
                 </p>
                 <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                   {CHIP_QUESTIONS.slice(0, 4).map((chip, idx) => (
                     <button
                       key={idx}
+                      type="button"
                       onClick={() => handleSendChatMessage(chip.text)}
-                      style={{ border: '1px solid rgba(15, 118, 110, 0.2)', background: 'white', color: 'var(--text-muted)', borderRadius: '20px', padding: '6px 14px', fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer' }}
+                      style={{ border: '1px solid var(--border-brand)', background: 'var(--surface)', color: 'var(--text-main)', borderRadius: '9999px', padding: '7px 14px', fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer' }}
                     >
                       {chip.label}
                     </button>
@@ -1034,28 +1028,31 @@ export const AIReportAnalyzer: React.FC = () => {
                   </span>
 
                   <button
+                    type="button"
                     onClick={() => setIsMethodologyOpen(true)}
-                    style={{ background: 'none', border: 'none', color: 'var(--primary)', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer', marginTop: '12px', textDecoration: 'underline' }}
+                    style={{ background: 'none', border: 'none', color: 'var(--primary)', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer', marginTop: '12px', textDecoration: 'underline', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                   >
-                    Methodology & Clinical Disclaimer ℹ️
+                    <Info size={13} />
+                    <span>Methodology &amp; Clinical Disclaimer</span>
                   </button>
                 </Card>
 
                 {/* Data Completeness & Executive Summary Card */}
-                <Card style={{ borderRadius: '24px', padding: '32px' }} title="Executive Summary & Data Completeness">
+                <Card style={{ borderRadius: '20px', padding: '28px' }} title="Executive Summary & Data Completeness">
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                     
                     {/* Completeness Bar */}
-                    <div style={{ backgroundColor: '#f8fafc', padding: '16px', borderRadius: '16px', border: '1px solid var(--border)' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                        <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-main)' }}>
-                          📊 Data Completeness Index
+                    <div style={{ backgroundColor: 'var(--surface-raised)', padding: '16px', borderRadius: '14px', border: '1px solid var(--border)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '8px' }}>
+                        <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-main)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                          <BarChart2 size={15} style={{ color: 'var(--primary)' }} />
+                          <span>Data Completeness Index</span>
                         </span>
-                        <span style={{ fontSize: '0.82rem', fontWeight: 800, color: 'var(--primary)' }}>
+                        <span className="tabular-nums" style={{ fontSize: '0.82rem', fontWeight: 800, color: 'var(--primary)' }}>
                           {completenessPercent}% ({verifiedTests} of {Math.max(8, totalTests)} panel biomarkers)
                         </span>
                       </div>
-                      <div style={{ width: '100%', height: '8px', backgroundColor: '#e2e8f0', borderRadius: '6px', overflow: 'hidden' }}>
+                      <div style={{ width: '100%', height: '8px', backgroundColor: 'var(--border)', borderRadius: '6px', overflow: 'hidden' }}>
                         <div style={{ width: `${completenessPercent}%`, height: '100%', background: 'linear-gradient(90deg, #0f766e, #10b981)', borderRadius: '6px' }} />
                       </div>
                       <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block', marginTop: '6px' }}>
@@ -1115,64 +1112,65 @@ export const AIReportAnalyzer: React.FC = () => {
                   </div>
                 </div>
               }>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(330px, 1fr))', gap: '16px' }}>
                   {filteredParameters.map((param, idx) => (
                     <div 
                       key={idx}
                       style={{
                         border: '1px solid',
-                        borderColor: param.status === 'Above Range' ? '#fecaca' : param.status === 'Below Range' ? '#fde68a' : param.status === 'Needs Review' ? '#cbd5e1' : '#bbf7d0',
-                        borderRadius: '18px',
-                        padding: '20px',
-                        backgroundColor: param.status === 'Above Range' ? '#fef2f2' : param.status === 'Below Range' ? '#fffbeb' : param.status === 'Needs Review' ? '#f8fafc' : 'white',
-                        boxShadow: '0 2px 8px rgba(0,0,0,0.02)'
+                        borderColor: param.status === 'Above Range' ? 'var(--danger)' : param.status === 'Below Range' ? 'var(--warning)' : param.status === 'Needs Review' ? 'var(--border)' : 'var(--border-brand)',
+                        borderRadius: '16px',
+                        padding: '18px 20px',
+                        backgroundColor: 'var(--surface)',
+                        boxShadow: 'var(--shadow-saas)'
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
                         <div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                            <h4 style={{ fontSize: '1.05rem', fontWeight: 800, margin: 0 }}>{param.name}</h4>
+                            <h4 style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>{param.name}</h4>
                             {param.category && (
-                              <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '2px 8px', borderRadius: '6px', backgroundColor: '#f1f5f9', color: '#64748b' }}>
+                              <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '2px 8px', borderRadius: '9999px', backgroundColor: 'var(--surface-raised)', color: 'var(--text-muted)' }}>
                                 {param.category}
                               </span>
                             )}
                           </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '6px', fontSize: '0.85rem', color: 'var(--text-muted)', flexWrap: 'wrap' }}>
-                            <span>Measured: <strong style={{ color: 'var(--text-main)', fontSize: '0.98rem' }}>{param.value}</strong></span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '6px', fontSize: '0.82rem', color: 'var(--text-muted)', flexWrap: 'wrap' }}>
+                            <span>Measured: <strong className="tabular-nums" style={{ color: 'var(--text-main)', fontSize: '0.94rem' }}>{param.value}</strong></span>
                             <span>•</span>
-                            <span>Laboratory Reference Range: <strong>{param.referenceRange}</strong></span>
+                            <span className="tabular-nums">Ref: <strong>{param.referenceRange}</strong></span>
                             {param.reportDate && (
                               <>
                                 <span>•</span>
-                                <span>Date: {param.reportDate}</span>
+                                <span className="tabular-nums">{param.reportDate}</span>
                               </>
                             )}
                             <span>•</span>
-                            <span>Source: Page {param.sourcePage || 1}</span>
+                            <span>Page {param.sourcePage || 1}</span>
                           </div>
                         </div>
 
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                           {renderStatusBadge(param.status, param.flag)}
                           <Button 
                             variant="outline" 
                             size="sm" 
                             onClick={() => openParamEditModal(param)}
-                            style={{ height: '32px', fontSize: '0.75rem', borderRadius: '8px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px' }}
+                            style={{ height: '30px', fontSize: '0.74rem', borderRadius: '8px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                           >
                             <Edit3 size={12} />
-                            Verify / Adjust
+                            Adjust
                           </Button>
                         </div>
                       </div>
 
                       {/* Explanation */}
-                      <div style={{ borderTop: '1px dashed rgba(0,0,0,0.08)', paddingTop: '10px', marginTop: '12px' }}>
-                        <span style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                          💡 Clinical Meaning:
+                      <div style={{ borderTop: '1px solid var(--border)', paddingTop: '10px', marginTop: '12px' }}>
+                        <span style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.04em', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                          <Lightbulb size={13} />
+                          <span>Clinical Meaning</span>
                         </span>
-                        <p style={{ fontSize: '0.9rem', color: 'var(--text-main)', marginTop: '4px', lineHeight: '1.6', margin: '4px 0 0 0' }}>
+                        <p style={{ fontSize: '0.86rem', color: 'var(--text-muted)', lineHeight: '1.58', margin: '4px 0 0 0' }}>
                           {param.simpleExplanation}
                         </p>
                       </div>
@@ -1291,20 +1289,22 @@ export const AIReportAnalyzer: React.FC = () => {
 
                 {/* 2. SUGGESTED QUESTIONS CHIPS */}
                 <div>
-                  <span style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-light)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '10px' }}>
-                    💡 Suggested Follow-Up Questions:
+                  <span style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-light)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'inline-flex', alignItems: 'center', gap: '6px', marginBottom: '10px' }}>
+                    <Lightbulb size={13} style={{ color: 'var(--primary)' }} />
+                    <span>Suggested Follow-Up Questions</span>
                   </span>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
                     {CHIP_QUESTIONS.map((chip, idx) => (
                       <button
                         key={idx}
+                        type="button"
                         onClick={() => handleSendChatMessage(chip.text)}
                         disabled={isChatTyping}
                         style={{
-                          border: '1px solid rgba(15, 118, 110, 0.25)',
-                          background: 'white',
+                          border: '1px solid var(--border-brand)',
+                          background: 'var(--surface)',
                           color: 'var(--primary)',
-                          borderRadius: '20px',
+                          borderRadius: '9999px',
                           padding: '8px 16px',
                           fontSize: '0.82rem',
                           fontWeight: 700,
@@ -1484,14 +1484,14 @@ export const AIReportAnalyzer: React.FC = () => {
                   Comparing test results across multiple reports with matching names and compatible units. Distinguishes latest values from historical records.
                 </p>
 
-                <div style={{ overflowX: 'auto' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
+                <div className="saas-table-wrap">
+                  <table className="saas-table">
                     <thead>
-                      <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid var(--border)' }}>
-                        <th style={{ padding: '12px 16px', fontWeight: 800 }}>Biomarker</th>
-                        <th style={{ padding: '12px 16px', fontWeight: 800 }}>Latest Value (Date)</th>
-                        <th style={{ padding: '12px 16px', fontWeight: 800 }}>Prior Historical Readings</th>
-                        <th style={{ padding: '12px 16px', fontWeight: 800 }}>Trend Indicator</th>
+                      <tr>
+                        <th>Biomarker</th>
+                        <th>Latest Value (Date)</th>
+                        <th>Prior Historical Readings</th>
+                        <th>Trend Indicator</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1653,37 +1653,55 @@ export const AIReportAnalyzer: React.FC = () => {
             Inspect or adjust the extracted laboratory value before including it in health index calculations. If an OCR scan misread a character or decimal, you can correct it here.
           </p>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <label style={{ fontSize: '0.82rem', fontWeight: 700 }}>Measured Value & Unit:</label>
-            <input
+          <div>
+            <Input
+              label="Measured Value & Unit"
               type="text"
               value={editValue}
               onChange={(e) => setEditValue(e.target.value)}
-              style={{ height: '42px', borderRadius: '10px', border: '1px solid var(--border)', padding: '0 12px', fontSize: '0.92rem' }}
+              helperText={`Laboratory Reference Target: ${paramToEdit?.referenceRange || 'N/A'}`}
             />
-            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-              Laboratory Reference Target: <strong>{paramToEdit?.referenceRange}</strong>
-            </span>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <label style={{ fontSize: '0.82rem', fontWeight: 700 }}>Clinical Classification:</label>
-            <select
+          <div>
+            <Select
+              label="Clinical Classification"
               value={editStatus}
-              onChange={(e) => setEditStatus(e.target.value as any)}
-              style={{ height: '42px', borderRadius: '10px', border: '1px solid var(--border)', padding: '0 12px', fontSize: '0.92rem', backgroundColor: 'white' }}
-            >
-              <option value="Within Reference Range">Within Reference Range [NORMAL]</option>
-              <option value="Above Range">Above Range [HIGH]</option>
-              <option value="Below Range">Below Range [LOW]</option>
-              <option value="Needs Review">Needs Review / Uncertain</option>
-            </select>
+              onChange={(val) => setEditStatus(val as any)}
+              options={[
+                { value: 'Within Reference Range', label: 'Within Reference Range [NORMAL]' },
+                { value: 'Above Range', label: 'Above Range [HIGH]' },
+                { value: 'Below Range', label: 'Below Range [LOW]' },
+                { value: 'Needs Review', label: 'Needs Review / Uncertain' }
+              ]}
+            />
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '12px' }}>
             <Button variant="outline" onClick={() => setIsEditModalOpen(false)}>Cancel</Button>
             <Button onClick={handleSaveParamEdit}>
-              Save & Recalculate Index
+              Save &amp; Recalculate Index
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* --- DELETE MEDICAL REPORT CONFIRMATION MODAL --- */}
+      <Modal
+        isOpen={Boolean(reportToDelete)}
+        onClose={() => setReportToDelete(null)}
+        title="Delete Analyzed Medical Report"
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', lineHeight: '1.6', margin: 0 }}>
+            Remove <strong style={{ color: 'var(--text-main)' }}>{reportToDelete?.fileName}</strong> and its extracted biomarker trend data from your Health Vault? This cannot be undone.
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+            <Button variant="outline" onClick={() => setReportToDelete(null)} disabled={isDeletingReport}>
+              Keep Report
+            </Button>
+            <Button variant="danger" onClick={handleConfirmDeleteReport} isLoading={isDeletingReport}>
+              Delete Permanently
             </Button>
           </div>
         </div>

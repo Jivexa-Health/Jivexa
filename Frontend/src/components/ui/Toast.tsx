@@ -30,29 +30,35 @@ export const Toast: React.FC<ToastProps> = ({ message, type = 'success', onClose
 
   return (
     <div
+      className="animate-fade-in"
       style={{
         position: 'fixed',
         bottom: '24px',
         right: '24px',
         backgroundColor: 'var(--surface)',
+        color: 'var(--text-main)',
         border: '1px solid var(--border)',
-        borderRadius: 'var(--radius-sm)',
-        padding: '12px 18px',
-        boxShadow: 'var(--shadow-md)',
+        borderLeft: `3px solid ${type === 'error' ? 'var(--error)' : 'var(--primary)'}`,
+        borderRadius: '12px',
+        padding: '12px 16px',
+        boxShadow: 'var(--shadow-lg)',
         display: 'flex',
         alignItems: 'center',
-        gap: '12px',
+        gap: '10px',
         zIndex: 1100,
-        fontSize: '0.88rem',
+        maxWidth: 'min(420px, calc(100vw - 32px))',
+        fontSize: '0.86rem',
+        fontWeight: 600,
       }}
     >
       {getIcon()}
-      <span>{message}</span>
+      <span style={{ flex: 1 }}>{message}</span>
       <button
         onClick={onClose}
-        style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
+        aria-label="Dismiss notification"
+        style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', padding: '2px' }}
       >
-        <X size={16} />
+        <X size={15} />
       </button>
     </div>
   );

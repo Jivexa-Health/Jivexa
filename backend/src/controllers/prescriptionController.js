@@ -78,7 +78,7 @@ const getPrescriptions = async (req, res) => {
     const currentUserId = String(userId);
 
     let filter = {};
-    if (userRole === 'ADMIN' || userRole === 'PHARMACY') {
+    if (userRole === 'ADMIN') {
       filter = {};
     } else if (userRole === 'DOCTOR') {
       filter = {
@@ -92,7 +92,7 @@ const getPrescriptions = async (req, res) => {
       filter = { patientId: currentUserId };
     }
 
-    if (req.query.patientId && (userRole === 'DOCTOR' || userRole === 'PHARMACY' || userRole === 'ADMIN')) {
+    if (req.query.patientId && (userRole === 'DOCTOR' || userRole === 'ADMIN')) {
       filter.patientId = String(req.query.patientId);
     }
 
@@ -133,9 +133,9 @@ const getPrescriptionById = async (req, res) => {
     const isDoctor = String(prescription.doctorId) === currentUserId ||
       (req.user.roleId && prescription.doctorId === req.user.roleId) ||
       prescription.doctorName === req.user.name;
-    const isPharmacyOrAdmin = req.user.role === 'PHARMACY' || req.user.role === 'ADMIN';
+    const isAdmin = req.user.role === 'ADMIN' || (Array.isArray(req.user.roles) && (req.user.roles.includes('ADMIN') || req.user.roles.includes('SUPER_ADMIN')));
 
-    if (!isPatient && !isDoctor && !isPharmacyOrAdmin) {
+    if (!isPatient && !isDoctor && !isAdmin) {
       return res.status(403).json({
         success: false,
         error: 'Not authorized to access this prescription record'
@@ -176,9 +176,9 @@ const updatePrescription = async (req, res) => {
     const isDoctor = String(prescription.doctorId) === currentUserId ||
       (req.user.roleId && prescription.doctorId === req.user.roleId) ||
       prescription.doctorName === req.user.name;
-    const isPharmacyOrAdmin = req.user.role === 'PHARMACY' || req.user.role === 'ADMIN';
+    const isAdmin = req.user.role === 'ADMIN' || (Array.isArray(req.user.roles) && (req.user.roles.includes('ADMIN') || req.user.roles.includes('SUPER_ADMIN')));
 
-    if (!isDoctor && !isPharmacyOrAdmin) {
+    if (!isDoctor && !isAdmin) {
       return res.status(403).json({
         success: false,
         error: 'Not authorized to modify this prescription'

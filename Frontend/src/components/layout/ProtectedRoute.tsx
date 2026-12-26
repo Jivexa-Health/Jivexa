@@ -13,7 +13,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   allowedRoles,
   redirectTo = '/login'
 }) => {
-  const { isAuthenticated, role, isLoading } = useAuth();
+  const { isAuthenticated, role, roles, user, isLoading } = useAuth();
 
   if (isLoading) {
     return (
@@ -51,7 +51,12 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
     return <Navigate to={redirectTo} replace />;
   }
 
-  if (allowedRoles && role && !allowedRoles.includes(role)) {
+  const effectiveRoles = (roles && roles.length > 0 ? roles : role ? [role] : []).filter(
+    (r) => String(user?.roleStatuses?.[r] || '').toUpperCase() !== 'REVOKED'
+  );
+  const hasAllowedRole = !allowedRoles || allowedRoles.some((r) => effectiveRoles.includes(r));
+
+  if (allowedRoles && role && !hasAllowedRole) {
     const dashboardRoutes: Record<UserRole, string> = {
       PATIENT: '/patient/dashboard',
       DOCTOR: '/doctor/dashboard',

@@ -149,28 +149,32 @@ export const DoctorDashboard: React.FC = () => {
     activeTab === 'Pending' ? pendingList : activeTab === 'Confirmed' ? confirmedList : historyList;
 
   return (
-    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '24px' }}>
+    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '24px' }} className="animate-fade-in">
       {/* HEADER BANNER */}
       <div
         style={{
-          background: 'linear-gradient(135deg, #065f46 0%, #0f766e 60%, #0d9488 100%)',
-          borderRadius: '20px',
+          background: 'var(--gradient-brand)',
+          borderRadius: '22px',
           padding: '28px 32px',
           color: 'white',
-          boxShadow: '0 10px 26px -8px rgba(6, 95, 70, 0.35)',
+          border: '1px solid rgba(251, 191, 36, 0.3)',
+          boxShadow: '0 14px 32px -10px rgba(6, 95, 70, 0.38)',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: '20px'
+          gap: '20px',
+          position: 'relative',
+          overflow: 'hidden'
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '18px' }}>
+        <div style={{ position: 'absolute', right: '-40px', top: '-40px', width: '220px', height: '220px', borderRadius: '50%', background: 'radial-gradient(circle, rgba(251, 191, 36, 0.16) 0%, transparent 70%)', pointerEvents: 'none' }} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: '18px', position: 'relative', zIndex: 1 }}>
           {user?.avatarUrl ? (
             <img
               src={user.avatarUrl}
               alt={user.name}
-              style={{ width: '64px', height: '64px', borderRadius: '18px', objectFit: 'cover', border: '2px solid rgba(255,255,255,0.5)' }}
+              style={{ width: '64px', height: '64px', borderRadius: '18px', objectFit: 'cover', border: '2px solid rgba(251, 191, 36, 0.55)', boxShadow: '0 4px 12px rgba(0,0,0,0.16)' }}
             />
           ) : (
             <div
@@ -178,13 +182,14 @@ export const DoctorDashboard: React.FC = () => {
                 width: '64px',
                 height: '64px',
                 borderRadius: '18px',
-                backgroundColor: 'rgba(255, 255, 255, 0.2)',
-                border: '2px solid rgba(255, 255, 255, 0.45)',
+                backgroundColor: 'rgba(255, 255, 255, 0.18)',
+                border: '2px solid rgba(251, 191, 36, 0.5)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 fontSize: '1.5rem',
-                fontWeight: 900
+                fontWeight: 900,
+                boxShadow: '0 4px 12px rgba(0,0,0,0.12)'
               }}
             >
               {user?.name ? user.name.replace(/^Dr\.?\s*/i, '').charAt(0).toUpperCase() : 'D'}
@@ -193,24 +198,24 @@ export const DoctorDashboard: React.FC = () => {
 
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <h1 style={{ fontSize: '1.5rem', fontWeight: 800, color: 'white', margin: 0 }}>
+              <h1 style={{ fontSize: '1.55rem', fontWeight: 800, color: 'white', margin: 0 }}>
                 {user?.name || 'Doctor Dashboard'}
               </h1>
               <span
                 style={{
-                  backgroundColor: verificationStatus === 'APPROVED' ? 'rgba(16, 185, 129, 0.3)' : 'rgba(245, 158, 11, 0.3)',
-                  border: '1px solid rgba(255,255,255,0.4)',
+                  backgroundColor: verificationStatus === 'APPROVED' ? 'rgba(254, 243, 199, 0.18)' : 'rgba(245, 158, 11, 0.3)',
+                  border: verificationStatus === 'APPROVED' ? '1px solid rgba(251, 191, 36, 0.45)' : '1px solid rgba(255,255,255,0.45)',
                   fontSize: '0.72rem',
                   fontWeight: 800,
-                  padding: '3px 10px',
-                  borderRadius: '12px',
-                  color: 'white'
+                  padding: '3px 11px',
+                  borderRadius: '9999px',
+                  color: verificationStatus === 'APPROVED' ? '#fef3c7' : 'white'
                 }}
               >
                 {verificationStatus === 'APPROVED' ? 'Verified Practitioner' : `Verification: ${verificationStatus}`}
               </span>
             </div>
-            <p style={{ opacity: 0.92, fontSize: '0.86rem', marginTop: '4px', marginBottom: 0 }}>
+            <p style={{ opacity: 0.92, fontSize: '0.88rem', marginTop: '5px', marginBottom: 0 }}>
               {doctorProfile?.specialization || user?.professionalDetails?.specialization || 'Medical Practitioner'}
               {doctorProfile?.clinicName ? ` • ${doctorProfile.clinicName}` : ''}
               {doctorProfile?.nmcRegistrationNumber ? ` • Reg: ${doctorProfile.nmcRegistrationNumber}` : ''}
@@ -218,7 +223,7 @@ export const DoctorDashboard: React.FC = () => {
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', position: 'relative', zIndex: 1 }}>
           <Button
             variant="outline"
             onClick={loadDashboard}
@@ -283,7 +288,7 @@ export const DoctorDashboard: React.FC = () => {
       )}
 
       {/* KPI SUMMARY CARDS */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '14px' }} className="grid-2-mobile">
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '14px' }} className="grid-2-mobile tablet-grid-2">
         {[
           { label: 'Total Appointments', value: stats.total, icon: <Calendar size={18} />, bg: '#f0fdfa', color: '#0f766e' },
           { label: 'Pending', value: stats.pending, icon: <Hourglass size={18} />, bg: '#fffbeb', color: '#b45309' },
@@ -291,16 +296,16 @@ export const DoctorDashboard: React.FC = () => {
           { label: 'Completed', value: stats.completed, icon: <ClipboardCheck size={18} />, bg: '#eff6ff', color: '#1d4ed8' },
           { label: 'Upcoming', value: stats.upcoming, icon: <Clock size={18} />, bg: '#f5f3ff', color: '#6d28d9' }
         ].map((kpi) => (
-          <Card key={kpi.label} style={{ padding: '18px', borderRadius: '16px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-              <span style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+          <Card key={kpi.label} className="saas-card saas-card-interactive" style={{ padding: '20px', borderRadius: '18px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+              <span style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                 {kpi.label}
               </span>
-              <div style={{ width: '32px', height: '32px', borderRadius: '10px', backgroundColor: kpi.bg, color: kpi.color, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <div style={{ width: '34px', height: '34px', borderRadius: '11px', backgroundColor: kpi.bg, color: kpi.color, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 {kpi.icon}
               </div>
             </div>
-            <div style={{ fontSize: '1.65rem', fontWeight: 900, color: 'var(--text-dark)' }}>
+            <div className="tabular-nums" style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--text-main)' }}>
               {kpi.value}
             </div>
           </Card>
@@ -308,7 +313,7 @@ export const DoctorDashboard: React.FC = () => {
       </div>
 
       {/* TABS */}
-      <div style={{ display: 'flex', borderBottom: '2px solid var(--border)', gap: '20px', flexWrap: 'wrap' }}>
+      <div className="tab-pill-group">
         {[
           { id: 'Pending', label: `Incoming Requests (${pendingList.length})` },
           { id: 'Confirmed', label: `Confirmed Appointments (${confirmedList.length})` },
@@ -318,16 +323,7 @@ export const DoctorDashboard: React.FC = () => {
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id as any)}
-            style={{
-              padding: '12px 6px',
-              background: 'transparent',
-              border: 'none',
-              borderBottom: activeTab === tab.id ? '3px solid var(--primary)' : '3px solid transparent',
-              color: activeTab === tab.id ? 'var(--primary)' : 'var(--text-muted)',
-              fontWeight: 800,
-              fontSize: '0.9rem',
-              cursor: 'pointer'
-            }}
+            className={`tab-pill-btn ${activeTab === tab.id ? 'active' : ''}`}
           >
             {tab.label}
           </button>
@@ -345,22 +341,22 @@ export const DoctorDashboard: React.FC = () => {
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               {sharedReports.map((sr) => (
-                <div key={sr.id} style={{ border: '1px solid var(--border)', borderRadius: '14px', padding: '16px', backgroundColor: '#f8fafc' }}>
+                <div key={sr.id} className="saas-card" style={{ borderRadius: '14px', padding: '16px', backgroundColor: 'var(--surface-raised)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                     <div>
-                      <strong style={{ fontSize: '0.96rem' }}>{sr.patientName} — {sr.reportTitle}</strong>
+                      <strong style={{ fontSize: '0.96rem', color: 'var(--text-main)' }}>{sr.patientName} — {sr.reportTitle}</strong>
                       <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>
                         Shared: {sr.sharedAt || 'Recently'} • Review Status: {sr.reviewStatus}
                       </div>
                     </div>
                     {sr.healthScore ? (
-                      <span style={{ fontSize: '0.78rem', fontWeight: 800, padding: '4px 10px', borderRadius: '10px', backgroundColor: '#ecfdf5', color: '#047857' }}>
+                      <span style={{ fontSize: '0.76rem', fontWeight: 800, padding: '4px 10px', borderRadius: '9999px', backgroundColor: 'var(--primary-light)', color: 'var(--primary)', border: '1px solid rgba(5, 150, 105, 0.2)' }}>
                         Score: {sr.healthScore}/100
                       </span>
                     ) : null}
                   </div>
                   {sr.analysisSummary && (
-                    <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', margin: '10px 0 0 0', backgroundColor: 'white', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--border)' }}>
+                    <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', margin: '10px 0 0 0', backgroundColor: 'var(--surface)', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--border)' }}>
                       {sr.analysisSummary}
                     </p>
                   )}
@@ -393,14 +389,13 @@ export const DoctorDashboard: React.FC = () => {
                 return (
                   <div
                     key={appt.id}
+                    className="saas-card saas-card-interactive"
                     style={{
-                      border: '1px solid var(--border)',
-                      borderRadius: '16px',
-                      padding: '18px',
+                      borderRadius: '18px',
+                      padding: '20px',
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: '12px',
-                      backgroundColor: 'white'
+                      gap: '12px'
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
@@ -437,7 +432,7 @@ export const DoctorDashboard: React.FC = () => {
                     </div>
 
                     {(appt.reason || appt.notes) && (
-                      <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', backgroundColor: '#f8fafc', padding: '10px 12px', borderRadius: '10px' }}>
+                      <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', backgroundColor: 'var(--surface-raised)', padding: '10px 12px', borderRadius: '10px', border: '1px solid var(--border)' }}>
                         <strong>Reason for Visit:</strong> {appt.reason || appt.notes}
                       </div>
                     )}
@@ -474,16 +469,26 @@ export const DoctorDashboard: React.FC = () => {
                       )}
 
                       {['Confirmed', 'Upcoming', 'In Consultation'].includes(appt.status) && (
-                        <Button
-                          onClick={() => {
-                            setCompleteAppt(appt);
-                            setCompleteSummary('');
-                          }}
-                          style={{ borderRadius: '10px', fontSize: '0.82rem' }}
-                        >
-                          <ClipboardCheck size={14} />
-                          Mark Completed
-                        </Button>
+                        <>
+                          <Button
+                            variant="secondary"
+                            onClick={() => navigate(`/doctor/consultation/${appt.id}`)}
+                            style={{ borderRadius: '10px', fontSize: '0.82rem' }}
+                          >
+                            <FileText size={14} />
+                            Open Consultation
+                          </Button>
+                          <Button
+                            onClick={() => {
+                              setCompleteAppt(appt);
+                              setCompleteSummary('');
+                            }}
+                            style={{ borderRadius: '10px', fontSize: '0.82rem' }}
+                          >
+                            <ClipboardCheck size={14} />
+                            Mark Completed
+                          </Button>
+                        </>
                       )}
                     </div>
                   </div>
@@ -502,24 +507,24 @@ export const DoctorDashboard: React.FC = () => {
       >
         {detailAppt && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', backgroundColor: '#f8fafc', padding: '14px', borderRadius: '12px', border: '1px solid var(--border)', fontSize: '0.85rem' }}>
-              <div><span style={{ color: 'var(--text-light)' }}>Patient</span><br /><strong>{detailAppt.patientName}</strong></div>
-              <div><span style={{ color: 'var(--text-light)' }}>Status</span><br /><strong>{detailAppt.status}</strong></div>
-              <div><span style={{ color: 'var(--text-light)' }}>Date & Slot</span><br /><strong>{detailAppt.date} • {detailAppt.time}</strong></div>
-              <div><span style={{ color: 'var(--text-light)' }}>Consultation Type</span><br /><strong>{detailAppt.consultationType || 'In-Person'}</strong></div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', backgroundColor: 'var(--surface-raised)', padding: '14px', borderRadius: '12px', border: '1px solid var(--border)', fontSize: '0.85rem' }}>
+              <div><span style={{ color: 'var(--text-light)' }}>Patient</span><br /><strong style={{ color: 'var(--text-main)' }}>{detailAppt.patientName}</strong></div>
+              <div><span style={{ color: 'var(--text-light)' }}>Status</span><br /><strong style={{ color: 'var(--text-main)' }}>{detailAppt.status}</strong></div>
+              <div><span style={{ color: 'var(--text-light)' }}>Date & Slot</span><br /><strong style={{ color: 'var(--text-main)' }}>{detailAppt.date} • {detailAppt.time}</strong></div>
+              <div><span style={{ color: 'var(--text-light)' }}>Consultation Type</span><br /><strong style={{ color: 'var(--text-main)' }}>{detailAppt.consultationType || 'In-Person'}</strong></div>
             </div>
 
             {(detailAppt.reason || detailAppt.notes) && (
               <div style={{ fontSize: '0.86rem' }}>
-                <strong>Reason for Consultation:</strong>
+                <strong style={{ color: 'var(--text-main)' }}>Reason for Consultation:</strong>
                 <p style={{ margin: '4px 0 0 0', color: 'var(--text-muted)' }}>{detailAppt.reason || detailAppt.notes}</p>
               </div>
             )}
 
-            <div style={{ border: '1px solid var(--border)', borderRadius: '12px', padding: '14px', backgroundColor: '#f0fdfa' }}>
+            <div style={{ border: '1px solid rgba(5, 150, 105, 0.2)', borderRadius: '12px', padding: '14px', backgroundColor: 'var(--primary-light)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
                 <ShieldCheck size={16} style={{ color: 'var(--primary)' }} />
-                <strong style={{ fontSize: '0.88rem', color: '#0f766e' }}>
+                <strong style={{ fontSize: '0.88rem', color: 'var(--primary-dark)' }}>
                   Reports Shared With Consent
                 </strong>
               </div>
@@ -532,8 +537,8 @@ export const DoctorDashboard: React.FC = () => {
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   {detailSharedReports.map((rep) => (
-                    <div key={rep.id} style={{ backgroundColor: 'white', border: '1px solid var(--border)', borderRadius: '10px', padding: '10px 12px', fontSize: '0.82rem' }}>
-                      <strong>{rep.reportTitle || rep.fileName}</strong>
+                    <div key={rep.id} style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '10px', padding: '10px 12px', fontSize: '0.82rem' }}>
+                      <strong style={{ color: 'var(--text-main)' }}>{rep.reportTitle || rep.fileName}</strong>
                       {rep.summary && <p style={{ margin: '4px 0 0 0', color: 'var(--text-muted)' }}>{rep.summary}</p>}
                     </div>
                   ))}

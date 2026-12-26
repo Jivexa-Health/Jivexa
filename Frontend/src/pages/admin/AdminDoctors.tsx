@@ -131,37 +131,37 @@ export const AdminDoctors: React.FC = () => {
           filtered.map((d) => {
             const verStatus = d.doctorVerification?.status || d.verificationStatus || 'PENDING';
             return (
-              <Card key={d.id} style={{ padding: '20px', borderRadius: '18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <Card key={d.id} hoverable style={{ padding: '20px', borderRadius: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
                   <div>
-                    <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800 }}>{d.name}</h3>
-                    <div style={{ fontSize: '0.82rem', color: '#059669', fontWeight: 700, marginTop: '2px' }}>
+                    <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-main)' }}>{d.name}</h3>
+                    <div style={{ fontSize: '0.82rem', color: 'var(--primary)', fontWeight: 700, marginTop: '2px' }}>
                       {d.specialization} • {d.experienceYears} yrs exp
                     </div>
-                    <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '2px' }}>{d.qualifications}</div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>{d.qualifications}</div>
                   </div>
                   <span
                     style={{
                       fontSize: '0.7rem',
                       fontWeight: 800,
-                      padding: '3px 8px',
-                      borderRadius: '8px',
-                      backgroundColor: verStatus === 'APPROVED' ? '#ecfdf5' : verStatus === 'REJECTED' ? '#fef2f2' : '#fffbeb',
-                      color: verStatus === 'APPROVED' ? '#047857' : verStatus === 'REJECTED' ? '#b91c1c' : '#b45309'
+                      padding: '3px 9px',
+                      borderRadius: '9999px',
+                      backgroundColor: verStatus === 'APPROVED' ? 'var(--primary-light)' : verStatus === 'REJECTED' ? 'var(--error-light)' : 'var(--gold-light)',
+                      color: verStatus === 'APPROVED' ? 'var(--primary)' : verStatus === 'REJECTED' ? 'var(--error)' : 'var(--gold-deep)'
                     }}
                   >
                     {verStatus}
                   </span>
                 </div>
 
-                <div style={{ fontSize: '0.8rem', color: '#475569', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
                   <div><Building2 size={13} style={{ verticalAlign: 'middle', marginRight: '5px' }} />{d.clinicName || 'Clinic'} {d.city ? `• ${d.city}` : ''}</div>
-                  <div>Fee: <strong>₹{d.consultationFee}</strong> • Appointments: <strong>{d.appointmentsCount ?? 0}</strong></div>
+                  <div>Fee: <strong style={{ color: 'var(--text-main)' }}>₹{d.consultationFee}</strong> • Appointments: <strong style={{ color: 'var(--text-main)' }}>{d.appointmentsCount ?? 0}</strong></div>
                   <div>Availability: {d.availabilityText || (d.availableDays || []).join(', ')}</div>
-                  <div>Account: <strong style={{ color: d.status === 'Active' ? '#047857' : '#b91c1c' }}>{d.status}</strong></div>
+                  <div>Account: <strong style={{ color: d.status === 'Active' ? 'var(--primary)' : 'var(--error)' }}>{d.status}</strong></div>
                 </div>
 
-                <div style={{ display: 'flex', gap: '8px', marginTop: 'auto', paddingTop: '10px', borderTop: '1px solid #f1f5f9' }}>
+                <div style={{ display: 'flex', gap: '8px', marginTop: 'auto', paddingTop: '10px', borderTop: '1px solid var(--border)' }}>
                   <Button size="sm" variant="outline" onClick={() => handleOpenDetail(d.id)}>
                     <Eye size={13} /> View Profile
                   </Button>

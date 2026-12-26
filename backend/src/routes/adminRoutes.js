@@ -1,20 +1,26 @@
 const express = require('express');
 const router = express.Router();
 const {
+  adminSetupSuperAdmin,
   adminLogin,
   adminGetMe,
   adminLogout,
   getAdminOverview,
+  getAdminDatabaseHealth,
   listPatients,
   getPatientDetail,
   updatePatientStatus,
   listDoctorsAdminDetailed,
+  listPendingDoctorsAdmin,
+  approveDoctorAdmin,
+  rejectDoctorAdmin,
   getDoctorDetailAdmin,
   adminVerifyDoctor,
   updateDoctorStatusAdmin,
   listAppointmentsAdmin,
   getAppointmentDetailAdmin,
   getHealthRecordsOversight,
+  listMedicalReportsMetadataAdmin,
   getAiMonitoring,
   listSupportTicketsAdmin,
   respondSupportTicketAdmin,
@@ -27,6 +33,9 @@ const {
   getRolesAndAdmins,
   createAdditionalAdmin,
   updateAdminRoleOrStatus,
+  listUnifiedUsersAdmin,
+  getUnifiedUserDetailAdmin,
+  manageUserRoleAdmin,
   getSystemSettingsAdmin,
   updateSystemSettingsAdmin
 } = require('../controllers/adminController');
@@ -34,7 +43,8 @@ const { adminListUsers, adminUpdateUserStatus, adminGetMetrics } = require('../c
 const { updateAppointment } = require('../controllers/appointmentController');
 const { protect, optionalProtect, authorize, authorizeAdminPermission } = require('../middleware/authMiddleware');
 
-// Public rate-limited Admin Authentication endpoints
+// Public rate-limited Admin Authentication endpoints (+ strictly one-time gated setup)
+router.post('/auth/setup', adminSetupSuperAdmin);
 router.post('/auth/login', adminLogin);
 router.post('/auth/logout', optionalProtect, adminLogout);
 
@@ -43,10 +53,14 @@ router.use(protect, authorize('ADMIN'));
 
 router.get('/auth/me', adminGetMe);
 
-// Overview & Backward-compatible Admin endpoints
+// Overview, Dashboard Stats, Database Health & Backward-compatible Admin endpoints
 router.get('/overview', authorizeAdminPermission('overview:read'), getAdminOverview);
+router.get('/dashboard/stats', authorizeAdminPermission('overview:read'), getAdminOverview);
+router.get('/health', authorizeAdminPermission('overview:read'), getAdminDatabaseHealth);
 router.get('/metrics', authorizeAdminPermission('overview:read'), adminGetMetrics);
-router.get('/users', authorizeAdminPermission('overview:read'), adminListUsers);
+router.get('/users', authorizeAdminPermission('overview:read'), listUnifiedUsersAdmin);
+router.get('/users/:id', authorizeAdminPermission('overview:read'), getUnifiedUserDetailAdmin);
+router.patch('/users/:id/roles', manageUserRoleAdmin);
 router.patch('/users/:id/status', authorizeAdminPermission('patients:status'), adminUpdateUserStatus);
 
 // Patients
@@ -56,8 +70,11 @@ router.patch('/patients/:id/status', authorizeAdminPermission('patients:status')
 
 // Doctors & Verification
 router.get('/doctors', authorizeAdminPermission('doctors:read'), listDoctorsAdminDetailed);
+router.get('/doctors/pending', authorizeAdminPermission('doctors:read'), listPendingDoctorsAdmin);
 router.get('/doctors/:id', authorizeAdminPermission('doctors:read'), getDoctorDetailAdmin);
 router.patch('/doctors/:id/verify', authorizeAdminPermission('doctors:verify'), adminVerifyDoctor);
+router.patch('/doctors/:id/approve', authorizeAdminPermission('doctors:verify'), approveDoctorAdmin);
+router.patch('/doctors/:id/reject', authorizeAdminPermission('doctors:verify'), rejectDoctorAdmin);
 router.patch('/doctors/:id/status', authorizeAdminPermission('doctors:verify'), updateDoctorStatusAdmin);
 
 // Appointments
@@ -65,8 +82,9 @@ router.get('/appointments', authorizeAdminPermission('appointments:read'), listA
 router.get('/appointments/:id', authorizeAdminPermission('appointments:read'), getAppointmentDetailAdmin);
 router.patch('/appointments/:id/status', authorizeAdminPermission('appointments:write'), updateAppointment);
 
-// Health Records Oversight (Metadata & Consent Audit Only)
+// Health Records & Medical Reports Metadata Oversight
 router.get('/health-records-oversight', authorizeAdminPermission('health_records:read'), getHealthRecordsOversight);
+router.get('/reports', authorizeAdminPermission('health_records:read'), listMedicalReportsMetadataAdmin);
 
 // AI & Gemini Monitoring
 router.get('/ai-monitoring', authorizeAdminPermission('ai:read'), getAiMonitoring);

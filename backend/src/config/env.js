@@ -85,7 +85,7 @@ const config = {
 
   // Authentication & Security
   auth: {
-    jwtSecret: cleanString(process.env.JWT_SECRET) || 'jivexa_health_jwt_secret_key_2026_super_secure_auth_token_string',
+    jwtSecret: cleanString(process.env.JWT_SECRET) || (resolvedNodeEnv === 'production' ? '' : 'jivexa_dev_local_jwt_secret_key_2026'),
     isDefaultJwtSecret: !process.env.JWT_SECRET,
     otpEnabled: cleanString(process.env.OTP_ENABLED) === 'true',
     patientMvpOnly: cleanString(process.env.PATIENT_MVP_ONLY) === 'true'

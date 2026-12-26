@@ -1,4 +1,4 @@
-import { getStoredAuthHeaders, safeFetchWithFallback } from './nodeAuthService';
+import { getStoredAuthHeaders, isJwtExpired, safeFetchWithFallback } from './nodeAuthService';
 
 export const ADMIN_TOKEN_STORAGE_KEY = 'jivexa_admin_jwt_token';
 export const ADMIN_USER_STORAGE_KEY = 'jivexa_admin_session_user';
@@ -41,24 +41,59 @@ export const adminLoginApi = async (email: string, password: string) => {
 
 export const adminGetMeApi = async () => {
   const adminToken = typeof localStorage !== 'undefined' ? localStorage.getItem(ADMIN_TOKEN_STORAGE_KEY) : null;
-  if (!adminToken) {
+  if (!adminToken || isJwtExpired(adminToken)) {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(ADMIN_TOKEN_STORAGE_KEY);
+      localStorage.removeItem(ADMIN_USER_STORAGE_KEY);
+    }
     return { ok: false, status: 401, data: { error: 'Not authenticated' }, usedUrl: '' };
   }
-  return unwrap('/api/admin/auth/me', { method: 'GET' });
+  return unwrap('/api/admin/auth/me', { method: 'GET', cache: 'no-store' });
 };
 
 export const adminLogoutApi = async () => {
-  await unwrap('/api/admin/auth/logout', { method: 'POST' }).catch(() => {});
+  const headers = getAdminAuthHeaders();
   if (typeof localStorage !== 'undefined') {
     localStorage.removeItem(ADMIN_TOKEN_STORAGE_KEY);
     localStorage.removeItem(ADMIN_USER_STORAGE_KEY);
   }
+  await safeFetchWithFallback('/api/admin/auth/logout', {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    keepalive: true
+  }).catch(() => {});
 };
 
 export const getBackendHealthPublicApi = async () =>
   safeFetchWithFallback('/api/health', { method: 'GET', headers: { 'Content-Type': 'application/json' } });
 
 export const getAdminOverviewApi = async () => unwrap('/api/admin/overview', { method: 'GET' });
+export const getAdminDashboardStatsApi = async () => unwrap('/api/admin/dashboard/stats', { method: 'GET' });
+export const getAdminDatabaseHealthApi = async () => unwrap('/api/admin/health', { method: 'GET' });
+
+export const getAdminUsersApi = async (filters?: { search?: string; role?: string; status?: string; page?: number; limit?: number }) => {
+  const params = new URLSearchParams();
+  if (filters?.search) params.set('search', filters.search);
+  if (filters?.role && filters.role !== 'ALL') params.set('role', filters.role);
+  if (filters?.status && filters.status !== 'ALL') params.set('status', filters.status);
+  if (filters?.page) params.set('page', String(filters.page));
+  if (filters?.limit) params.set('limit', String(filters.limit));
+  const q = params.toString() ? `?${params.toString()}` : '';
+  return unwrap(`/api/admin/users${q}`, { method: 'GET' });
+};
+
+export const getAdminUserDetailApi = async (id: string) =>
+  unwrap(`/api/admin/users/${encodeURIComponent(id)}`, { method: 'GET' });
+
+export const manageAdminUserRoleApi = async (
+  id: string,
+  payload: { action: string; targetRole?: string; reason?: string }
+) =>
+  unwrap(`/api/admin/users/${encodeURIComponent(id)}/roles`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload)
+  });
 
 export const getAdminPatientsApi = async (search = '', status = 'ALL') => {
   const params = new URLSearchParams();
@@ -78,6 +113,7 @@ export const updateAdminPatientStatusApi = async (id: string, status: 'ACTIVE' |
   });
 
 export const getAdminDoctorsApi = async () => unwrap('/api/admin/doctors', { method: 'GET' });
+export const getAdminPendingDoctorsApi = async () => unwrap('/api/admin/doctors/pending', { method: 'GET' });
 
 export const getAdminDoctorDetailApi = async (id: string) =>
   unwrap(`/api/admin/doctors/${encodeURIComponent(id)}`, { method: 'GET' });
@@ -90,6 +126,18 @@ export const verifyDoctorAdminApi = async (
   unwrap(`/api/admin/doctors/${encodeURIComponent(id)}/verify`, {
     method: 'PATCH',
     body: JSON.stringify({ status, notes })
+  });
+
+export const approveDoctorAdminApi = async (id: string, notes = '') =>
+  unwrap(`/api/admin/doctors/${encodeURIComponent(id)}/approve`, {
+    method: 'PATCH',
+    body: JSON.stringify({ notes })
+  });
+
+export const rejectDoctorAdminApi = async (id: string, reason: string) =>
+  unwrap(`/api/admin/doctors/${encodeURIComponent(id)}/reject`, {
+    method: 'PATCH',
+    body: JSON.stringify({ reason })
   });
 
 export const updateDoctorStatusAdminApi = async (id: string, status: 'ACTIVE' | 'SUSPENDED', reason = '') =>
@@ -118,6 +166,8 @@ export const updateAdminAppointmentStatusApi = async (id: string, status: string
 
 export const getAdminHealthRecordsOversightApi = async () =>
   unwrap('/api/admin/health-records-oversight', { method: 'GET' });
+
+export const getAdminReportsMetadataApi = async () => unwrap('/api/admin/reports', { method: 'GET' });
 
 export const getAdminAiMonitoringApi = async () => unwrap('/api/admin/ai-monitoring', { method: 'GET' });
 

@@ -455,8 +455,8 @@ export const PharmacyDashboard: React.FC = () => {
               <Input label="Licensed Registered Pharmacist" value={user?.name || 'Pharmatist Admin'} disabled />
             </div>
             
-            <div style={{ backgroundColor: '#f0fdfa', border: '1px solid #99f6e4', padding: '16px', borderRadius: '16px', fontSize: '0.86rem', color: '#0f766e' }}>
-              <strong>Platform Verification Standard:</strong> To modify store delivery radius, payout bank details, or upload renewed drug licenses, please reach out to JIVEXA compliance team at <strong>compliance@jivexa.in</strong>.
+            <div style={{ backgroundColor: 'var(--primary-light)', border: '1px solid var(--border-brand)', padding: '16px', borderRadius: '16px', fontSize: '0.86rem', color: 'var(--primary-dark)' }}>
+              <strong>Platform Verification Standard:</strong> To modify store delivery radius, payout bank details, or upload renewed drug licenses, please reach out to JIVEXA compliance team at <strong>compliance@jivexahealth.com</strong>.
             </div>
           </div>
         </Card>
@@ -533,7 +533,7 @@ export const PharmacySettings: React.FC = () => {
     <div style={{ width: '100%', maxWidth: '700px', margin: '0 auto' }}>
       <Card title="Pharmacy Setup & Compliance">
         <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', lineHeight: '1.5' }}>
-          To edit delivery parameters, bank payout details, or verify drug registration certificates, please contact platform administrators at <strong>support@jivexa.in</strong>.
+          To edit delivery parameters, bank payout details, or verify drug registration certificates, please contact platform administrators at <strong>support@jivexahealth.com</strong>.
         </p>
       </Card>
     </div>

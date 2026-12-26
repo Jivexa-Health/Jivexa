@@ -27,19 +27,19 @@ export const PatientProfileEdit: React.FC = () => {
     name: user?.name || '',
     phone: user?.phone || '',
     dob: user?.dob || '',
-    gender: user?.gender || 'Male',
-    height: '175',
-    weight: '68',
-    bloodGroup: patientProfile?.bloodGroup || 'O+ Positive',
-    allergies: patientProfile?.allergies || 'Peanuts, Penicillin (mild)',
-    conditions: patientProfile?.conditions || 'Mild Asthma',
-    emergencyName: 'Ramesh Gangwar',
-    emergencyRelation: 'Father',
-    emergencyContact: patientProfile?.emergencyContact || '+91 98765 43210',
-    insuranceProvider: 'Star Health Allied Insurance',
-    policyNumber: 'SH-99482710-X',
-    organDonor: 'Yes',
-    primaryDoctor: 'Dr. Sarah Jenkins (Cardiology)'
+    gender: user?.gender || 'Unspecified',
+    height: '',
+    weight: '',
+    bloodGroup: patientProfile?.bloodGroup || '',
+    allergies: patientProfile?.allergies || '',
+    conditions: patientProfile?.conditions || '',
+    emergencyName: '',
+    emergencyRelation: '',
+    emergencyContact: patientProfile?.emergencyContact || '',
+    insuranceProvider: '',
+    policyNumber: '',
+    organDonor: 'No',
+    primaryDoctor: ''
   });
 
   const [toastMessage, setToastMessage] = useState('');
@@ -75,7 +75,7 @@ export const PatientProfileEdit: React.FC = () => {
         setPhotoPreview(res.avatarUrl);
         updatePatientProfile({ avatarUrl: res.avatarUrl });
         setLastSavedAt(new Date().toISOString());
-        setToastMessage('📸 Profile photo uploaded and saved successfully!');
+        setToastMessage('Profile photo uploaded and saved.');
       } else {
         setPhotoPreview(null);
         setError(res.error || 'Failed to upload profile photo.');
@@ -98,7 +98,7 @@ export const PatientProfileEdit: React.FC = () => {
         setPhotoPreview(null);
         updatePatientProfile({ avatarUrl: '' });
         setLastSavedAt(new Date().toISOString());
-        setToastMessage('🗑️ Profile photo removed.');
+        setToastMessage('Profile photo removed.');
       } else {
         setError(res.error || 'Failed to remove profile photo.');
       }
@@ -109,13 +109,15 @@ export const PatientProfileEdit: React.FC = () => {
     }
   };
 
-  // Auto-calculate BMI
-  const heightM = (parseFloat(form.height) || 170) / 100;
-  const weightKg = parseFloat(form.weight) || 70;
-  const bmiVal = (weightKg / (heightM * heightM)).toFixed(1);
-  const bmiNum = parseFloat(bmiVal);
-  const bmiCategory = bmiNum < 18.5 ? 'Underweight' : bmiNum < 24.9 ? 'Healthy / Normal' : bmiNum < 29.9 ? 'Overweight' : 'Obese';
-  const bmiBadgeColor = bmiNum >= 18.5 && bmiNum <= 24.9 ? '#10b981' : '#f59e0b';
+  // Auto-calculate BMI only when genuine height and weight are provided
+  const parsedHeight = parseFloat(form.height);
+  const parsedWeight = parseFloat(form.weight);
+  const hasBiometrics = Number.isFinite(parsedHeight) && parsedHeight > 0 && Number.isFinite(parsedWeight) && parsedWeight > 0;
+  const heightM = hasBiometrics ? parsedHeight / 100 : 0;
+  const bmiNum = hasBiometrics ? parsedWeight / (heightM * heightM) : null;
+  const bmiVal = bmiNum !== null ? bmiNum.toFixed(1) : '—';
+  const bmiCategory = bmiNum === null ? 'Not entered' : bmiNum < 18.5 ? 'Underweight' : bmiNum < 24.9 ? 'Healthy / Normal' : bmiNum < 29.9 ? 'Overweight' : 'Obese';
+  const bmiBadgeColor = bmiNum === null ? 'var(--text-muted)' : (bmiNum >= 18.5 && bmiNum <= 24.9 ? '#10b981' : '#f59e0b');
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -187,25 +189,23 @@ export const PatientProfileEdit: React.FC = () => {
   ];
 
   return (
-    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '28px' }}>
+    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '24px' }} className="animate-fade-in">
       
       {/* CLINICAL PROFILE HERO BANNER */}
-      <div style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #e2e8f0',
-        borderRadius: '18px',
-        padding: '28px 32px',
-        boxShadow: '0 2px 8px -2px rgba(15, 23, 42, 0.05)',
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: '24px',
-        position: 'relative',
-        overflow: 'hidden'
-      }}>
-        {/* Subtle accent bar on the top edge */}
-        <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '3px', background: 'linear-gradient(90deg, #059669 0%, #0d9488 50%, #10b981 100%)' }} />
+      <div
+        className="saas-card gold-hairline-top"
+        style={{
+          borderRadius: '18px',
+          padding: '24px 28px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '20px',
+          position: 'relative',
+          overflow: 'hidden'
+        }}
+      >
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
           {/* Circular Avatar with Camera Overlay & Optional Remove */}
@@ -324,7 +324,7 @@ export const PatientProfileEdit: React.FC = () => {
               </span>
             </div>
             <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginTop: '6px', marginBottom: '8px' }}>
-              JIVEXA Patient ID: JVX-889420 • Connected to Secure Health Ecosystem
+              JIVEXA User ID: {user?.userId || user?.id} • Connected to Secure Health Ecosystem
             </p>
             {/* Quick action buttons for photo */}
             {currentAvatarUrl && (
@@ -373,19 +373,19 @@ export const PatientProfileEdit: React.FC = () => {
         </div>
 
         <div style={{ display: 'flex', gap: '12px' }}>
-          <div style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', padding: '12px 18px', borderRadius: '14px', textAlign: 'center', minWidth: '95px' }}>
+          <div style={{ backgroundColor: 'var(--surface-raised)', border: '1px solid var(--border)', padding: '12px 18px', borderRadius: '14px', textAlign: 'center', minWidth: '105px' }}>
             <span style={{ fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700, display: 'block' }}>Blood Group</span>
-            <div style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-main)', marginTop: '2px' }}>{form.bloodGroup.split(' ')[0]}</div>
+            <div style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-main)', marginTop: '2px' }}>{form.bloodGroup ? form.bloodGroup.split(' ')[0] : '—'}</div>
           </div>
 
-          <div style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', padding: '12px 18px', borderRadius: '14px', textAlign: 'center', minWidth: '95px' }}>
+          <div style={{ backgroundColor: 'var(--surface-raised)', border: '1px solid var(--border)', padding: '12px 18px', borderRadius: '14px', textAlign: 'center', minWidth: '105px' }}>
             <span style={{ fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700, display: 'block' }}>Calculated BMI</span>
-            <div style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-main)', marginTop: '2px' }}>{bmiVal}</div>
+            <div className="tabular-nums" style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-main)', marginTop: '2px' }}>{bmiVal}</div>
           </div>
         </div>
       </div>
 
-      <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '28px' }}>
+      <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
         
         {error && (
           <div style={{ backgroundColor: 'var(--error-light)', border: '1.5px solid var(--error)', padding: '14px 18px', borderRadius: 'var(--radius-md)', color: 'var(--error)', fontSize: 'var(--font-size-sm)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -394,195 +394,204 @@ export const PatientProfileEdit: React.FC = () => {
           </div>
         )}
 
-        {/* 1. PERSONAL INFORMATION CARD */}
-        <Card
-          headingLevel="h2"
-          style={{ borderRadius: 'var(--radius-xl)', padding: '28px' }}
-          title={
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', color: 'var(--primary)' }}>
-              <User size={22} />
-              <span style={{ fontWeight: 800, fontSize: 'var(--font-size-md)', color: 'var(--text-dark)' }}>Personal Information</span>
-            </span>
-          }
-        >
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }} className="grid-2-mobile">
-            <Input 
-              label="Full Name *" 
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              required
-            />
-            <Input 
-              label="Contact Phone *" 
-              value={form.phone}
-              onChange={(e) => setForm({ ...form, phone: e.target.value })}
-              required
-            />
-            <Input 
-              label="Date of Birth *" 
-              type="date"
-              value={form.dob}
-              onChange={(e) => setForm({ ...form, dob: e.target.value })}
-              required
-            />
-            <Select
-              label="Gender"
-              options={genderOptions}
-              value={form.gender}
-              onChange={(val) => setForm({ ...form, gender: val })}
-            />
-            <Input 
-              label="Primary Email" 
-              type="email"
-              value={user?.email || 'patient@jivexa.com'}
-              disabled
-              helperText="Email changes require security verification."
-            />
-            <Input 
-              label="Preferred Clinic / Hospital"
-              value={form.primaryDoctor}
-              onChange={(e) => setForm({ ...form, primaryDoctor: e.target.value })}
-            />
-          </div>
-        </Card>
-
-        {/* 2. VITALS & BIOMETRICS CARD */}
-        <Card
-          headingLevel="h2"
-          style={{ borderRadius: 'var(--radius-xl)', padding: '28px' }}
-          title={
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', color: 'var(--primary)' }}>
-              <Scale size={22} />
-              <span style={{ fontWeight: 800, fontSize: 'var(--font-size-md)', color: 'var(--text-dark)' }}>Vitals & Biometrics</span>
-            </span>
-          }
-        >
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '20px' }} className="grid-2-mobile">
-            <Input 
-              label="Height (cm)" 
-              type="number"
-              value={form.height}
-              onChange={(e) => setForm({ ...form, height: e.target.value })}
-            />
-            <Input 
-              label="Weight (kg)" 
-              type="number"
-              value={form.weight}
-              onChange={(e) => setForm({ ...form, weight: e.target.value })}
-            />
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <label style={{ fontSize: 'var(--font-size-sm)', fontWeight: 700, color: 'var(--text-dark)' }}>Body Mass Index (BMI)</label>
-              <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: '10px 14px', backgroundColor: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <span style={{ fontSize: 'var(--font-size-md)', fontWeight: 900, color: 'var(--text-dark)' }}>{bmiVal}</span>
-                <span style={{ backgroundColor: bmiBadgeColor, color: 'white', fontSize: 'var(--font-size-xs)', fontWeight: 800, padding: '3px 10px', borderRadius: 'var(--radius-md)' }}>
-                  {bmiCategory}
+        {/* TWO-COLUMN CLINICAL PROFILE WORKSPACE */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.15fr) minmax(0, 1fr)', gap: '24px', alignItems: 'start' }} className="tablet-stack-grid">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+            {/* 1. PERSONAL INFORMATION CARD */}
+            <Card
+              headingLevel="h2"
+              style={{ borderRadius: '18px', padding: '24px' }}
+              title={
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', color: 'var(--primary)' }}>
+                  <User size={20} />
+                  <span style={{ fontWeight: 800, fontSize: '1rem', color: 'var(--text-main)' }}>Personal Information</span>
                 </span>
+              }
+            >
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }} className="grid-2-mobile">
+                <Input 
+                  label="Full Name *" 
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  required
+                />
+                <Input 
+                  label="Contact Phone *" 
+                  value={form.phone}
+                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  required
+                />
+                <Input 
+                  label="Date of Birth *" 
+                  type="date"
+                  value={form.dob}
+                  onChange={(e) => setForm({ ...form, dob: e.target.value })}
+                  required
+                />
+                <Select
+                  label="Gender"
+                  options={genderOptions}
+                  value={form.gender}
+                  onChange={(val) => setForm({ ...form, gender: val })}
+                />
+                <Input 
+                  label="Primary Email" 
+                  type="email"
+                  value={user?.email || 'patient@jivexahealth.com'}
+                  disabled
+                  helperText="Email changes require security verification."
+                />
+                <Input 
+                  label="Preferred Clinic / Hospital"
+                  value={form.primaryDoctor}
+                  onChange={(e) => setForm({ ...form, primaryDoctor: e.target.value })}
+                />
               </div>
-            </div>
-          </div>
-        </Card>
+            </Card>
 
-        {/* 3. HEALTH & CLINICAL INFORMATION CARD */}
-        <Card
-          headingLevel="h2"
-          style={{ borderRadius: 'var(--radius-xl)', padding: '28px' }}
-          title={
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', color: 'var(--primary)' }}>
-              <Heart size={22} />
-              <span style={{ fontWeight: 800, fontSize: 'var(--font-size-md)', color: 'var(--text-dark)' }}>Clinical Health Profile</span>
-            </span>
-          }
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }} className="grid-2-mobile">
-              <Select 
-                label="Blood Group"
-                options={bloodGroupOptions}
-                value={form.bloodGroup}
-                onChange={(val) => setForm({ ...form, bloodGroup: val })}
-              />
-              <Select 
-                label="Organ Donor Status"
-                options={organDonorOptions}
-                value={form.organDonor}
-                onChange={(val) => setForm({ ...form, organDonor: val })}
-              />
-            </div>
-            
-            <Input 
-              label="Known Active Allergies" 
-              placeholder="e.g. Peanuts, Penicillin, Dust (leave blank if none)" 
-              value={form.allergies}
-              onChange={(e) => setForm({ ...form, allergies: e.target.value })}
-              helperText="Highlighted automatically during emergency consultations."
-            />
-            
-            <Input 
-              label="Chronic Medical Conditions" 
-              placeholder="e.g. Mild Asthma, Hypertension, Type 2 Diabetes" 
-              value={form.conditions}
-              onChange={(e) => setForm({ ...form, conditions: e.target.value })}
-              helperText="Assists doctors in selecting safer prescription dosages."
-            />
+            {/* 2. VITALS & BIOMETRICS CARD */}
+            <Card
+              headingLevel="h2"
+              style={{ borderRadius: '18px', padding: '24px' }}
+              title={
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', color: 'var(--primary)' }}>
+                  <Scale size={20} />
+                  <span style={{ fontWeight: 800, fontSize: '1rem', color: 'var(--text-main)' }}>Vitals & Biometrics</span>
+                </span>
+              }
+            >
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '16px' }} className="tablet-grid-2">
+                <Input 
+                  label="Height (cm)" 
+                  type="number"
+                  placeholder="e.g. 172"
+                  value={form.height}
+                  onChange={(e) => setForm({ ...form, height: e.target.value })}
+                />
+                <Input 
+                  label="Weight (kg)" 
+                  type="number"
+                  placeholder="e.g. 68"
+                  value={form.weight}
+                  onChange={(e) => setForm({ ...form, weight: e.target.value })}
+                />
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <label style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-main)' }}>Body Mass Index</label>
+                  <div style={{ border: '1px solid var(--border)', borderRadius: '10px', padding: '10px 14px', backgroundColor: 'var(--surface-raised)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: '42px' }}>
+                    <span className="tabular-nums" style={{ fontSize: '1rem', fontWeight: 900, color: 'var(--text-main)' }}>{bmiVal}</span>
+                    <span style={{ backgroundColor: bmiBadgeColor, color: '#ffffff', fontSize: '0.68rem', fontWeight: 800, padding: '2px 8px', borderRadius: '9999px' }}>
+                      {bmiCategory}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </Card>
           </div>
-        </Card>
 
-        {/* 4. EMERGENCY CONTACT & INSURANCE CARD */}
-        <Card
-          headingLevel="h2"
-          style={{ borderRadius: 'var(--radius-xl)', padding: '28px' }}
-          title={
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', color: 'var(--primary)' }}>
-              <Phone size={22} />
-              <span style={{ fontWeight: 800, fontSize: 'var(--font-size-md)', color: 'var(--text-dark)' }}>Emergency Contacts & Health Insurance</span>
-            </span>
-          }
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '20px' }} className="grid-2-mobile">
-              <Input 
-                label="Emergency Contact Name" 
-                placeholder="Full Name"
-                value={form.emergencyName}
-                onChange={(e) => setForm({ ...form, emergencyName: e.target.value })}
-              />
-              <Input 
-                label="Relationship" 
-                placeholder="Parent / Spouse / Sibling"
-                value={form.emergencyRelation}
-                onChange={(e) => setForm({ ...form, emergencyRelation: e.target.value })}
-              />
-              <Input 
-                label="Emergency Phone" 
-                placeholder="+91 Mobile Number"
-                value={form.emergencyContact}
-                onChange={(e) => setForm({ ...form, emergencyContact: e.target.value })}
-              />
-            </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+            {/* 3. HEALTH & CLINICAL INFORMATION CARD */}
+            <Card
+              headingLevel="h2"
+              style={{ borderRadius: '18px', padding: '24px' }}
+              title={
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', color: 'var(--primary)' }}>
+                  <Heart size={20} />
+                  <span style={{ fontWeight: 800, fontSize: '1rem', color: 'var(--text-main)' }}>Clinical Health Profile</span>
+                </span>
+              }
+            >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }} className="grid-2-mobile">
+                  <Select 
+                    label="Blood Group"
+                    options={bloodGroupOptions}
+                    value={form.bloodGroup}
+                    onChange={(val) => setForm({ ...form, bloodGroup: val })}
+                  />
+                  <Select 
+                    label="Organ Donor Status"
+                    options={organDonorOptions}
+                    value={form.organDonor}
+                    onChange={(val) => setForm({ ...form, organDonor: val })}
+                  />
+                </div>
+                
+                <Input 
+                  label="Known Active Allergies" 
+                  placeholder="e.g. Peanuts, Penicillin, Dust (leave blank if none)" 
+                  value={form.allergies}
+                  onChange={(e) => setForm({ ...form, allergies: e.target.value })}
+                  helperText="Highlighted automatically during emergency consultations."
+                />
+                
+                <Input 
+                  label="Chronic Medical Conditions" 
+                  placeholder="e.g. Mild Asthma, Hypertension, Type 2 Diabetes" 
+                  value={form.conditions}
+                  onChange={(e) => setForm({ ...form, conditions: e.target.value })}
+                  helperText="Assists doctors in selecting safer prescription dosages."
+                />
+              </div>
+            </Card>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }} className="grid-2-mobile">
-              <Input 
-                label="Health Insurance Provider" 
-                placeholder="Provider Name (e.g. Star Health)"
-                value={form.insuranceProvider}
-                onChange={(e) => setForm({ ...form, insuranceProvider: e.target.value })}
-              />
-              <Input 
-                label="Policy / Member ID Number" 
-                placeholder="Policy Reference Number"
-                value={form.policyNumber}
-                onChange={(e) => setForm({ ...form, policyNumber: e.target.value })}
-              />
-            </div>
+            {/* 4. EMERGENCY CONTACT & INSURANCE CARD */}
+            <Card
+              headingLevel="h2"
+              style={{ borderRadius: '18px', padding: '24px' }}
+              title={
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', color: 'var(--primary)' }}>
+                  <Phone size={20} />
+                  <span style={{ fontWeight: 800, fontSize: '1rem', color: 'var(--text-main)' }}>Emergency Contacts & Health Insurance</span>
+                </span>
+              }
+            >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }} className="grid-2-mobile">
+                  <Input 
+                    label="Emergency Contact Name" 
+                    placeholder="Full Name"
+                    value={form.emergencyName}
+                    onChange={(e) => setForm({ ...form, emergencyName: e.target.value })}
+                  />
+                  <Input 
+                    label="Relationship" 
+                    placeholder="Parent / Spouse / Sibling"
+                    value={form.emergencyRelation}
+                    onChange={(e) => setForm({ ...form, emergencyRelation: e.target.value })}
+                  />
+                </div>
+                <Input 
+                  label="Emergency Phone" 
+                  placeholder="+91 Mobile Number"
+                  value={form.emergencyContact}
+                  onChange={(e) => setForm({ ...form, emergencyContact: e.target.value })}
+                />
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }} className="grid-2-mobile">
+                  <Input 
+                    label="Health Insurance Provider" 
+                    placeholder="Provider Name (e.g. Star Health)"
+                    value={form.insuranceProvider}
+                    onChange={(e) => setForm({ ...form, insuranceProvider: e.target.value })}
+                  />
+                  <Input 
+                    label="Policy / Member ID Number" 
+                    placeholder="Policy Reference Number"
+                    value={form.policyNumber}
+                    onChange={(e) => setForm({ ...form, policyNumber: e.target.value })}
+                  />
+                </div>
+              </div>
+            </Card>
           </div>
-        </Card>
+        </div>
 
         {/* ACTION BUTTONS */}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '16px', marginTop: '8px' }}>
-          <Button type="button" variant="secondary" onClick={() => window.history.back()} style={{ borderRadius: 'var(--radius-md)', padding: '12px 24px', fontWeight: 700 }}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '16px', marginTop: '4px' }}>
+          <Button type="button" variant="outline" onClick={() => window.history.back()} style={{ padding: '12px 24px', fontWeight: 700 }}>
             Cancel
           </Button>
-          <Button type="submit" variant="primary" isLoading={isSaving} style={{ borderRadius: 'var(--radius-md)', padding: '12px 32px', fontWeight: 800 }}>
+          <Button type="submit" variant="primary" isLoading={isSaving} style={{ padding: '12px 32px', fontWeight: 800 }}>
             Save Profile Updates
           </Button>
         </div>
@@ -590,7 +599,7 @@ export const PatientProfileEdit: React.FC = () => {
       </form>
 
       {/* PRIVACY AND SECURITY FOOTER */}
-      <div style={{ display: 'flex', gap: '14px', alignItems: 'center', backgroundColor: '#f0fdfa', padding: '18px 24px', borderRadius: 'var(--radius-lg)', border: '1px solid rgba(15, 118, 110, 0.2)' }}>
+      <div className="saas-card" style={{ display: 'flex', gap: '14px', alignItems: 'center', backgroundColor: 'var(--primary-light)', padding: '18px 24px', borderRadius: '18px', border: '1px solid var(--border-brand)' }}>
         <ShieldCheck size={24} style={{ color: 'var(--primary)', flexShrink: 0 }} />
         <span style={{ fontSize: 'var(--font-size-sm)', color: 'var(--text-main)', lineHeight: '1.5' }}>
           <strong>JIVEXA Clinical Privacy Standard:</strong> Your personal medical records and emergency logs are encrypted in transit via TLS 1.3 and stored with database encryption at rest. Information is shared only with authorized healthcare practitioners during verified clinical consults.

@@ -104,14 +104,13 @@ export const ComingSoonView: React.FC<ComingSoonViewProps> = ({
       padding: '40px 20px',
       textAlign: 'center'
     }}>
-      <div style={{
+      <div className="saas-card gold-hairline-top" style={{
         maxWidth: '680px',
         width: '100%',
-        backgroundColor: 'var(--surface-raised, #ffffff)',
-        border: `1px solid ${details.borderColor}`,
-        borderRadius: '24px',
+        backgroundColor: 'var(--surface)',
+        borderRadius: '20px',
         padding: '44px 32px',
-        boxShadow: 'var(--shadow-xl, 0 20px 40px -15px rgba(0,0,0,0.07))',
+        boxShadow: 'var(--shadow-saas-hover)',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
@@ -172,40 +171,40 @@ export const ComingSoonView: React.FC<ComingSoonViewProps> = ({
 
         {/* Roadmap Indicator Box */}
         <div style={{
-          backgroundColor: '#f8fafc',
-          border: '1px solid var(--border, #e2e8f0)',
-          borderRadius: '16px',
+          backgroundColor: 'var(--surface-raised)',
+          border: '1px solid var(--border)',
+          borderRadius: '14px',
           padding: '16px 20px',
           width: '100%',
           boxSizing: 'border-box',
           textAlign: 'left',
           display: 'flex',
           flexDirection: 'column',
-          gap: '8px'
+          gap: '10px'
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-dark, #1e293b)', fontWeight: 800, fontSize: '0.88rem' }}>
-            <Sparkles size={16} style={{ color: 'var(--primary, #0f766e)' }} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-main)', fontWeight: 750, fontSize: '0.88rem' }}>
+            <Sparkles size={16} style={{ color: 'var(--primary)' }} />
             <span>Active in Current MVP Launch:</span>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px', fontSize: '0.82rem', color: 'var(--text-muted, #475569)' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px', fontSize: '0.82rem', color: 'var(--text-muted)' }} className="grid-2-mobile">
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <CheckCircle2 size={14} style={{ color: '#16a34a' }} />
+              <CheckCircle2 size={14} style={{ color: 'var(--primary)' }} />
               <span>AI Health Report Analyzer</span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <CheckCircle2 size={14} style={{ color: '#16a34a' }} />
+              <CheckCircle2 size={14} style={{ color: 'var(--primary)' }} />
               <span>AI Clinical Chatbot</span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <CheckCircle2 size={14} style={{ color: '#16a34a' }} />
+              <CheckCircle2 size={14} style={{ color: 'var(--primary)' }} />
               <span>Health ID & Profile</span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <CheckCircle2 size={14} style={{ color: '#16a34a' }} />
+              <CheckCircle2 size={14} style={{ color: 'var(--primary)' }} />
               <span>Digital Health Records</span>
             </div>
           </div>
-          <div style={{ fontSize: '0.75rem', color: 'var(--text-light, #94a3b8)', marginTop: '4px', borderTop: '1px solid #e2e8f0', paddingTop: '6px' }}>
+          <div style={{ fontSize: '0.75rem', color: 'var(--text-light)', marginTop: '4px', borderTop: '1px solid var(--border)', paddingTop: '8px' }}>
             Roadmap Notice: {details.timeline}
           </div>
         </div>

@@ -1,5 +1,8 @@
 const mongoose = require('mongoose');
+const crypto = require('crypto');
 const { MongoDb, isDatabaseConnected } = require('./mongoDbService');
+
+const generateCanonicalUserId = () => `JIV-USER-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
 
 /**
  * Atomically creates the unified User identity record and the linked role-specific profile
@@ -15,9 +18,17 @@ const registerAtomicAccountWithProfile = async ({
 }) => {
   const simulateProfileFailure = Boolean(options.simulateProfileFailure);
   const role = String(userPayload?.role || '').toUpperCase();
+  const cleanEmail = String(userPayload?.normalizedEmail || userPayload?.email || '').trim().toLowerCase();
   const baseUserPayload = {
     ...userPayload,
     _id: String(userPayload._id || new mongoose.Types.ObjectId()),
+    userId: userPayload.userId || generateCanonicalUserId(),
+    email: cleanEmail,
+    normalizedEmail: cleanEmail,
+    roles: Array.isArray(userPayload.roles) && userPayload.roles.length > 0 ? userPayload.roles : [role],
+    roleStatuses: userPayload.roleStatuses || {
+      [role]: role === 'DOCTOR' ? 'PENDING' : 'ACTIVE'
+    },
     fullName: userPayload.fullName || userPayload.name,
     isActive: userPayload.accountStatus !== 'SUSPENDED'
   };
@@ -129,4 +140,94 @@ const registerAtomicAccountWithProfile = async ({
   }
 };
 
-module.exports = { registerAtomicAccountWithProfile };
+/**
+ * Safely adds a second approved/pending role ('PATIENT' or 'DOCTOR') to an existing User account
+ * without ever creating a duplicate User record, linking the new profile to the same userId.
+ */
+const applyAdditionalRoleWithProfile = async ({
+  user,
+  targetRole,
+  patientPayload = null,
+  doctorPayload = null,
+  healthIdPayload = null
+}) => {
+  const userIdStr = String(user._id || user.id);
+  const roleUpper = String(targetRole || '').toUpperCase();
+  const prevRoles = Array.isArray(user.roles) && user.roles.length > 0 ? [...user.roles] : [String(user.role || 'PATIENT').toUpperCase()];
+  const prevRoleStatuses = user.roleStatuses && typeof user.roleStatuses === 'object' ? { ...user.roleStatuses } : {};
+  const prevProf = user.professionalDetails;
+  const prevDocVerif = user.doctorVerification;
+  const prevHealthId = user.healthId;
+
+  let createdPatient = null;
+  let createdDoctor = null;
+  let createdHealthId = null;
+
+  try {
+    user.roles = [...new Set([...prevRoles, roleUpper])];
+    user.roleStatuses = {
+      ...prevRoleStatuses,
+      [roleUpper]: roleUpper === 'DOCTOR' ? 'PENDING' : 'ACTIVE'
+    };
+
+    if (roleUpper === 'DOCTOR' && doctorPayload) {
+      const existingDoc = await MongoDb.doctors.findOne({ userId: userIdStr });
+      if (!existingDoc) {
+        createdDoctor = await MongoDb.doctors.create({
+          ...doctorPayload,
+          userId: userIdStr
+        });
+      } else {
+        createdDoctor = existingDoc;
+      }
+    } else if (roleUpper === 'PATIENT' && patientPayload) {
+      const existingPat = await MongoDb.patients.findOne({ userId: userIdStr });
+      if (!existingPat) {
+        createdPatient = await MongoDb.patients.create({
+          ...patientPayload,
+          userId: userIdStr
+        });
+      } else {
+        createdPatient = existingPat;
+      }
+      if (healthIdPayload) {
+        const existingHid = await MongoDb.healthIds.findOne({ userId: userIdStr });
+        if (!existingHid) {
+          createdHealthId = await MongoDb.healthIds
+            .create({ ...healthIdPayload, userId: userIdStr })
+            .catch(() => null);
+        }
+      }
+    }
+
+    if (typeof user.markModified === 'function') {
+      user.markModified('roles');
+      user.markModified('roleStatuses');
+    }
+    await user.save();
+
+    return {
+      user,
+      patientProfile: createdPatient,
+      doctorProfile: createdDoctor
+    };
+  } catch (err) {
+    if (createdDoctor?._id) {
+      await MongoDb.doctors.deleteById?.(createdDoctor._id).catch(() => {});
+    }
+    if (createdPatient?._id) {
+      await MongoDb.patients.deleteById?.(createdPatient._id).catch(() => {});
+    }
+    if (createdHealthId?._id) {
+      await MongoDb.healthIds.deleteById?.(createdHealthId._id).catch(() => {});
+    }
+    user.roles = prevRoles;
+    user.roleStatuses = prevRoleStatuses;
+    user.professionalDetails = prevProf;
+    user.doctorVerification = prevDocVerif;
+    user.healthId = prevHealthId;
+    throw err;
+  }
+};
+
+module.exports = { registerAtomicAccountWithProfile, applyAdditionalRoleWithProfile };

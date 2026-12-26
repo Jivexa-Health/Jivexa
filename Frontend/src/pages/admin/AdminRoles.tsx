@@ -5,6 +5,8 @@ import { AdminErrorBanner } from '../../components/admin/AdminErrorBanner';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
+import { Select } from '../../components/ui/Select';
+import { Skeleton } from '../../components/ui/Skeleton';
 import { Modal } from '../../components/ui/Modal';
 import { Toast } from '../../components/ui/Toast';
 import { KeyRound, UserPlus, RefreshCw, ShieldCheck } from 'lucide-react';
@@ -78,11 +80,25 @@ export const AdminRoles: React.FC = () => {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }} className="animate-fade-in">
+      <div
+        className="saas-card gold-hairline-top"
+        style={{
+          borderRadius: '18px',
+          padding: '22px 26px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '16px'
+        }}
+      >
         <div>
-          <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#059669', textTransform: 'uppercase' }}>Access Control Architecture</span>
-          <h1 style={{ margin: '4px 0 0 0', fontSize: '1.5rem', fontWeight: 800 }}>Roles &amp; Permissions</h1>
+          <span className="gold-accent-pill" style={{ fontSize: '0.68rem', marginBottom: '8px' }}>Access Control Architecture</span>
+          <h1 style={{ margin: 0, fontSize: '1.45rem', fontWeight: 800, color: 'var(--text-main)' }}>Roles &amp; Permissions</h1>
+          <p style={{ margin: '4px 0 0 0', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+            Configure role-based governance scopes and provision verified administrative sub-accounts.
+          </p>
         </div>
         <Button variant="outline" onClick={loadRoles} isLoading={isLoading}>
           <RefreshCw size={15} /> Refresh
@@ -91,86 +107,115 @@ export const AdminRoles: React.FC = () => {
 
       <AdminErrorBanner error={errorMsg} statusCode={errorStatus} onRetry={loadRoles} />
 
-      {/* Role Matrix */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '14px' }}>
-        {roleDefinitions.map((r) => (
-          <Card key={r.key} style={{ padding: '18px', borderRadius: '16px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 800, color: '#0f172a' }}>
-              <KeyRound size={16} style={{ color: '#059669' }} />
-              {r.label}
-            </div>
-            <p style={{ margin: '6px 0 10px 0', fontSize: '0.8rem', color: '#64748b' }}>{r.description}</p>
-            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-              {(r.permissions || []).map((p: string) => (
-                <span key={p} style={{ fontSize: '0.7rem', fontWeight: 700, padding: '2px 7px', borderRadius: '6px', backgroundColor: '#ecfdf5', color: '#047857' }}>
-                  {p === '*' ? 'ALL PERMISSIONS (*)' : p}
-                </span>
-              ))}
-            </div>
-          </Card>
-        ))}
-      </div>
+      {isLoading && roleDefinitions.length === 0 ? (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '14px' }}>
+          {[1, 2, 3].map((idx) => (
+            <Card key={idx} style={{ padding: '18px', borderRadius: '16px' }}>
+              <Skeleton width="55%" height="18px" />
+              <Skeleton width="90%" height="14px" style={{ marginTop: '10px' }} />
+            </Card>
+          ))}
+        </div>
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '14px' }}>
+          {roleDefinitions.map((r) => (
+            <Card key={r.key} hoverable style={{ padding: '18px', borderRadius: '16px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 800, color: 'var(--text-main)' }}>
+                <KeyRound size={16} style={{ color: 'var(--primary)' }} />
+                {r.label}
+              </div>
+              <p style={{ margin: '6px 0 10px 0', fontSize: '0.8rem', color: 'var(--text-muted)' }}>{r.description}</p>
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                {(r.permissions || []).map((p: string) => (
+                  <span key={p} style={{ fontSize: '0.7rem', fontWeight: 700, padding: '2px 8px', borderRadius: '9999px', backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}>
+                    {p === '*' ? 'ALL PERMISSIONS (*)' : p}
+                  </span>
+                ))}
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
 
       {/* Super Admin Provisioning Form */}
       {isSuperAdmin && (
         <Card style={{ padding: '22px', borderRadius: '18px' }}>
-          <h3 style={{ margin: '0 0 14px 0', fontSize: '1rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <UserPlus size={18} style={{ color: '#059669' }} /> Provision Additional Admin Account (Super Admin Only)
+          <h3 style={{ margin: '0 0 14px 0', fontSize: '1rem', fontWeight: 800, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <UserPlus size={18} style={{ color: 'var(--primary)' }} /> Provision Additional Admin Account (Super Admin Only)
           </h3>
-          <form onSubmit={handleCreateAdmin} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '12px', alignItems: 'end' }}>
+          <form onSubmit={handleCreateAdmin} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: '12px', alignItems: 'end' }}>
             <Input label="Full Name" placeholder="e.g. Verification Officer" value={newName} onChange={(e) => setNewName(e.target.value)} required />
-            <Input label="Email" type="email" placeholder="officer@jivexa.in" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} required />
+            <Input label="Email" type="email" placeholder="officer@jivexahealth.com" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} required />
             <Input label="Temporary Password" type="password" placeholder="Min 8 strong chars" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
-            <div>
-              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, marginBottom: '6px' }}>Admin Role</label>
-              <select value={newAdminRole} onChange={(e) => setNewAdminRole(e.target.value)} style={{ width: '100%', height: '42px', borderRadius: '10px', border: '1px solid #cbd5e1', padding: '0 10px' }}>
-                <option value="VERIFICATION_ADMIN">Verification Admin</option>
-                <option value="SUPPORT_ADMIN">Support Admin</option>
-                <option value="OPERATIONS_ADMIN">Operations Admin</option>
-                <option value="TECHNICAL_ADMIN">Technical Admin</option>
-                <option value="SUPER_ADMIN">Super Admin</option>
-              </select>
-            </div>
+            <Select
+              label="Admin Role"
+              value={newAdminRole}
+              onChange={(val) => setNewAdminRole(val)}
+              options={[
+                { value: 'VERIFICATION_ADMIN', label: 'Verification Admin' },
+                { value: 'SUPPORT_ADMIN', label: 'Support Admin' },
+                { value: 'OPERATIONS_ADMIN', label: 'Operations Admin' },
+                { value: 'TECHNICAL_ADMIN', label: 'Technical Admin' },
+                { value: 'SUPER_ADMIN', label: 'Super Admin' }
+              ]}
+            />
             <Button type="submit" isLoading={isCreating} style={{ height: '42px' }}>Create Admin</Button>
           </form>
         </Card>
       )}
 
       {/* Existing Admins Directory */}
-      <Card style={{ padding: 0, borderRadius: '18px', overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem', textAlign: 'left' }}>
-          <thead>
-            <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569' }}>
-              <th style={{ padding: '12px 16px' }}>Administrator</th>
-              <th style={{ padding: '12px 16px' }}>Email</th>
-              <th style={{ padding: '12px 16px' }}>Admin Role</th>
-              <th style={{ padding: '12px 16px' }}>Status</th>
-              {isSuperAdmin && <th style={{ padding: '12px 16px' }}>Action</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {admins.map((a) => (
-              <tr key={a.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                <td style={{ padding: '12px 16px', fontWeight: 700 }}>
-                  <ShieldCheck size={14} style={{ verticalAlign: 'middle', color: '#059669', marginRight: '6px' }} />
-                  {a.name}
-                </td>
-                <td style={{ padding: '12px 16px' }}>{a.email}</td>
-                <td style={{ padding: '12px 16px', fontWeight: 700, color: '#0f766e' }}>{a.adminRole}</td>
-                <td style={{ padding: '12px 16px' }}>{a.status}</td>
-                {isSuperAdmin && (
-                  <td style={{ padding: '12px 16px' }}>
-                    {a.id !== user?.id && (
-                      <Button size="sm" variant={a.accountStatus === 'SUSPENDED' ? 'primary' : 'danger'} onClick={() => setConfirmAdmin(a)}>
-                        {a.accountStatus === 'SUSPENDED' ? 'Reactivate' : 'Suspend'}
-                      </Button>
-                    )}
-                  </td>
-                )}
+      <Card style={{ padding: 0, borderRadius: '18px', overflow: 'hidden' }}>
+        <div className="saas-table-wrap" style={{ border: 'none', borderRadius: 0 }}>
+          <table className="saas-table">
+            <thead>
+              <tr>
+                <th>Administrator</th>
+                <th>Email</th>
+                <th>Admin Role</th>
+                <th>Status</th>
+                {isSuperAdmin && <th style={{ textAlign: 'right' }}>Action</th>}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {admins.map((a) => (
+                <tr key={a.id}>
+                  <td style={{ fontWeight: 700, color: 'var(--text-main)' }}>
+                    <ShieldCheck size={14} style={{ verticalAlign: 'middle', color: 'var(--primary)', marginRight: '6px' }} />
+                    {a.name}
+                  </td>
+                  <td>{a.email}</td>
+                  <td>
+                    <span style={{ fontSize: '0.72rem', fontWeight: 800, padding: '2px 9px', borderRadius: '9999px', backgroundColor: 'var(--gold-light)', color: 'var(--gold-deep)' }}>
+                      {a.adminRole}
+                    </span>
+                  </td>
+                  <td>
+                    <span style={{
+                      fontSize: '0.72rem',
+                      fontWeight: 800,
+                      padding: '2px 9px',
+                      borderRadius: '9999px',
+                      backgroundColor: a.accountStatus === 'SUSPENDED' ? 'var(--danger-light)' : 'var(--primary-light)',
+                      color: a.accountStatus === 'SUSPENDED' ? 'var(--danger)' : 'var(--primary)'
+                    }}>
+                      {a.status}
+                    </span>
+                  </td>
+                  {isSuperAdmin && (
+                    <td style={{ textAlign: 'right' }}>
+                      {a.id !== user?.id && (
+                        <Button size="sm" variant={a.accountStatus === 'SUSPENDED' ? 'primary' : 'danger'} onClick={() => setConfirmAdmin(a)}>
+                          {a.accountStatus === 'SUSPENDED' ? 'Reactivate' : 'Suspend'}
+                        </Button>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </Card>
 
       <Modal isOpen={Boolean(confirmAdmin)} onClose={() => setConfirmAdmin(null)} title="Confirm Administrator Account Change">

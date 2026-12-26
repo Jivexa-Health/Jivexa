@@ -840,7 +840,10 @@ const getUserUsageStats = async (req, res) => {
  * Upgrade to Pro Subscription
  */
 const upgradeUserPro = (req, res) => {
-  const userId = req.user?.id || req.body.userId || 'anonymous_user';
+  if (!req.user) {
+    return res.status(401).json({ success: false, error: 'Authentication required to upgrade account' });
+  }
+  const userId = String(req.user._id || req.user.id);
   const usage = upgradeSubscription(userId);
   res.json({
     success: true,

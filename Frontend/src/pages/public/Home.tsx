@@ -238,95 +238,181 @@ export const Home: React.FC = () => {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0px', overflowX: 'hidden' }}>
 
       {/* ── 1. HERO ─────────────────────────────────────────────────────── */}
-      <section className="hero-section" style={{ position: 'relative', padding: '100px 0', overflow: 'hidden', background: 'radial-gradient(circle at 80% 20%, var(--primary-light) 0%, var(--background) 60%)' }}>
-        <div className="container grid-2-mobile" style={{ display: 'grid', gridTemplateColumns: '1.15fr 1fr', gap: '60px', alignItems: 'center' }}>
+      <section className="hero-section" style={{
+        position: 'relative',
+        padding: '96px 0 88px',
+        overflow: 'hidden',
+        background: 'radial-gradient(circle at 85% 18%, rgba(5, 150, 105, 0.11) 0%, transparent 48%), radial-gradient(circle at 12% 85%, rgba(217, 119, 6, 0.06) 0%, transparent 42%), var(--background)'
+      }}>
+        <div className="container grid-2-mobile tablet-stack-grid" style={{ display: 'grid', gridTemplateColumns: '1.15fr 1fr', gap: '56px', alignItems: 'center' }}>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '28px', zIndex: 10 }}>
-            <div className="hero-tag" style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', backgroundColor: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-full)', padding: '6px 16px', width: 'max-content', boxShadow: 'var(--shadow-sm)' }}>
-              <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: 'var(--secondary)', display: 'inline-block' }} className="pulse-dot" />
-              <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Next-Gen AI HealthTech Platform</span>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '26px', zIndex: 10, minWidth: 0 }}>
+            <div className="hero-tag" style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '8px',
+              backgroundColor: 'var(--surface)',
+              border: '1px solid var(--gold-border)',
+              borderRadius: 'var(--radius-full)',
+              padding: '7px 14px',
+              width: 'fit-content',
+              maxWidth: '100%',
+              boxShadow: 'var(--shadow-sm)'
+            }}>
+              <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: 'var(--primary)', display: 'inline-block', flexShrink: 0 }} className="pulse-dot" />
+              <span style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-main)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                Next-Gen AI HealthTech Platform
+              </span>
+              <span style={{ fontSize: '0.66rem', fontWeight: 800, color: 'var(--gold-deep)', backgroundColor: 'var(--gold-light)', padding: '2px 8px', borderRadius: '9999px' }}>
+                Verified OS
+              </span>
             </div>
 
-            <h1 className="hero-title" style={{ fontSize: '3.6rem', fontWeight: 900, color: 'var(--text-main)', letterSpacing: '-0.04em', lineHeight: '1.1' }}>
+            <h1 className="hero-title" style={{ fontSize: 'clamp(2.35rem, 4.3vw, 3.65rem)', fontWeight: 800, color: 'var(--text-main)', letterSpacing: '-0.035em', lineHeight: '1.08' }}>
               Healthcare Works Better <br />
-              <span style={{ background: 'linear-gradient(135deg, var(--primary) 0%, var(--secondary) 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>When It's Connected</span>.
+              <span style={{ background: 'linear-gradient(135deg, #065f46 0%, #059669 45%, #0d9488 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>When It's Connected</span>.
             </h1>
 
-            <p style={{ fontSize: '1.2rem', color: 'var(--text-muted)', lineHeight: '1.65', maxWidth: '660px' }}>
+            <p style={{ fontSize: '1.14rem', color: 'var(--text-muted)', lineHeight: '1.7', maxWidth: '620px' }}>
               Jivexa Health brings patients, healthcare professionals, pharmacies, and intelligent technology together to create a simpler, more connected healthcare experience.
             </p>
 
-            <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap' }}>
               <button
                 onClick={handleGetStarted}
                 className="btn-primary-hero"
-                style={{ backgroundColor: 'var(--primary)', color: 'white', border: 'none', padding: '16px 32px', borderRadius: 'var(--radius-sm)', fontWeight: 700, cursor: 'pointer', fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: '10px', boxShadow: '0 4px 14px rgba(13, 148, 136, 0.3)', transition: 'transform 0.2s ease, box-shadow 0.2s ease' }}
+                style={{
+                  background: 'var(--gradient-brand)',
+                  color: 'white',
+                  border: '1px solid rgba(251, 191, 36, 0.25)',
+                  padding: '15px 30px',
+                  borderRadius: '12px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  fontSize: '1rem',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  boxShadow: 'var(--shadow-emerald-glow)',
+                  transition: 'transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease'
+                }}
               >
                 Get Started <ArrowRight size={18} />
               </button>
               <Link
                 to="/how-it-works"
                 className="btn-secondary-hero"
-                style={{ border: '1px solid var(--border)', color: 'var(--text-main)', backgroundColor: 'var(--surface)', padding: '16px 32px', borderRadius: 'var(--radius-sm)', fontWeight: 700, fontSize: '1.05rem', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: 'var(--shadow-sm)', transition: 'background-color 0.2s ease' }}
+                style={{
+                  border: '1px solid var(--border)',
+                  color: 'var(--text-main)',
+                  backgroundColor: 'var(--surface)',
+                  padding: '15px 28px',
+                  borderRadius: '12px',
+                  fontWeight: 700,
+                  fontSize: '1rem',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  boxShadow: 'var(--shadow-saas)',
+                  transition: 'background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease'
+                }}
               >
                 Join the Ecosystem
               </Link>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', color: 'var(--text-light)', marginTop: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', color: 'var(--text-light)', marginTop: '4px' }}>
               <AlertCircle size={14} className="color-secondary" />
               <span>AI assistance for informational support. Always consult a qualified healthcare professional.</span>
             </div>
           </div>
 
-          {/* Hero visual */}
-          <div style={{ position: 'relative', display: 'flex', justifyContent: 'center', alignItems: 'center', height: '480px' }} className="hero-visual-container">
-            <div style={{ position: 'absolute', width: '320px', height: '320px', borderRadius: '50%', background: 'radial-gradient(circle, var(--primary-glow) 0%, transparent 70%)', filter: 'blur(30px)', zIndex: 1 }} className="pulse-slow" />
-
-            <svg viewBox="0 0 200 200" style={{ width: '220px', height: '220px', zIndex: 3, position: 'absolute', left: '10%', bottom: '15%' }} className="doctor-breath">
-              <path d="M40 180 C 40 140, 60 120, 100 120 C 140 120, 160 140, 160 180" fill="var(--primary)" opacity="0.15" />
-              <path d="M60 180 L 140 180 L 120 135 L 80 135 Z" fill="white" stroke="var(--border)" strokeWidth="3" />
-              <path d="M80 135 L 100 160 L 120 135" fill="none" stroke="var(--primary)" strokeWidth="2.5" />
-              <path d="M100 160 L 100 180" fill="none" stroke="var(--primary)" strokeWidth="2" strokeDasharray="3 2" />
-              <path d="M85 125 C 85 145, 115 145, 115 125" fill="none" stroke="var(--secondary)" strokeWidth="3" />
-              <path d="M100 145 L 100 155" fill="none" stroke="var(--secondary)" strokeWidth="3" />
-              <circle cx="100" cy="157" r="5" fill="var(--secondary)" />
-              <circle cx="100" cy="90" r="28" fill="#fcecdb" stroke="var(--border)" strokeWidth="2" />
-              <path d="M75 90 C 75 75, 125 75, 125 90" fill="none" stroke="var(--primary)" strokeWidth="2" />
-              <rect x="85" y="85" width="12" height="8" rx="2" fill="none" stroke="var(--text-main)" strokeWidth="2" />
-              <rect x="103" y="85" width="12" height="8" rx="2" fill="none" stroke="var(--text-main)" strokeWidth="2" />
-              <line x1="97" y1="89" x2="103" y2="89" stroke="var(--text-main)" strokeWidth="2" />
-              <path d="M140 180 C 150 165, 165 155, 175 158" fill="none" stroke="var(--border)" strokeWidth="3.5" strokeLinecap="round" />
-              <circle cx="175" cy="158" r="4" fill="var(--primary)" className="pulse-dot" />
-            </svg>
-
-            <div className="floating-card-1" style={{ position: 'absolute', right: '5%', top: '12%', backgroundColor: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '12px', boxShadow: 'var(--shadow-lg)', zIndex: 4, width: '180px' }}>
-              <div style={{ width: '32px', height: '32px', borderRadius: '50%', backgroundColor: 'var(--primary-light)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Heart size={16} style={{ color: 'var(--primary)' }} className="pulse-slow" /></div>
-              <div><span style={{ fontSize: '0.65rem', color: 'var(--text-light)', fontWeight: 700, textTransform: 'uppercase' }}>AI Connected</span><h4 style={{ fontSize: '0.85rem', fontWeight: 800, margin: 0, color: 'var(--text-main)' }}>Health Vault Active</h4></div>
-            </div>
-
-            <div className="floating-card-2" style={{ position: 'absolute', right: '15%', bottom: '10%', backgroundColor: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '12px', boxShadow: 'var(--shadow-lg)', zIndex: 4, width: '190px' }}>
-              <div style={{ width: '32px', height: '32px', borderRadius: '50%', backgroundColor: 'var(--secondary-light)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Activity size={16} style={{ color: 'var(--secondary)' }} /></div>
-              <div><span style={{ fontSize: '0.65rem', color: 'var(--text-light)', fontWeight: 700, textTransform: 'uppercase' }}>Rx Issued</span><h4 style={{ fontSize: '0.85rem', fontWeight: 800, margin: 0, color: 'var(--text-main)' }}>Pharmacy Notified</h4></div>
-            </div>
-
-            <div className="floating-card-3" style={{ position: 'absolute', left: '5%', top: '18%', backgroundColor: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: '10px 14px', display: 'flex', alignItems: 'center', gap: '10px', boxShadow: 'var(--shadow-md)', zIndex: 4 }}>
-              <Sparkles size={16} style={{ color: 'var(--secondary)' }} className="pulse-slow" />
-              <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-main)' }}>JIVEXA AI Active</span>
-            </div>
-
-            <div style={{ position: 'absolute', right: '12%', top: '30%', width: '230px', height: '155px', border: '1.5px dashed var(--secondary)', borderRadius: 'var(--radius-lg)', backgroundColor: 'var(--surface)', backdropFilter: 'blur(4px)', zIndex: 2, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', gap: '10px', padding: '16px' }} className="holo-panel">
-              <span style={{ fontSize: '0.7rem', color: 'var(--secondary)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Connected Ecosystem</span>
-              <div style={{ width: '100%', height: '60px', position: 'relative' }}>
-                <div style={{ position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%,-50%)', width: '12px', height: '12px', borderRadius: '50%', backgroundColor: 'var(--primary)' }} className="pulse-dot" />
-                <div style={{ position: 'absolute', left: '20%', top: '30%', width: '8px', height: '8px', borderRadius: '50%', backgroundColor: 'var(--secondary)' }} />
-                <div style={{ position: 'absolute', right: '20%', top: '70%', width: '8px', height: '8px', borderRadius: '50%', backgroundColor: 'var(--secondary)' }} />
-                <svg style={{ position: 'absolute', width: '100%', height: '100%', top: 0, left: 0 }}>
-                  <line x1="20%" y1="30%" x2="50%" y2="50%" stroke="var(--primary)" strokeWidth="1" strokeDasharray="3 2" />
-                  <line x1="80%" y1="70%" x2="50%" y2="50%" stroke="var(--secondary)" strokeWidth="1" strokeDasharray="3 2" />
-                </svg>
+          {/* Hero Clinical Console Showcase (Stripe/Linear Architectural Style — No Cartoon SVG) */}
+          <div style={{ position: 'relative', display: 'flex', justifyContent: 'center', alignItems: 'center' }} className="hero-visual-container">
+            <div
+              className="saas-card gold-hairline-top"
+              style={{
+                width: '100%',
+                maxWidth: '470px',
+                padding: '24px',
+                borderRadius: '20px',
+                boxShadow: 'var(--shadow-saas-hover)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '16px',
+                position: 'relative',
+                zIndex: 2
+              }}
+            >
+              {/* Console Top Bar */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '12px', borderBottom: '1px solid var(--border)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <div style={{ width: '34px', height: '34px', borderRadius: '10px', background: 'var(--gradient-brand)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <Activity size={18} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '0.84rem', fontWeight: 800, color: 'var(--text-main)', lineHeight: 1.2 }}>JIVEXA Clinical OS</div>
+                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Unified Care Workspace</div>
+                  </div>
+                </div>
+                <span className="gold-accent-pill" style={{ fontSize: '0.66rem', padding: '3px 9px' }}>
+                  <Shield size={11} /> ABHA Synced
+                </span>
               </div>
-              <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>Patient · Doctor · Pharmacy</span>
+
+              {/* Health ID Status Strip */}
+              <div style={{
+                background: 'var(--gradient-brand)',
+                borderRadius: '14px',
+                padding: '14px 16px',
+                color: 'white',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '12px',
+                border: '1px solid rgba(251, 191, 36, 0.28)'
+              }}>
+                <div>
+                  <span style={{ fontSize: '0.65rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: '#fef3c7', display: 'block' }}>
+                    Permanent Health ID
+                  </span>
+                  <span className="tabular-nums" style={{ fontSize: '1.05rem', fontWeight: 800, fontFamily: 'monospace', letterSpacing: '0.04em' }}>
+                    JIV-2026-948210
+                  </span>
+                </div>
+                <span style={{ fontSize: '0.7rem', fontWeight: 700, padding: '4px 10px', borderRadius: '9999px', backgroundColor: 'rgba(255,255,255,0.16)', border: '1px solid rgba(255,255,255,0.28)' }}>
+                  Consent Active
+                </span>
+              </div>
+
+              {/* Live Workflow Cards */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }} className="grid-2-mobile">
+                <div style={{ backgroundColor: 'var(--surface-raised)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
+                    <Sparkles size={14} style={{ color: 'var(--primary)' }} />
+                    <span style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>AI Lab Insights</span>
+                  </div>
+                  <div className="tabular-nums" style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--text-main)' }}>94 / 100</div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--primary)', fontWeight: 600 }}>HbA1c & Lipid Optimal</div>
+                </div>
+                <div style={{ backgroundColor: 'var(--surface-raised)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
+                    <Stethoscope size={14} style={{ color: 'var(--secondary)' }} />
+                    <span style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Care Team</span>
+                  </div>
+                  <div style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--text-main)' }}>Dr. A. Mehta</div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--secondary)', fontWeight: 600 }}>Confirmed • 10:30 AM</div>
+                </div>
+              </div>
+
+              {/* Encrypted Telemetry Footer */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '10px', borderTop: '1px solid var(--border)', fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <Lock size={12} style={{ color: 'var(--primary)' }} /> End-to-End Consent Protected
+                </span>
+                <span style={{ fontWeight: 700, color: 'var(--primary)' }}>Patient · Doctor · Vault</span>
+              </div>
             </div>
           </div>
         </div>
@@ -372,7 +458,7 @@ export const Home: React.FC = () => {
               ))}
             </div>
 
-            <div style={{ backgroundColor: 'var(--surface-raised)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: '32px', display: 'flex', flexDirection: 'column', gap: '20px', boxShadow: 'var(--shadow-md)', minHeight: '280px' }}>
+            <div className="saas-card gold-hairline-top" style={{ borderRadius: '20px', padding: '32px', display: 'flex', flexDirection: 'column', gap: '20px', minHeight: '280px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                 <div style={{ width: '44px', height: '44px', borderRadius: '50%', backgroundColor: 'var(--primary)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                   {journeySteps[activeJourney].icon}
@@ -419,11 +505,11 @@ export const Home: React.FC = () => {
             </div>
 
             <Reveal delay={120}>
-              <div style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: '28px', boxShadow: 'var(--shadow-xl)', display: 'flex', flexDirection: 'column', gap: '18px' }} className="doctor-breath">
+              <div className="doctor-breath saas-card gold-hairline-top" style={{ borderRadius: '20px', padding: '28px', boxShadow: 'var(--shadow-saas-hover)', display: 'flex', flexDirection: 'column', gap: '18px' }}>
                 <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                  <div style={{ width: '44px', height: '44px', borderRadius: '50%', backgroundColor: 'var(--secondary-light)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Stethoscope size={22} style={{ color: 'var(--secondary)' }} /></div>
-                  <div><h4 style={{ fontSize: '1rem', fontWeight: 800 }}>Dr. Priya Agarwal</h4><span style={{ fontSize: '0.75rem', color: 'var(--text-light)' }}>Cardiologist · JIVEXA Verified</span></div>
-                  <span style={{ marginLeft: 'auto', fontSize: '0.7rem', padding: '3px 8px', backgroundColor: 'var(--primary-light)', color: 'var(--primary)', borderRadius: '4px', fontWeight: 700 }}>Active</span>
+                  <div style={{ width: '46px', height: '46px', borderRadius: '14px', backgroundColor: 'var(--secondary-light)', border: '1px solid rgba(15, 118, 110, 0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Stethoscope size={22} style={{ color: 'var(--secondary)' }} /></div>
+                  <div><h4 style={{ fontSize: '1rem', fontWeight: 800, margin: 0 }}>Dr. Priya Agarwal</h4><span style={{ fontSize: '0.75rem', color: 'var(--text-light)' }}>Cardiologist · JIVEXA Verified</span></div>
+                  <span className="gold-accent-pill" style={{ marginLeft: 'auto', fontSize: '0.68rem', padding: '3px 9px' }}>Verified MD</span>
                 </div>
                 <hr style={{ border: 'none', borderTop: '1px solid var(--border)' }} />
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -483,7 +569,7 @@ export const Home: React.FC = () => {
           </div>
 
           <div>
-            <div className="card chat-card" style={{ padding: '0', overflow: 'hidden', border: '1px solid var(--border)', boxShadow: 'var(--shadow-xl)', backgroundColor: 'var(--surface)', display: 'flex', flexDirection: 'column', height: '420px', borderRadius: 'var(--radius-lg)' }}>
+            <div className="card chat-card saas-card gold-hairline-top" style={{ padding: '0', overflow: 'hidden', boxShadow: 'var(--shadow-saas-hover)', display: 'flex', flexDirection: 'column', height: '420px', borderRadius: '20px' }}>
               <div style={{ backgroundColor: 'var(--surface-raised)', borderBottom: '1px solid var(--border)', padding: '16px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                   <div style={{ width: '32px', height: '32px', borderRadius: '50%', backgroundColor: 'var(--primary-light)', color: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Sparkles size={16} /></div>
@@ -690,8 +776,8 @@ export const Home: React.FC = () => {
               { icon: <Shield size={22} />, color: 'primary', title: 'Privacy by Design', desc: 'End-to-end encryption, consent-based data sharing, and role-based access control for all health data.' },
             ].map((card, i) => (
               <Reveal key={card.title} delay={i * 70}>
-                <div className="feature-card-redesign" style={{ display: 'flex', flexDirection: 'column', gap: '14px', backgroundColor: 'var(--surface)', padding: '28px', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', transition: 'all 0.3s ease', boxShadow: 'var(--shadow-sm)', height: '100%' }}>
-                  <div style={{ width: '48px', height: '48px', borderRadius: '10px', backgroundColor: `var(--${card.color}-light)`, color: `var(--${card.color})`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{card.icon}</div>
+                <div className="feature-card-redesign saas-card saas-card-interactive" style={{ display: 'flex', flexDirection: 'column', gap: '14px', padding: '28px', borderRadius: '18px', height: '100%' }}>
+                  <div style={{ width: '48px', height: '48px', borderRadius: '12px', backgroundColor: `var(--${card.color}-light)`, color: `var(--${card.color})`, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid rgba(5, 150, 105, 0.12)' }}>{card.icon}</div>
                   <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-main)' }}>{card.title}</h3>
                   <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', lineHeight: '1.6' }}>{card.desc}</p>
                 </div>
@@ -750,29 +836,31 @@ export const Home: React.FC = () => {
       </section>
 
       {/* ── 9. FINAL CTA ────────────────────────────────────────────────────── */}
-      <section style={{ padding: '100px 0', background: 'radial-gradient(circle at center, var(--primary-light) 0%, var(--background) 100%)', textAlign: 'center', borderTop: '1px solid var(--border)' }}>
+      <section style={{ padding: '96px 0', background: 'radial-gradient(circle at center, rgba(5, 150, 105, 0.1) 0%, rgba(217, 119, 6, 0.04) 45%, var(--background) 100%)', textAlign: 'center', borderTop: '1px solid var(--border)' }}>
         <div className="container" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '24px', maxWidth: '720px', margin: '0 auto', padding: '0 var(--space-md)' }}>
           <Reveal>
-            <span style={{ fontSize: '0.78rem', color: 'var(--primary)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em' }}>The Future of Connected Care</span>
-            <h2 style={{ fontSize: '2.8rem', fontWeight: 900, lineHeight: 1.1, color: 'var(--text-main)', marginTop: '8px' }}>
+            <span className="gold-accent-pill" style={{ marginBottom: '6px' }}>The Future of Connected Care</span>
+            <h2 style={{ fontSize: 'clamp(2.1rem, 3.8vw, 2.85rem)', fontWeight: 800, lineHeight: 1.12, color: 'var(--text-main)', marginTop: '10px' }}>
               Healthcare Works Better<br />
-              <span style={{ background: 'linear-gradient(135deg, var(--primary) 0%, var(--secondary) 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>When It's Connected</span>.
+              <span style={{ background: 'linear-gradient(135deg, #065f46 0%, #059669 45%, #0d9488 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>When It's Connected</span>.
             </h2>
-            <p style={{ color: 'var(--text-muted)', fontSize: '1.15rem', lineHeight: '1.65', marginTop: '8px' }}>
+            <p style={{ color: 'var(--text-muted)', fontSize: '1.12rem', lineHeight: '1.65', marginTop: '10px' }}>
               JIVEXA brings patients, healthcare professionals, pharmacies, and intelligent technology together to create a simpler, more connected healthcare experience.
             </p>
           </Reveal>
           <Reveal delay={80}>
-            <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', justifyContent: 'center', marginTop: '12px' }}>
+            <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', justifyContent: 'center', marginTop: '10px' }}>
               <button
                 onClick={handleGetStarted}
-                style={{ backgroundColor: 'var(--primary)', color: 'white', border: 'none', padding: '16px 32px', borderRadius: 'var(--radius-sm)', fontWeight: 700, cursor: 'pointer', fontSize: '1.05rem', boxShadow: '0 4px 14px rgba(13,148,136,0.3)', transition: 'transform 0.2s ease' }}
+                className="btn-primary-hero"
+                style={{ background: 'var(--gradient-brand)', color: 'white', border: '1px solid rgba(251, 191, 36, 0.25)', padding: '15px 32px', borderRadius: '12px', fontWeight: 700, cursor: 'pointer', fontSize: '1.02rem', boxShadow: 'var(--shadow-emerald-glow)', transition: 'transform 0.2s ease, box-shadow 0.2s ease' }}
               >
                 Get Started
               </button>
               <Link
                 to="/how-it-works"
-                style={{ border: '1px solid var(--border)', color: 'var(--text-main)', backgroundColor: 'var(--surface)', padding: '16px 32px', borderRadius: 'var(--radius-sm)', fontWeight: 700, fontSize: '1.05rem', boxShadow: 'var(--shadow-sm)', transition: 'background-color 0.2s ease', textDecoration: 'none', display: 'flex', alignItems: 'center' }}
+                className="btn-secondary-hero"
+                style={{ border: '1px solid var(--border)', color: 'var(--text-main)', backgroundColor: 'var(--surface)', padding: '15px 30px', borderRadius: '12px', fontWeight: 700, fontSize: '1.02rem', boxShadow: 'var(--shadow-saas)', transition: 'background-color 0.2s ease', textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}
               >
                 Join the JIVEXA Ecosystem
               </Link>
@@ -783,15 +871,15 @@ export const Home: React.FC = () => {
 
       {/* ── STYLES ──────────────────────────────────────────────────────────── */}
       <style>{`
-        .pulse-dot { animation: pulse 1.8s infinite ease-in-out; }
-        @keyframes pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.2); opacity: 0.6; } }
-        .pulse-slow { animation: pulse 3s infinite ease-in-out; }
+        .hero-visual-container { }
+        .doctor-breath { }
+        .float-particle-1 { }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+        .pulse-dot { animation: pulse 2.2s infinite ease-in-out; }
+        .pulse-slow { }
 
-        .hero-visual-container { animation: float 5s infinite ease-in-out; }
-        @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
-
-        .feature-card-redesign:hover { transform: translateY(-4px); box-shadow: var(--shadow-lg); border-color: var(--primary) !important; }
-        .eco-card:hover { transform: translateY(-3px); box-shadow: var(--shadow-md) !important; }
+        .feature-card-redesign:hover { transform: translateY(-2px); box-shadow: var(--shadow-saas-hover); border-color: rgba(5, 150, 105, 0.35) !important; }
+        .eco-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-saas-hover) !important; }
 
         .hub-pulse {
           position: absolute; width: 130px; height: 130px; border-radius: 50%;
@@ -836,9 +924,13 @@ export const Home: React.FC = () => {
           .eco-line, .flow-line-active { animation: none !important; transform: none !important; transition: none !important; }
         }
 
+        @media (max-width: 1024px) {
+          .hero-section { padding: 68px 0 !important; }
+        }
+
         @media (max-width: 768px) {
-          .hero-title { font-size: 2.5rem !important; }
-          .hero-section { padding: 60px 0 !important; }
+          .hero-title { font-size: 2.25rem !important; }
+          .hero-section { padding: 48px 0 !important; }
         }
       `}</style>
     </div>

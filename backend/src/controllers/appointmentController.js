@@ -1,4 +1,5 @@
 const { MongoDb } = require('../services/mongoDbService');
+const { getUserRoles } = require('../middleware/authMiddleware');
 const { appointmentCreateSchema } = require('../validators/userValidators');
 const { isDoctorApproved, resolveDoctorRecord, computeSlotsForDate } = require('./doctorController');
 const { recordAuditLog } = require('../services/auditService');
@@ -19,7 +20,8 @@ const getLocalTodayStr = () => {
 // @access  Private (PATIENT)
 const createAppointment = async (req, res) => {
   try {
-    if (req.user.role !== 'PATIENT' && req.user.role !== 'ADMIN') {
+    const callerRoles = getUserRoles(req.user);
+    if (!callerRoles.includes('PATIENT') && !callerRoles.includes('ADMIN') && !callerRoles.includes('SUPER_ADMIN')) {
       return res.status(403).json({
         success: false,
         error: 'Only patient accounts can book doctor appointments'
@@ -57,6 +59,12 @@ const createAppointment = async (req, res) => {
     }
 
     const resolvedDoctorId = String(docUser._id || docUser.id);
+    if (resolvedDoctorId === String(req.user._id || req.user.id)) {
+      return res.status(400).json({
+        success: false,
+        error: 'You cannot book a consultation with your own account.'
+      });
+    }
     const prof = mergedDoc.professionalDetails || {};
     const supportedTypes = Array.isArray(prof.consultationTypes) && prof.consultationTypes.length > 0
       ? prof.consultationTypes

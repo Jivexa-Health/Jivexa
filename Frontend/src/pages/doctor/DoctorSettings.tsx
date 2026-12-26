@@ -8,6 +8,7 @@ import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { Button } from '../../components/ui/Button';
 import { Toast } from '../../components/ui/Toast';
+import { MultiRoleAccountCard } from '../../components/common/MultiRoleAccountCard';
 import {
   Calendar, DollarSign, MapPin, ArrowLeft, Stethoscope,
   Building, ShieldCheck, Save, Camera, Trash2, Clock, Plus, RefreshCw
@@ -210,54 +211,59 @@ export const DoctorSettings: React.FC = () => {
   }
 
   return (
-    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '24px' }}>
+    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '24px' }} className="animate-fade-in">
       {/* HEADER */}
       <div
+        className="saas-card gold-hairline-top"
         style={{
-          background: 'linear-gradient(135deg, #065f46 0%, #0f766e 60%, #0d9488 100%)',
-          borderRadius: '20px',
-          padding: '28px 32px',
-          color: 'white',
+          padding: '24px 28px',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: '20px'
+          gap: '16px'
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
           <button
             onClick={() => navigate('/doctor/dashboard')}
+            aria-label="Back to doctor dashboard"
             style={{
-              background: 'rgba(255, 255, 255, 0.2)',
-              border: '1px solid rgba(255, 255, 255, 0.4)',
-              padding: '10px',
-              borderRadius: '50%',
+              backgroundColor: 'var(--surface-raised)',
+              border: '1px solid var(--border)',
+              width: '40px',
+              height: '40px',
+              borderRadius: '10px',
               cursor: 'pointer',
-              color: 'white',
-              display: 'flex'
+              color: 'var(--text-main)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0
             }}
           >
             <ArrowLeft size={18} />
           </button>
           <div>
-            <h1 style={{ fontSize: '1.5rem', fontWeight: 800, color: 'white', margin: 0 }}>
+            <h1 style={{ fontSize: '1.42rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>
               Doctor Profile & Availability Settings
             </h1>
-            <p style={{ opacity: 0.92, fontSize: '0.86rem', marginTop: '4px', marginBottom: 0 }}>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.86rem', marginTop: '4px', marginBottom: 0 }}>
               Manage your photo, qualifications, clinic details, consultation fees, and appointment slots.
             </p>
           </div>
         </div>
 
         <span
+          className={verificationStatus === 'APPROVED' ? 'gold-accent-pill' : ''}
           style={{
-            backgroundColor: verificationStatus === 'APPROVED' ? 'rgba(16, 185, 129, 0.35)' : 'rgba(245, 158, 11, 0.35)',
-            border: '1px solid rgba(255,255,255,0.45)',
-            padding: '6px 14px',
-            borderRadius: '14px',
-            fontSize: '0.78rem',
-            fontWeight: 800
+            backgroundColor: verificationStatus === 'APPROVED' ? 'var(--primary-light)' : verificationStatus === 'REJECTED' ? 'var(--error-light)' : 'var(--gold-light)',
+            border: verificationStatus === 'APPROVED' ? '1px solid rgba(5, 150, 105, 0.3)' : verificationStatus === 'REJECTED' ? '1px solid rgba(239, 68, 68, 0.3)' : '1px solid var(--gold-border)',
+            color: verificationStatus === 'APPROVED' ? 'var(--primary-dark)' : verificationStatus === 'REJECTED' ? 'var(--error)' : 'var(--gold-deep)',
+            padding: '5px 13px',
+            borderRadius: '9999px',
+            fontSize: '0.74rem',
+            fontWeight: 750
           }}
         >
           Verification Status: {verificationStatus}
@@ -265,7 +271,7 @@ export const DoctorSettings: React.FC = () => {
       </div>
 
       {errorMsg && (
-        <div style={{ backgroundColor: '#fef2f2', border: '1px solid #fecaca', padding: '12px 16px', borderRadius: '12px', color: '#b91c1c', fontSize: '0.86rem', fontWeight: 600 }}>
+        <div style={{ backgroundColor: 'var(--error-light)', border: '1px solid rgba(239, 68, 68, 0.35)', padding: '12px 16px', borderRadius: '12px', color: 'var(--error)', fontSize: '0.86rem', fontWeight: 600 }}>
           {errorMsg}
         </div>
       )}
@@ -309,13 +315,14 @@ export const DoctorSettings: React.FC = () => {
             </div>
 
             <div>
-              <label style={{ fontSize: '0.86rem', fontWeight: 700, display: 'block', marginBottom: '6px' }}>About / Professional Bio</label>
+              <label style={{ fontSize: '0.84rem', fontWeight: 650, color: 'var(--text-main)', display: 'block', marginBottom: '6px' }}>About / Professional Bio</label>
               <textarea
+                className="input-textarea"
                 rows={3}
                 value={form.about}
                 onChange={(e) => setForm({ ...form, about: e.target.value })}
                 placeholder="Describe your clinical focus and patient care approach..."
-                style={{ width: '100%', padding: '12px', borderRadius: '12px', border: '1px solid var(--border)', fontFamily: 'inherit', fontSize: '0.88rem' }}
+                style={{ width: '100%', padding: '12px 14px', borderRadius: '10px', border: '1px solid var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-main)', fontFamily: 'inherit', fontSize: '0.88rem', outline: 'none' }}
               />
             </div>
           </div>
@@ -332,12 +339,13 @@ export const DoctorSettings: React.FC = () => {
                   onClick={() => setForm({ ...form, consultationMode: mode })}
                   style={{
                     padding: '12px',
-                    borderRadius: '12px',
-                    border: form.consultationMode === mode ? '2px solid var(--primary)' : '1px solid var(--border)',
-                    backgroundColor: form.consultationMode === mode ? '#f0fdfa' : 'white',
-                    color: form.consultationMode === mode ? '#0f766e' : 'var(--text-dark)',
-                    fontWeight: 800,
-                    cursor: 'pointer'
+                    borderRadius: '11px',
+                    border: form.consultationMode === mode ? '1.5px solid var(--primary)' : '1px solid var(--border)',
+                    backgroundColor: form.consultationMode === mode ? 'var(--primary-light)' : 'var(--surface)',
+                    color: form.consultationMode === mode ? 'var(--primary-dark)' : 'var(--text-main)',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    transition: 'all 0.15s ease'
                   }}
                 >
                   {mode === 'Both' ? 'Both In-Person & Video' : mode}
@@ -358,7 +366,7 @@ export const DoctorSettings: React.FC = () => {
         <Card title={<div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Clock size={20} style={{ color: 'var(--primary)' }} /><span>Available Days & Appointment Time Slots</span></div>}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
             <div>
-              <label style={{ fontSize: '0.86rem', fontWeight: 700, display: 'block', marginBottom: '8px' }}>Practice Days</label>
+              <label style={{ fontSize: '0.84rem', fontWeight: 650, color: 'var(--text-main)', display: 'block', marginBottom: '8px' }}>Practice Days</label>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                 {ALL_DAYS.map((day) => {
                   const active = form.availableDays.includes(day);
@@ -370,11 +378,12 @@ export const DoctorSettings: React.FC = () => {
                       style={{
                         padding: '8px 14px',
                         borderRadius: '10px',
-                        border: active ? '2px solid var(--primary)' : '1px solid var(--border)',
-                        backgroundColor: active ? '#f0fdfa' : 'white',
-                        color: active ? '#0f766e' : 'var(--text-dark)',
+                        border: active ? '1.5px solid var(--primary)' : '1px solid var(--border)',
+                        backgroundColor: active ? 'var(--primary-light)' : 'var(--surface)',
+                        color: active ? 'var(--primary-dark)' : 'var(--text-main)',
                         fontWeight: 700,
-                        cursor: 'pointer'
+                        cursor: 'pointer',
+                        transition: 'all 0.15s ease'
                       }}
                     >
                       {day}
@@ -385,7 +394,7 @@ export const DoctorSettings: React.FC = () => {
             </div>
 
             <div>
-              <label style={{ fontSize: '0.86rem', fontWeight: 700, display: 'block', marginBottom: '8px' }}>Available Appointment Slots</label>
+              <label style={{ fontSize: '0.84rem', fontWeight: 650, color: 'var(--text-main)', display: 'block', marginBottom: '8px' }}>Available Appointment Slots</label>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                 {Array.from(new Set([...PRESET_SLOTS, ...form.availableSlots])).map((slot) => {
                   const active = form.availableSlots.includes(slot);
@@ -396,13 +405,14 @@ export const DoctorSettings: React.FC = () => {
                       onClick={() => toggleSlot(slot)}
                       style={{
                         padding: '7px 12px',
-                        borderRadius: '10px',
+                        borderRadius: '9px',
                         border: active ? '1.5px solid var(--primary)' : '1px solid var(--border)',
-                        backgroundColor: active ? 'var(--primary)' : 'white',
-                        color: active ? 'white' : 'var(--text-dark)',
-                        fontWeight: 700,
+                        backgroundColor: active ? 'var(--primary)' : 'var(--surface)',
+                        color: active ? 'white' : 'var(--text-main)',
+                        fontWeight: 650,
                         fontSize: '0.8rem',
-                        cursor: 'pointer'
+                        cursor: 'pointer',
+                        transition: 'all 0.15s ease'
                       }}
                     >
                       {slot}
@@ -443,6 +453,8 @@ export const DoctorSettings: React.FC = () => {
           </Button>
         </div>
       </form>
+
+      <MultiRoleAccountCard />
 
       {toastMsg && <Toast message={toastMsg} onClose={() => setToastMsg('')} />}
     </div>

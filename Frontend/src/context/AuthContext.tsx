@@ -10,7 +10,12 @@ import {
   nodeAuthResendVerification,
   nodeAuthUploadProfilePhoto,
   nodeAuthRemoveProfilePhoto,
-  nodeAuthUpdateProfile
+  nodeAuthUpdateProfile,
+  nodeAuthApplyRole,
+  nodeAuthSwitchRole,
+  nodeAuthForgotPassword,
+  nodeAuthResetPassword,
+  isJwtExpired
 } from '../services/nodeAuthService';
 import {
   adminLoginApi,
@@ -24,9 +29,13 @@ export type UserRole = 'PATIENT' | 'DOCTOR' | 'PHARMACY' | 'ADMIN' | 'AMBULANCE_
 
 export interface User {
   id: string;
+  userId?: string;
   email: string;
+  normalizedEmail?: string;
   name: string;
   role: UserRole;
+  roles?: UserRole[];
+  roleStatuses?: Record<string, string>;
   healthId?: string;
   verified: boolean;
   emailVerified?: boolean;
@@ -80,6 +89,7 @@ export interface AuthActionResult {
 interface AuthContextType {
   user: User | null;
   role: UserRole | null;
+  roles: UserRole[];
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (email: string, password: string, role?: UserRole) => Promise<AuthActionResult>;
@@ -89,26 +99,33 @@ interface AuthContextType {
   sendOTP: (email?: string) => Promise<AuthActionResult>;
   resendVerificationEmail: (email?: string) => Promise<AuthActionResult>;
   submitRoleVerification: (payload: Record<string, any>) => Promise<AuthActionResult>;
-  resetPassword: (email: string) => Promise<{ success: boolean; error?: string }>;
+  applyForRole: (payload: Record<string, any>) => Promise<AuthActionResult>;
+  switchActiveRole: (targetRole: 'PATIENT' | 'DOCTOR') => Promise<AuthActionResult>;
+  resetPassword: (email: string) => Promise<{ success: boolean; error?: string; message?: string }>;
+  completePasswordReset: (email: string, resetToken: string, newPassword: string) => Promise<{ success: boolean; error?: string; message?: string }>;
   updateOnboarding: (data: Partial<User> & Record<string, any>) => Promise<{ success: boolean; error?: string }>;
   refreshUser: () => Promise<void>;
   uploadProfilePhoto: (file: File) => Promise<{ success: boolean; avatarUrl?: string; error?: string }>;
   removeProfilePhoto: () => Promise<{ success: boolean; error?: string }>;
-  logout: () => void;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const mapNodeUserToUser = (nodeUser: any): User => ({
   id: nodeUser.id || nodeUser._id || `node_${Date.now()}`,
+  userId: nodeUser.userId || nodeUser.id || nodeUser._id,
   email: nodeUser.email,
+  normalizedEmail: nodeUser.normalizedEmail || nodeUser.email,
   name: nodeUser.name,
   role: (nodeUser.role || 'PATIENT') as UserRole,
+  roles: Array.isArray(nodeUser.roles) && nodeUser.roles.length > 0 ? nodeUser.roles : [(nodeUser.role || 'PATIENT') as UserRole],
+  roleStatuses: nodeUser.roleStatuses || undefined,
   healthId: nodeUser.healthId || nodeUser.health_id,
   verified: Boolean(nodeUser.emailVerified || nodeUser.verified),
   emailVerified: Boolean(nodeUser.emailVerified),
   accountStatus: nodeUser.accountStatus || 'ACTIVE',
-  onboarded: true,
+  onboarded: nodeUser.onboarded !== undefined ? Boolean(nodeUser.onboarded) : true,
   phone: nodeUser.phone || '',
   dob: nodeUser.dob || '',
   gender: nodeUser.gender || '',
@@ -159,7 +176,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         const savedAdmin = localStorage.getItem(ADMIN_USER_STORAGE_KEY);
         const adminToken = localStorage.getItem(ADMIN_TOKEN_STORAGE_KEY);
-        if (savedAdmin && adminToken) {
+        if (savedAdmin && adminToken && !isJwtExpired(adminToken)) {
           try {
             const parsed = JSON.parse(savedAdmin);
             if (parsed?.role === 'ADMIN') {
@@ -170,6 +187,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           } catch {}
         }
 
+        localStorage.removeItem(ADMIN_TOKEN_STORAGE_KEY);
+        localStorage.removeItem(ADMIN_USER_STORAGE_KEY);
         setUser(null);
         setIsLoading(false);
         return;
@@ -190,7 +209,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const savedUser = localStorage.getItem('jivexa_session_user');
       const token = localStorage.getItem('jivexa_node_jwt_token');
-      if (savedUser && token) {
+      if (savedUser && token && !isJwtExpired(token)) {
         try {
           const parsed = JSON.parse(savedUser);
           setUser(parsed);
@@ -206,6 +225,76 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
 
     initializeAuth();
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const verifyBrowserSession = async () => {
+      const isAdminPath = window.location.pathname.startsWith('/admin');
+      if (isAdminPath) {
+        const adminToken = localStorage.getItem(ADMIN_TOKEN_STORAGE_KEY);
+        if (!adminToken || isJwtExpired(adminToken)) {
+          localStorage.removeItem(ADMIN_TOKEN_STORAGE_KEY);
+          localStorage.removeItem(ADMIN_USER_STORAGE_KEY);
+          setUser(null);
+          return;
+        }
+        const adminRes = await adminGetMeApi().catch(() => null);
+        if (adminRes && !adminRes.ok && (adminRes.status === 401 || adminRes.status === 403)) {
+          localStorage.removeItem(ADMIN_TOKEN_STORAGE_KEY);
+          localStorage.removeItem(ADMIN_USER_STORAGE_KEY);
+          setUser(null);
+        }
+        return;
+      }
+
+      const token = localStorage.getItem('jivexa_node_jwt_token');
+      if (!token || isJwtExpired(token)) {
+        localStorage.removeItem('jivexa_session_user');
+        localStorage.removeItem('jivexa_node_jwt_token');
+        setUser(null);
+        return;
+      }
+      const nodeRes = await nodeAuthGetMe().catch(() => null);
+      if (nodeRes && !nodeRes.success && (nodeRes.unauthenticated || nodeRes.error === 'Session expired')) {
+        setUser(null);
+      }
+    };
+
+    const handleStorageChange = (e: StorageEvent) => {
+      const isAdminPath = window.location.pathname.startsWith('/admin');
+      if (isAdminPath && (e.key === ADMIN_TOKEN_STORAGE_KEY || e.key === null) && !e.newValue) {
+        setUser(null);
+      } else if (!isAdminPath && (e.key === 'jivexa_node_jwt_token' || e.key === null) && !e.newValue) {
+        setUser(null);
+      }
+    };
+
+    const handlePageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) {
+        void verifyBrowserSession();
+      }
+    };
+
+    const handlePopState = () => {
+      const isAdminPath = window.location.pathname.startsWith('/admin');
+      const token = isAdminPath
+        ? localStorage.getItem(ADMIN_TOKEN_STORAGE_KEY)
+        : localStorage.getItem('jivexa_node_jwt_token');
+      if (!token || isJwtExpired(token)) {
+        setUser(null);
+      }
+    };
+
+    window.addEventListener('storage', handleStorageChange);
+    window.addEventListener('pageshow', handlePageShow);
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('storage', handleStorageChange);
+      window.removeEventListener('pageshow', handlePageShow);
+      window.removeEventListener('popstate', handlePopState);
+    };
   }, []);
 
   const refreshUser = async () => {
@@ -445,20 +534,48 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const resetPassword = async (email: string): Promise<{ success: boolean; error?: string }> => {
+  const resetPassword = async (email: string): Promise<{ success: boolean; error?: string; message?: string }> => {
     const sanitizedEmail = email.toLowerCase().trim();
     if (!sanitizedEmail || !sanitizedEmail.includes('@')) {
       return { success: false, error: 'Please enter a valid email address.' };
     }
-    try {
-      const sendRes = await sendOTP(sanitizedEmail);
-      if (sendRes.success) {
-        return { success: true };
-      }
-      return { success: false, error: sendRes.error || 'Password reset request failed.' };
-    } catch (err: any) {
-      return { success: false, error: err.message || 'Password reset request failed.' };
+    const res = await nodeAuthForgotPassword(sanitizedEmail);
+    return res.success
+      ? { success: true, message: res.message }
+      : { success: false, error: res.error || 'Password reset request failed.' };
+  };
+
+  const completePasswordReset = async (
+    email: string,
+    resetToken: string,
+    newPassword: string
+  ): Promise<{ success: boolean; error?: string; message?: string }> => {
+    const res = await nodeAuthResetPassword(email.toLowerCase().trim(), resetToken.trim(), newPassword);
+    return res.success
+      ? { success: true, message: res.message }
+      : { success: false, error: res.error || 'Password reset failed.' };
+  };
+
+  const applyForRole = async (payload: Record<string, any>): Promise<AuthActionResult> => {
+    const res = await nodeAuthApplyRole(payload);
+    if (res.success && res.user) {
+      const updatedUser = mapNodeUserToUser(res.user);
+      setUser(updatedUser);
+      localStorage.setItem('jivexa_session_user', JSON.stringify(updatedUser));
+      return { success: true, message: res.message, role: updatedUser.role };
     }
+    return { success: false, error: res.error || 'Failed to apply for additional role' };
+  };
+
+  const switchActiveRole = async (targetRole: 'PATIENT' | 'DOCTOR'): Promise<AuthActionResult> => {
+    const res = await nodeAuthSwitchRole(targetRole);
+    if (res.success && res.user) {
+      const updatedUser = mapNodeUserToUser(res.user);
+      setUser(updatedUser);
+      localStorage.setItem('jivexa_session_user', JSON.stringify(updatedUser));
+      return { success: true, message: res.message, role: updatedUser.role };
+    }
+    return { success: false, error: res.error || 'Failed to switch active role' };
   };
 
   const updateOnboarding = async (data: Partial<User> & Record<string, any>): Promise<{ success: boolean; error?: string }> => {
@@ -549,15 +666,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const logout = () => {
+  const logout = async () => {
     const isAdminSession = user?.role === 'ADMIN' || (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin'));
+    setUser(null);
     if (isAdminSession) {
-      adminLogoutApi();
-      setUser(null);
+      await adminLogoutApi();
       return;
     }
-    nodeAuthLogout();
-    setUser(null);
+    await nodeAuthLogout();
     localStorage.removeItem('jivexa_session_user');
     localStorage.removeItem('jivexa_node_jwt_token');
   };
@@ -567,6 +683,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         user,
         role: user?.role || null,
+        roles: user?.roles || (user?.role ? [user.role] : []),
         isAuthenticated: !!user,
         isLoading,
         login,
@@ -576,7 +693,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         sendOTP,
         resendVerificationEmail,
         submitRoleVerification,
+        applyForRole,
+        switchActiveRole,
         resetPassword,
+        completePasswordReset,
         updateOnboarding,
         refreshUser,
         uploadProfilePhoto,

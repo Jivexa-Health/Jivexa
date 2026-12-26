@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { BrandLogo } from '../../components/common/BrandLogo';
+import { ThemeToggle } from '../../components/common/ThemeToggle';
 import {
   LayoutDashboard,
   Users,
@@ -30,6 +31,7 @@ interface AdminNavItem {
 
 const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { label: 'Overview', path: '/admin/dashboard', icon: <LayoutDashboard size={17} /> },
+  { label: 'Unified Users', path: '/admin/users', icon: <Users size={17} /> },
   { label: 'Patients', path: '/admin/patients', icon: <Users size={17} /> },
   { label: 'Doctors', path: '/admin/doctors', icon: <Stethoscope size={17} /> },
   { label: 'Doctor Verification', path: '/admin/doctor-verification', icon: <BadgeCheck size={17} /> },
@@ -50,15 +52,17 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const handleAdminLogout = () => {
-    logout();
+  const handleAdminLogout = async () => {
+    await logout();
     navigate('/admin/login', { replace: true });
   };
 
   const renderNavLinks = (onSelect?: () => void) => (
     <nav style={{ flex: 1, padding: '12px 10px', display: 'flex', flexDirection: 'column', gap: '3px', overflowY: 'auto' }}>
       {ADMIN_NAV_ITEMS.map((item) => {
-        const isActive = location.pathname === item.path;
+        const isActive =
+          location.pathname === item.path ||
+          (item.path === '/admin/users' && location.pathname.startsWith('/admin/users/'));
         return (
           <Link
             key={item.path}
@@ -72,14 +76,14 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
               borderRadius: '10px',
               fontSize: '0.86rem',
               fontWeight: isActive ? 700 : 500,
-              color: isActive ? '#059669' : '#475569',
-              backgroundColor: isActive ? '#ecfdf5' : 'transparent',
-              borderLeft: isActive ? '3px solid #059669' : '3px solid transparent',
+              color: isActive ? 'var(--primary)' : 'var(--text-muted)',
+              backgroundColor: isActive ? 'var(--primary-light)' : 'transparent',
+              borderLeft: isActive ? '3px solid var(--primary)' : '3px solid transparent',
               textDecoration: 'none',
               transition: 'all 0.15s ease'
             }}
           >
-            <span style={{ color: isActive ? '#059669' : '#64748b', display: 'flex' }}>{item.icon}</span>
+            <span style={{ color: isActive ? 'var(--primary)' : 'var(--text-light)', display: 'flex' }}>{item.icon}</span>
             <span>{item.label}</span>
           </Link>
         );
@@ -88,14 +92,14 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   return (
-    <div style={{ display: 'flex', height: '100vh', overflow: 'hidden', backgroundColor: '#f8fafc', color: '#0f172a' }}>
+    <div className="admin-console-shell" style={{ display: 'flex', height: '100vh', overflow: 'hidden', backgroundColor: 'var(--background)', color: 'var(--text-main)' }}>
       {/* Desktop Sidebar */}
       <aside
         className="admin-sidebar-desktop"
         style={{
           width: '264px',
-          backgroundColor: '#ffffff',
-          borderRight: '1px solid #e2e8f0',
+          backgroundColor: 'var(--surface)',
+          borderRight: '1px solid var(--border)',
           display: 'flex',
           flexDirection: 'column',
           flexShrink: 0
@@ -104,23 +108,20 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
         <div
           style={{
             height: '66px',
-            padding: '0 18px',
-            borderBottom: '1px solid #e2e8f0',
+            padding: '0 16px',
+            borderBottom: '1px solid var(--border)',
             display: 'flex',
             alignItems: 'center',
-            justifyContent: 'space-between'
+            justifyContent: 'space-between',
+            gap: '8px'
           }}
         >
           <BrandLogo size="sm" />
           <span
+            className="gold-accent-pill"
             style={{
-              fontSize: '0.62rem',
-              fontWeight: 800,
-              padding: '3px 8px',
-              borderRadius: '6px',
-              backgroundColor: '#ecfdf5',
-              color: '#047857',
-              border: '1px solid #a7f3d0',
+              fontSize: '0.58rem',
+              padding: '2px 8px',
               letterSpacing: '0.04em'
             }}
           >
@@ -130,9 +131,11 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
 
         <div
           style={{
-            padding: '12px 16px',
-            borderBottom: '1px solid #e2e8f0',
-            backgroundColor: '#f8fafc',
+            margin: '12px 12px 4px',
+            padding: '10px 12px',
+            borderRadius: '12px',
+            border: '1px solid var(--border)',
+            backgroundColor: 'var(--surface-raised)',
             display: 'flex',
             alignItems: 'center',
             gap: '10px'
@@ -143,7 +146,8 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
               width: '36px',
               height: '36px',
               borderRadius: '10px',
-              background: 'linear-gradient(135deg, #059669 0%, #0f766e 100%)',
+              background: 'var(--gradient-brand)',
+              border: '1.5px solid rgba(251, 191, 36, 0.45)',
               color: 'white',
               display: 'flex',
               alignItems: 'center',
@@ -156,10 +160,10 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
             {user?.name?.charAt(0) || 'A'}
           </div>
           <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ fontSize: '0.84rem', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <div style={{ fontSize: '0.84rem', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-main)' }}>
               {user?.name || 'Administrator'}
             </div>
-            <div style={{ fontSize: '0.7rem', fontWeight: 700, color: '#0f766e' }}>
+            <div style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--primary)' }}>
               {(user?.adminRole || 'SUPER_ADMIN').replace(/_/g, ' ')}
             </div>
           </div>
@@ -167,7 +171,7 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
 
         {renderNavLinks()}
 
-        <div style={{ padding: '12px', borderTop: '1px solid #e2e8f0' }}>
+        <div style={{ padding: '12px', borderTop: '1px solid var(--border)' }}>
           <button
             type="button"
             onClick={handleAdminLogout}
@@ -180,7 +184,7 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
               borderRadius: '10px',
               border: 'none',
               backgroundColor: 'transparent',
-              color: '#dc2626',
+              color: 'var(--error)',
               fontWeight: 600,
               fontSize: '0.86rem',
               cursor: 'pointer'
@@ -197,8 +201,10 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
         <header
           style={{
             height: '66px',
-            backgroundColor: '#ffffff',
-            borderBottom: '1px solid #e2e8f0',
+            backgroundColor: 'var(--surface-glass)',
+            backdropFilter: 'blur(12px)',
+            WebkitBackdropFilter: 'blur(12px)',
+            borderBottom: '1px solid var(--border)',
             padding: '0 24px',
             display: 'flex',
             alignItems: 'center',
@@ -214,46 +220,34 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
               aria-label="Open admin menu"
               style={{
                 display: 'none',
-                background: 'none',
-                border: '1px solid #e2e8f0',
+                background: 'var(--surface-raised)',
+                border: '1px solid var(--border)',
                 borderRadius: '8px',
                 padding: '6px',
                 cursor: 'pointer',
-                color: '#0f172a'
+                color: 'var(--text-main)'
               }}
             >
               <Menu size={20} />
             </button>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#059669' }} />
-              <span style={{ fontWeight: 700, fontSize: '0.92rem', color: '#0f172a' }}>
+              <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: 'var(--primary)' }} />
+              <span style={{ fontWeight: 700, fontSize: '0.92rem', color: 'var(--text-main)' }}>
                 JIVEXA Centralized Admin Control Plane
               </span>
             </div>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                fontSize: '0.75rem',
-                fontWeight: 700,
-                backgroundColor: '#ecfdf5',
-                color: '#047857',
-                border: '1px solid #a7f3d0',
-                padding: '4px 10px',
-                borderRadius: '20px'
-              }}
-            >
+            <ThemeToggle />
+            <span className="gold-accent-pill" style={{ fontSize: '0.72rem', padding: '4px 11px' }}>
               <ShieldCheck size={14} />
               {(user?.adminRole || 'SUPER_ADMIN').replace(/_/g, ' ')}
             </span>
           </div>
         </header>
 
-        <main style={{ flex: 1, overflowY: 'auto', padding: '24px' }}>
+        <main className="admin-console-main" style={{ flex: 1, overflowY: 'auto', padding: '24px' }}>
           <div style={{ maxWidth: '1320px', margin: '0 auto' }}>{children}</div>
         </main>
       </div>
@@ -264,8 +258,8 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
           style={{
             position: 'fixed',
             inset: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.45)',
-            zIndex: 200,
+            backgroundColor: 'rgba(15, 23, 42, 0.5)',
+            zIndex: 9999,
             display: 'flex'
           }}
           onClick={() => setMobileOpen(false)}
@@ -274,10 +268,10 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
             style={{
               width: '275px',
               height: '100%',
-              backgroundColor: '#ffffff',
+              backgroundColor: 'var(--surface)',
               display: 'flex',
               flexDirection: 'column',
-              boxShadow: '0 20px 50px rgba(0,0,0,0.2)'
+              boxShadow: 'var(--shadow-xl)'
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -295,13 +289,13 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
               <button
                 type="button"
                 onClick={() => setMobileOpen(false)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#475569' }}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
               >
                 <X size={20} />
               </button>
             </div>
             {renderNavLinks(() => setMobileOpen(false))}
-            <div style={{ padding: '12px', borderTop: '1px solid #e2e8f0' }}>
+            <div style={{ padding: '12px', borderTop: '1px solid var(--border)' }}>
               <button
                 type="button"
                 onClick={handleAdminLogout}
@@ -313,7 +307,7 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
                   padding: '10px 12px',
                   border: 'none',
                   backgroundColor: 'transparent',
-                  color: '#dc2626',
+                  color: 'var(--error)',
                   fontWeight: 600,
                   cursor: 'pointer'
                 }}
@@ -327,6 +321,46 @@ export const AdminLayout: React.FC<{ children: React.ReactNode }> = ({ children 
       )}
 
       <style>{`
+        .admin-console-main table {
+          width: 100%;
+          border-collapse: collapse;
+          font-variant-numeric: tabular-nums;
+        }
+        .admin-console-main thead th {
+          font-size: 0.72rem;
+          font-weight: 700;
+          text-transform: uppercase;
+          letter-spacing: 0.05em;
+          color: var(--text-muted) !important;
+          background-color: var(--surface-raised) !important;
+          border-bottom: 1px solid var(--border) !important;
+        }
+        .admin-console-main tbody td {
+          border-bottom: 1px solid var(--border);
+        }
+        .admin-console-main tbody tr:hover td {
+          background-color: var(--surface-raised);
+        }
+        .admin-console-main select {
+          background-color: var(--surface) !important;
+          color: var(--text-main) !important;
+          border: 1px solid var(--border) !important;
+          border-radius: 10px !important;
+        }
+        [data-theme='dark'] .admin-console-main [style*="background-color: #ffffff"],
+        [data-theme='dark'] .admin-console-main [style*="background-color: #f8fafc"],
+        [data-theme='dark'] .admin-console-main [style*="background-color: #f1f5f9"] {
+          background-color: var(--surface-raised) !important;
+        }
+        [data-theme='dark'] .admin-console-main [style*="color: #0f172a"],
+        [data-theme='dark'] .admin-console-main [style*="color: #1e293b"],
+        [data-theme='dark'] .admin-console-main [style*="color: #334155"] {
+          color: var(--text-main) !important;
+        }
+        [data-theme='dark'] .admin-console-main [style*="color: #475569"],
+        [data-theme='dark'] .admin-console-main [style*="color: #64748b"] {
+          color: var(--text-muted) !important;
+        }
         @media (max-width: 900px) {
           .admin-sidebar-desktop { display: none !important; }
           .admin-mobile-menu-btn { display: inline-flex !important; }

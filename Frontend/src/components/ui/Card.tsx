@@ -29,21 +29,21 @@ export const Card: React.FC<CardProps> = ({
 
   return (
     <div
-      className={`card ${hoverable ? 'card-hover' : ''} ${className}`}
+      className={`card saas-card ${hoverable ? 'card-hover saas-card-interactive' : ''} ${className}`}
       style={{
         backgroundColor: 'var(--surface)',
         borderRadius: '16px',
         border: '1px solid var(--border)',
-        padding: '24px',
-        boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)',
-        transition: 'transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+        padding: '22px 24px',
+        boxShadow: 'var(--shadow-saas)',
+        transition: 'transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease',
         ...style,
       }}
     >
       {(title || headerAction) && (
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: subtitle ? '4px' : '16px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: subtitle ? '4px' : '16px' }}>
           {title && (
-            <HeadingTag style={{ fontSize: 'var(--font-size-md, 1.125rem)', fontWeight: 800, color: 'var(--text-main)', margin: 0, letterSpacing: '-0.02em' }}>
+            <HeadingTag style={{ fontSize: 'var(--font-size-md, 1.05rem)', fontWeight: 750, color: 'var(--text-main)', margin: 0, letterSpacing: '-0.02em' }}>
               {title}
             </HeadingTag>
           )}

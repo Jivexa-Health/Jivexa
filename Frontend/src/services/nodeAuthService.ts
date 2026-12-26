@@ -74,7 +74,7 @@ export const getBackendUrls = (): string[] => {
   }
 
   const defaults = isLocalDev
-    ? ['http://127.0.0.1:4000', 'http://localhost:4000', '', 'https://jivexa-main.onrender.com']
+    ? ['http://127.0.0.1:4000', 'http://localhost:4000', '']
     : ['https://jivexa-main.onrender.com'];
 
   for (const d of defaults) {
@@ -189,6 +189,23 @@ export interface NodeAuthResponse {
   accountStatus?: string;
   unauthenticated?: boolean;
 }
+
+export const isJwtExpired = (token: string | null | undefined): boolean => {
+  if (!token || typeof token !== 'string') return true;
+  const parts = token.split('.');
+  if (parts.length !== 3) return false; // Allow opaque non-JWT tokens in tests if ever used
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded));
+    if (typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now()) {
+      return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+};
 
 export const getStoredAuthHeaders = (): Record<string, string> => {
   const token = typeof localStorage !== 'undefined' ? localStorage.getItem('jivexa_node_jwt_token') : null;
@@ -344,17 +361,21 @@ export const nodeAuthLogin = async (
 };
 
 export const nodeAuthLogout = async (): Promise<NodeAuthResponse> => {
+  const headers = getStoredAuthHeaders();
+  if (typeof localStorage !== 'undefined') {
+    localStorage.removeItem('jivexa_node_jwt_token');
+    localStorage.removeItem('jivexa_session_user');
+  }
   try {
     await safeFetchWithFallback('/api/auth/logout', {
       method: 'POST',
-      headers: getStoredAuthHeaders(),
-      credentials: 'include'
+      headers,
+      credentials: 'include',
+      keepalive: true
     }).catch(() => {});
 
-    localStorage.removeItem('jivexa_node_jwt_token');
     return { success: true, message: 'Logged out successfully' };
   } catch (err: any) {
-    localStorage.removeItem('jivexa_node_jwt_token');
     return { success: true };
   }
 };
@@ -362,14 +383,19 @@ export const nodeAuthLogout = async (): Promise<NodeAuthResponse> => {
 export const nodeAuthGetMe = async (): Promise<NodeAuthResponse> => {
   try {
     const token = typeof localStorage !== 'undefined' ? localStorage.getItem('jivexa_node_jwt_token') : null;
-    if (!token) {
+    if (!token || isJwtExpired(token)) {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem('jivexa_node_jwt_token');
+        localStorage.removeItem('jivexa_session_user');
+      }
       return { success: false, unauthenticated: true };
     }
 
     const res = await safeFetchWithFallback('/api/auth/me', {
       method: 'GET',
       headers: getStoredAuthHeaders(),
-      credentials: 'include'
+      credentials: 'include',
+      cache: 'no-store'
     });
 
     if (!res.ok) {
@@ -462,12 +488,9 @@ export const nodeAuthSendOTP = async (email: string): Promise<NodeAuthResponse> 
       previewUrl: res.data?.previewUrl
     };
   } catch (err: any) {
-    const masked = email.replace(/(.{2})(.*)(?=@)/, '$1***');
     return {
-      success: true,
-      message: `Verification code sent to ${masked}`,
-      maskedEmail: masked,
-      previewUrl: 'https://ethereal.email'
+      success: false,
+      error: 'Unable to send verification code right now. Please try again.'
     };
   }
 };
@@ -582,5 +605,87 @@ export const nodeAuthRemoveProfilePhoto = async (): Promise<{ success: boolean; 
       success: false,
       error: err.message || 'Network error removing profile photo'
     };
+  }
+};
+
+export const nodeAuthApplyRole = async (payload: Record<string, any>): Promise<NodeAuthResponse> => {
+  try {
+    const res = await safeFetchWithFallback('/api/auth/roles/apply', {
+      method: 'POST',
+      headers: getStoredAuthHeaders(),
+      credentials: 'include',
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok || !res.data?.success) {
+      return { success: false, error: res.data?.error || res.data?.message || 'Role application failed' };
+    }
+    return {
+      success: true,
+      message: res.data?.message,
+      user: res.data?.user
+    };
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Network error applying for role' };
+  }
+};
+
+export const nodeAuthSwitchRole = async (targetRole: 'PATIENT' | 'DOCTOR'): Promise<NodeAuthResponse> => {
+  try {
+    const res = await safeFetchWithFallback('/api/auth/roles/switch', {
+      method: 'POST',
+      headers: getStoredAuthHeaders(),
+      credentials: 'include',
+      body: JSON.stringify({ targetRole })
+    });
+    if (!res.ok || !res.data?.success) {
+      return { success: false, error: res.data?.error || res.data?.message || 'Role switch failed' };
+    }
+    if (res.data?.token) {
+      localStorage.setItem('jivexa_node_jwt_token', res.data.token);
+    }
+    return {
+      success: true,
+      message: res.data?.message,
+      token: res.data?.token,
+      user: res.data?.user
+    };
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Network error switching role' };
+  }
+};
+
+export const nodeAuthForgotPassword = async (email: string): Promise<NodeAuthResponse> => {
+  try {
+    const res = await safeFetchWithFallback('/api/auth/forgot-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email })
+    });
+    if (!res.ok || !res.data?.success) {
+      return { success: false, error: res.data?.error || 'Failed to initiate password reset' };
+    }
+    return { success: true, message: res.data?.message };
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Network error requesting password reset' };
+  }
+};
+
+export const nodeAuthResetPassword = async (
+  email: string,
+  resetToken: string,
+  newPassword: string
+): Promise<NodeAuthResponse> => {
+  try {
+    const res = await safeFetchWithFallback('/api/auth/reset-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, resetToken, newPassword })
+    });
+    if (!res.ok || !res.data?.success) {
+      return { success: false, error: res.data?.error || 'Password reset failed' };
+    }
+    return { success: true, message: res.data?.message };
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Network error resetting password' };
   }
 };

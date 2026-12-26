@@ -1,7 +1,7 @@
 import React from 'react';
 import { 
-  User, Heart, Activity, ShieldCheck, Stethoscope, 
-  FileText, Pill, Siren, CheckCircle2, Navigation, Clock, Shield
+  ShieldCheck, Stethoscope, 
+  Pill, Siren
 } from 'lucide-react';
 import { UserRole } from '../../context/AuthContext';
 
@@ -38,28 +38,28 @@ export const Patient3DIllustration: React.FC = () => {
         bottom: '16px',
         left: '16px',
         right: '16px',
-        backgroundColor: 'rgba(255, 255, 255, 0.95)',
-        backdropFilter: 'blur(12px)',
+        backgroundColor: 'var(--surface)',
+        border: '1px solid var(--border)',
         borderRadius: '14px',
         padding: '12px 16px',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        boxShadow: '0 8px 20px rgba(0,0,0,0.15)'
+        boxShadow: 'var(--shadow-lg)'
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <ShieldCheck size={22} style={{ color: '#0284c7' }} />
+          <ShieldCheck size={22} style={{ color: 'var(--primary)' }} />
           <div>
-            <span style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', color: '#64748b', letterSpacing: '0.05em' }}>
+            <span style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', color: 'var(--text-muted)', letterSpacing: '0.05em' }}>
               Digital Health ID
             </span>
-            <h4 style={{ fontSize: '0.98rem', fontWeight: 900, color: '#0f172a', margin: 0 }}>
+            <h4 style={{ fontSize: '0.98rem', fontWeight: 900, color: 'var(--text-main)', margin: 0 }}>
               JIV-2026-849201
             </h4>
           </div>
         </div>
-        <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#059669', backgroundColor: '#d1fae5', padding: '4px 10px', borderRadius: '12px' }}>
-          ✓ Verified Record
+        <span style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--primary)', backgroundColor: 'var(--primary-light)', padding: '4px 10px', borderRadius: '12px' }}>
+          Verified Record
         </span>
       </div>
     </div>
@@ -99,28 +99,28 @@ export const Doctor3DIllustration: React.FC = () => {
         bottom: '16px',
         left: '16px',
         right: '16px',
-        backgroundColor: 'rgba(255, 255, 255, 0.95)',
-        backdropFilter: 'blur(12px)',
+        backgroundColor: 'var(--surface)',
+        border: '1px solid var(--border)',
         borderRadius: '14px',
         padding: '12px 16px',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        boxShadow: '0 8px 20px rgba(0,0,0,0.15)'
+        boxShadow: 'var(--shadow-lg)'
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <Stethoscope size={22} style={{ color: '#059669' }} />
+          <Stethoscope size={22} style={{ color: 'var(--primary)' }} />
           <div>
-            <span style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', color: '#64748b', letterSpacing: '0.05em' }}>
+            <span style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', color: 'var(--text-muted)', letterSpacing: '0.05em' }}>
               Practitioner Portal
             </span>
-            <h4 style={{ fontSize: '0.94rem', fontWeight: 900, color: '#0f172a', margin: 0 }}>
+            <h4 style={{ fontSize: '0.94rem', fontWeight: 900, color: 'var(--text-main)', margin: 0 }}>
               Verified Practitioner License
             </h4>
           </div>
         </div>
-        <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#0284c7', backgroundColor: '#e0f2fe', padding: '4px 10px', borderRadius: '12px' }}>
-          ✓ Verified License
+        <span style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--primary)', backgroundColor: 'var(--primary-light)', padding: '4px 10px', borderRadius: '12px' }}>
+          Verified License
         </span>
       </div>
     </div>
@@ -160,27 +160,27 @@ export const Ambulance3DIllustration: React.FC = () => {
         bottom: '16px',
         left: '16px',
         right: '16px',
-        backgroundColor: 'rgba(255, 255, 255, 0.95)',
-        backdropFilter: 'blur(12px)',
+        backgroundColor: 'var(--surface)',
+        border: '1px solid var(--border)',
         borderRadius: '14px',
         padding: '12px 16px',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        boxShadow: '0 8px 20px rgba(0,0,0,0.15)'
+        boxShadow: 'var(--shadow-lg)'
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <Siren size={22} style={{ color: '#dc2626' }} />
+          <Siren size={22} style={{ color: 'var(--error)' }} />
           <div>
-            <span style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', color: '#64748b', letterSpacing: '0.05em' }}>
+            <span style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', color: 'var(--text-muted)', letterSpacing: '0.05em' }}>
               Emergency Dispatch
             </span>
-            <h4 style={{ fontSize: '0.94rem', fontWeight: 900, color: '#0f172a', margin: 0 }}>
+            <h4 style={{ fontSize: '0.94rem', fontWeight: 900, color: 'var(--text-main)', margin: 0 }}>
               24/7 Rapid Ambulance Network
             </h4>
           </div>
         </div>
-        <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#dc2626', backgroundColor: '#fee2e2', padding: '4px 10px', borderRadius: '12px' }}>
+        <span style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--error)', backgroundColor: 'var(--error-light)', padding: '4px 10px', borderRadius: '12px' }}>
           Live Fleet
         </span>
       </div>
@@ -221,27 +221,27 @@ export const Pharmacy3DIllustration: React.FC = () => {
         bottom: '16px',
         left: '16px',
         right: '16px',
-        backgroundColor: 'rgba(255, 255, 255, 0.95)',
-        backdropFilter: 'blur(12px)',
+        backgroundColor: 'var(--surface)',
+        border: '1px solid var(--border)',
         borderRadius: '14px',
         padding: '12px 16px',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        boxShadow: '0 8px 20px rgba(0,0,0,0.15)'
+        boxShadow: 'var(--shadow-lg)'
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <Pill size={22} style={{ color: '#d97706' }} />
+          <Pill size={22} style={{ color: 'var(--gold)' }} />
           <div>
-            <span style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', color: '#64748b', letterSpacing: '0.05em' }}>
+            <span style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', color: 'var(--text-muted)', letterSpacing: '0.05em' }}>
               Pharmacy Fulfillment
             </span>
-            <h4 style={{ fontSize: '0.94rem', fontWeight: 900, color: '#0f172a', margin: 0 }}>
+            <h4 style={{ fontSize: '0.94rem', fontWeight: 900, color: 'var(--text-main)', margin: 0 }}>
               Verified Prescription Dispensing
             </h4>
           </div>
         </div>
-        <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#d97706', backgroundColor: '#fef3c7', padding: '4px 10px', borderRadius: '12px' }}>
+        <span style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--gold-deep)', backgroundColor: 'var(--gold-light)', padding: '4px 10px', borderRadius: '12px' }}>
           Stock Sync
         </span>
       </div>

@@ -1,4 +1,6 @@
-const { MongoDb } = require('../services/mongoDbService');
+const { MongoDb, isDatabaseConnected } = require('../services/mongoDbService');
+const Doctor = require('../models/Doctor');
+const { getUserRoles } = require('../middleware/authMiddleware');
 const { doctorProfileUpdateSchema } = require('../validators/userValidators');
 const { recordAuditLog } = require('../services/auditService');
 
@@ -7,8 +9,11 @@ const DEFAULT_DOCTOR_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const ACTIVE_APPT_STATUSES = ['Pending', 'Confirmed', 'Upcoming', 'In Consultation'];
 
 const isDoctorApproved = (user) => {
-  if (!user || String(user.role || '').toUpperCase() !== 'DOCTOR') return false;
+  if (!user) return false;
+  const roles = getUserRoles(user);
+  if (!roles.includes('DOCTOR')) return false;
   if (user.accountStatus === 'SUSPENDED' || user.isActive === false) return false;
+  if (String(user.roleStatuses?.DOCTOR || '').toUpperCase() === 'REVOKED') return false;
   const status = String(user.verificationStatus || user.doctorVerification?.status || 'PENDING').toUpperCase();
   return status === 'APPROVED';
 };
@@ -86,11 +91,11 @@ const mergeDoctorUserAndProfile = (docUser, docProfile) => {
 };
 
 const loadAllMergedDoctors = async () => {
-  const [allUsers, doctorProfiles] = await Promise.all([
-    MongoDb.users.find({}),
+  const [doctorUsersRaw, doctorProfiles] = await Promise.all([
+    MongoDb.users.find({ $or: [{ role: 'DOCTOR' }, { roles: 'DOCTOR' }] }),
     MongoDb.doctors.find({})
   ]);
-  const doctorUsers = (allUsers || []).filter((u) => String(u.role || '').toUpperCase() === 'DOCTOR');
+  const doctorUsers = (doctorUsersRaw || []).filter((u) => getUserRoles(u).includes('DOCTOR'));
   const profByUserId = new Map((doctorProfiles || []).map((d) => [String(d.userId), d]));
   const seenUserIds = new Set();
   const merged = [];
@@ -115,7 +120,7 @@ const resolveDoctorRecord = async (id) => {
   let docUser = await MongoDb.users.findById(String(id));
   let docProfile = null;
 
-  if (docUser && String(docUser.role || '').toUpperCase() === 'DOCTOR') {
+  if (docUser && getUserRoles(docUser).includes('DOCTOR')) {
     docProfile = await MongoDb.doctors.findOne({ userId: String(docUser._id || docUser.id) });
     return { docUser, docProfile, merged: mergeDoctorUserAndProfile(docUser, docProfile) };
   }
@@ -135,7 +140,7 @@ const resolveDoctorRecord = async (id) => {
     }
   }
 
-  if (!docUser || String(docUser.role || '').toUpperCase() !== 'DOCTOR') {
+  if (!docUser || !getUserRoles(docUser).includes('DOCTOR')) {
     return { docUser: null, docProfile: null, merged: null };
   }
 
@@ -356,8 +361,29 @@ const getNearbyDoctors = async (req, res) => {
       }
     }
 
-    // Fetch all merged doctor profiles + user identities from MongoDB/resilient store
-    const allDoctors = await loadAllMergedDoctors();
+    // Fetch merged doctor profiles; when Atlas is connected & GPS coordinates are provided, run 2dsphere $nearSphere first
+    let allDoctors = null;
+    if (hasCoordinates && isDatabaseConnected()) {
+      try {
+        const geoProfiles = await Doctor.find({
+          verificationStatus: 'APPROVED',
+          location: {
+            $nearSphere: {
+              $geometry: { type: 'Point', coordinates: [userLng, userLat] },
+              $maxDistance: maxRadiusKm * 1000
+            }
+          }
+        });
+        if (Array.isArray(geoProfiles) && geoProfiles.length > 0) {
+          const allMerged = await loadAllMergedDoctors();
+          const geoUserIds = new Set(geoProfiles.map((p) => String(p.userId)));
+          allDoctors = allMerged.filter((d) => geoUserIds.has(String(d._id || d.id)) || !d.professionalDetails?.location?.coordinates);
+        }
+      } catch (_) {}
+    }
+    if (!allDoctors) {
+      allDoctors = await loadAllMergedDoctors();
+    }
 
     // Strict security filter: only APPROVED doctors are discoverable
     const approvedDoctors = allDoctors.filter(isDoctorApproved);
@@ -833,17 +859,31 @@ const adminVerifyDoctor = async (req, res) => {
       infoRequestedAt,
       verificationHistory: nextHistory
     };
-    docUser.accountStatus =
-      nextStatus === 'APPROVED'
-        ? 'VERIFIED'
-        : nextStatus === 'REJECTED'
-          ? 'REJECTED'
-          : nextStatus === 'INFO_REQUESTED'
-            ? 'INFO_REQUESTED'
-            : 'PENDING_VERIFICATION';
+    const docRoles = Array.isArray(docUser.roles) && docUser.roles.length > 0 ? [...docUser.roles] : [String(docUser.role || 'DOCTOR').toUpperCase()];
+    if (!docRoles.includes('DOCTOR')) docRoles.push('DOCTOR');
+    docUser.roles = docRoles;
+    docUser.roleStatuses = {
+      ...(docUser.roleStatuses && typeof docUser.roleStatuses === 'object' ? docUser.roleStatuses : {}),
+      DOCTOR: nextStatus
+    };
+    const isMultiRoleUser = docRoles.some((r) => r !== 'DOCTOR');
+    if (!isMultiRoleUser) {
+      docUser.accountStatus =
+        nextStatus === 'APPROVED'
+          ? 'VERIFIED'
+          : nextStatus === 'REJECTED'
+            ? 'REJECTED'
+            : nextStatus === 'INFO_REQUESTED'
+              ? 'INFO_REQUESTED'
+              : 'PENDING_VERIFICATION';
+    } else if (docUser.accountStatus !== 'SUSPENDED') {
+      docUser.accountStatus = 'ACTIVE';
+    }
 
     if (typeof docUser.markModified === 'function') {
       docUser.markModified('doctorVerification');
+      docUser.markModified('roles');
+      docUser.markModified('roleStatuses');
     }
 
     await docUser.save();

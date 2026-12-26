@@ -175,9 +175,15 @@ export const PatientDashboard: React.FC = () => {
     await updateOnboarding({ onboarded: true });
   };
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     updatePatientProfile({
+      bloodGroup: editForm.bloodGroup,
+      allergies: editForm.allergies,
+      conditions: editForm.conditions,
+      emergencyContact: editForm.emergencyContact
+    });
+    await updateOnboarding({
       bloodGroup: editForm.bloodGroup,
       allergies: editForm.allergies,
       conditions: editForm.conditions,
@@ -344,65 +350,52 @@ export const PatientDashboard: React.FC = () => {
 
   const activeAppts = appointments.filter((a) => a.patientId === user?.id && ['Upcoming', 'Confirmed', 'In Consultation', 'Pending'].includes(a.status));
   const userRecords = healthRecords.filter((r) => r.patientId === user?.id);
-  const sampleFallbackRecords = [
-    { id: 'rec-cbc-01', name: 'Comprehensive Blood Count (CBC)', date: '18 Aug 2026', type: 'Lab Diagnostic Report' },
-    { id: 'rec-xray-02', name: 'Chest X-Ray Digital Imaging', date: '12 Aug 2026', type: 'Radiology Report' },
-    { id: 'rec-lipid-03', name: 'Lipid Profile & Cholesterol Panel', date: '04 Aug 2026', type: 'Blood Test Report' }
-  ];
-  const displayRecords = userRecords.length > 0 ? userRecords.slice(0, 3) : sampleFallbackRecords;
+  const displayRecords = userRecords.slice(0, 3);
   
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }} className="animate-fade-in">
       {/* CLINICAL EXECUTIVE HERO BANNER */}
-      <div style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #e2e8f0',
-        borderRadius: '18px',
-        padding: '28px 32px',
-        boxShadow: '0 2px 8px -2px rgba(15, 23, 42, 0.05)',
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: '24px',
-        position: 'relative',
-        overflow: 'hidden'
-      }}>
-        {/* Subtle accent bar on the top edge */}
-        <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '3px', background: 'linear-gradient(90deg, #059669 0%, #0d9488 50%, #10b981 100%)' }} />
-
+      <div
+        className="saas-card gold-hairline-top"
+        style={{
+          background: 'linear-gradient(135deg, var(--surface) 0%, var(--primary-light) 145%)',
+          borderRadius: '20px',
+          padding: '28px 32px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '24px',
+          position: 'relative',
+          overflow: 'hidden'
+        }}
+      >
         <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
           <div style={{
-            width: '56px',
-            height: '56px',
-            borderRadius: '14px',
-            backgroundColor: 'var(--primary-light)',
+            width: '58px',
+            height: '58px',
+            borderRadius: '16px',
+            background: 'linear-gradient(135deg, var(--primary-light) 0%, rgba(13, 148, 136, 0.14) 100%)',
+            border: '1px solid var(--gold-border)',
             color: 'var(--primary)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
+            boxShadow: '0 4px 12px rgba(5, 150, 105, 0.1)',
             flexShrink: 0
           }}>
             <Heart size={28} />
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <h1 style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--text-main)', margin: 0, letterSpacing: '-0.02em' }}>
+              <h1 style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--text-main)', margin: 0, letterSpacing: '-0.025em' }}>
                 Good morning, {user?.name ? user.name.split(' ')[0] : 'Patient'}.
               </h1>
-              <span style={{ 
-                backgroundColor: '#ecfdf5', 
-                border: '1px solid #a7f3d0',
-                fontSize: '0.72rem', 
-                fontWeight: 700, 
-                padding: '3px 10px', 
-                borderRadius: '20px', 
-                color: '#047857' 
-              }}>
+              <span className="gold-accent-pill" style={{ fontSize: '0.72rem', padding: '3px 10px' }}>
                 {isPatientMvpOnly() ? 'Patient AI Health MVP' : 'Health OS Active'}
               </span>
             </div>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginTop: '6px', marginBottom: '8px', lineHeight: '1.5' }}>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginTop: '6px', marginBottom: '10px', lineHeight: '1.55', maxWidth: '620px' }}>
               {isPatientMvpOnly() 
                 ? 'Understand diagnostic lab reports with clinical AI, consult your health assistant, and track verified biomarker trends.'
                 : 'Track clinical vitals, manage appointments, and consult your JIVEXA Health AI Bot.'}
@@ -412,17 +405,18 @@ export const PatientDashboard: React.FC = () => {
                 onClick={detectLiveGPSLocation}
                 title="Click to refresh live GPS location"
                 style={{ 
-                  backgroundColor: '#f8fafc', 
-                  border: '1px solid #e2e8f0',
-                  fontSize: '0.74rem', 
+                  backgroundColor: 'var(--surface)', 
+                  border: '1px solid var(--border)',
+                  fontSize: '0.75rem', 
                   fontWeight: 600, 
-                  padding: '4px 12px', 
-                  borderRadius: '20px', 
+                  padding: '5px 12px', 
+                  borderRadius: '9999px', 
                   color: 'var(--text-muted)', 
                   display: 'inline-flex', 
                   alignItems: 'center', 
                   gap: '6px', 
-                  cursor: 'pointer' 
+                  cursor: 'pointer',
+                  boxShadow: 'var(--shadow-sm)'
                 }}
               >
                 <MapPin size={12} style={{ color: 'var(--primary)' }} />
@@ -554,48 +548,54 @@ export const PatientDashboard: React.FC = () => {
 
       {/* JIVEXA HEALTH ID CLINICAL PASS */}
       <div style={{
-        background: 'linear-gradient(135deg, #064e3b 0%, #065f46 60%, #047857 100%)',
-        borderRadius: '16px',
-        padding: '18px 24px',
+        background: 'var(--gradient-brand)',
+        borderRadius: '20px',
+        padding: '22px 26px',
         color: 'white',
-        boxShadow: '0 8px 22px -4px rgba(6, 78, 59, 0.28)',
+        border: '1px solid rgba(251, 191, 36, 0.34)',
+        boxShadow: '0 12px 28px -8px rgba(6, 78, 59, 0.34)',
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'center',
         flexWrap: 'wrap',
-        gap: '16px'
+        gap: '18px',
+        position: 'relative',
+        overflow: 'hidden'
       }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-            <ShieldCheck size={16} style={{ color: '#5eead4' }} />
-            <span style={{ fontSize: '0.70rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#ccfbf1', backgroundColor: 'rgba(255, 255, 255, 0.12)', padding: '2px 8px', borderRadius: '12px' }}>Permanent Health Identifier</span>
+        <div style={{ position: 'absolute', right: '-40px', top: '-40px', width: '180px', height: '180px', borderRadius: '50%', background: 'radial-gradient(circle, rgba(251, 191, 36, 0.18) 0%, transparent 70%)', pointerEvents: 'none' }} />
+        <div style={{ position: 'relative', zIndex: 1 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+            <ShieldCheck size={16} style={{ color: '#fde68a' }} />
+            <span style={{ fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.07em', color: '#fef3c7', backgroundColor: 'rgba(254, 243, 199, 0.14)', border: '1px solid rgba(251, 191, 36, 0.32)', padding: '3px 10px', borderRadius: '9999px' }}>
+              Permanent Health Identifier
+            </span>
           </div>
-          <h3 style={{ fontSize: '1.45rem', fontWeight: 900, letterSpacing: '0.04em', fontFamily: 'monospace', color: '#ffffff', margin: 0 }}>
-            {patientProfile?.jivexaHealthId || 'JXV-STVAZREW'}
+          <h3 className="tabular-nums" style={{ fontSize: '1.52rem', fontWeight: 800, letterSpacing: '0.05em', fontFamily: 'monospace', color: '#ffffff', margin: 0 }}>
+            {user?.healthId || patientProfile?.jivexaHealthId || 'Pending Assignment'}
           </h3>
-          <span style={{ fontSize: '0.8rem', color: '#e6fffa', opacity: 0.9, display: 'block', marginTop: '4px' }}>
+          <span style={{ fontSize: '0.82rem', color: '#ecfdf5', opacity: 0.92, display: 'block', marginTop: '4px' }}>
             {isPatientMvpOnly() 
               ? 'Your unique digital Health Identifier for personal records and AI health tracking'
               : 'Share your JHID with doctors to grant secure consent-based access to your health summary'}
           </span>
         </div>
 
-        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', position: 'relative', zIndex: 1 }}>
           <button
             onClick={() => navigate('/patient/health-id')}
             style={{
               backgroundColor: 'white',
               color: '#064e3b',
-              border: 'none',
+              border: '1px solid rgba(251, 191, 36, 0.4)',
               borderRadius: '12px',
-              padding: '9px 16px',
+              padding: '10px 18px',
               fontSize: '0.82rem',
               fontWeight: 800,
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
               gap: '6px',
-              boxShadow: '0 2px 8px rgba(0,0,0,0.1)'
+              boxShadow: '0 4px 12px rgba(0,0,0,0.12)'
             }}
           >
             <ShieldCheck size={15} />
@@ -604,7 +604,8 @@ export const PatientDashboard: React.FC = () => {
 
           <button
             onClick={() => {
-              const hid = patientProfile?.jivexaHealthId || 'JXV-STVAZREW';
+              const hid = user?.healthId || patientProfile?.jivexaHealthId || '';
+              if (!hid) return;
               navigator.clipboard.writeText(hid);
               setToastMsg(`JIVEXA Health ID (${hid}) copied to clipboard!`);
             }}
@@ -649,7 +650,7 @@ export const PatientDashboard: React.FC = () => {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '24px' }} className="grid-2-mobile">
+      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '24px' }} className="grid-2-mobile tablet-stack-grid">
         <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
           
           {/* DOCTOR CONSENT, EMERGENCY MODE & AUDIT LOGS (PRESERVED FOR NON-MVP / ECOSYSTEM MODE) */}
@@ -667,7 +668,7 @@ export const PatientDashboard: React.FC = () => {
                       </span>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                         {accessRequests.filter((r) => r.patientId === user?.id && r.status === 'pending').map((req) => (
-                          <div key={req.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: 'white', padding: '12px 16px', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.05)' }}>
+                          <div key={req.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: 'var(--surface)', padding: '12px 16px', borderRadius: '12px', border: '1px solid var(--border)' }}>
                             <div>
                               <h4 style={{ fontSize: '0.92rem', fontWeight: 800 }}>{req.doctorName}</h4>
                               <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{req.doctorSpecialty} • Requested Access</span>
@@ -704,7 +705,7 @@ export const PatientDashboard: React.FC = () => {
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                         {accessRequests.filter((r) => r.patientId === user?.id && r.status === 'approved').map((req) => (
-                          <div key={req.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', border: '1px solid var(--border)', borderRadius: '14px', padding: '12px 16px', backgroundColor: 'white' }}>
+                          <div key={req.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', border: '1px solid var(--border)', borderRadius: '14px', padding: '12px 16px', backgroundColor: 'var(--surface-raised)' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                               <UserCheck size={18} style={{ color: 'var(--secondary)' }} />
                               <div>
@@ -734,10 +735,10 @@ export const PatientDashboard: React.FC = () => {
                     Enable emergency instant sharing to allow ER responders to view critical emergency data using your Health ID without waiting for manual consent.
                   </p>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', backgroundColor: '#f8fafc', padding: '16px 20px', borderRadius: '16px', border: '1px solid var(--border)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', backgroundColor: 'var(--surface-raised)', padding: '16px 20px', borderRadius: '14px', border: '1px solid var(--border)' }}>
                     <div>
-                      <h4 style={{ fontSize: '0.95rem', fontWeight: 800, color: 'var(--text-dark)' }}>
-                        Emergency Mode: {patientProfile?.emergencySharingEnabled ? '⚡ ENABLED' : '🔒 DISABLED'}
+                      <h4 style={{ fontSize: '0.95rem', fontWeight: 800, color: 'var(--text-main)' }}>
+                        Emergency Mode: {patientProfile?.emergencySharingEnabled ? 'ENABLED' : 'DISABLED'}
                       </h4>
                       <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                         {patientProfile?.emergencySharingEnabled && patientProfile.emergencyAccessExpiry
@@ -834,15 +835,13 @@ export const PatientDashboard: React.FC = () => {
             
             {/* STEPS TRACKER */}
             <div 
-              className="card"
+              className="card saas-card saas-card-interactive"
               style={{
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '8px',
-                backgroundColor: 'white',
-                padding: '20px',
-                borderRadius: '16px',
-                border: '1px solid var(--border)'
+                gap: '10px',
+                padding: '22px',
+                borderRadius: '18px'
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
@@ -907,15 +906,13 @@ export const PatientDashboard: React.FC = () => {
 
             {/* WATER HYDRATION TRACKER */}
             <div 
-              className="card"
+              className="card saas-card saas-card-interactive"
               style={{
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '8px',
-                backgroundColor: 'white',
-                padding: '20px',
-                borderRadius: '16px',
-                border: '1px solid var(--border)'
+                gap: '10px',
+                padding: '22px',
+                borderRadius: '18px'
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
@@ -1050,10 +1047,10 @@ export const PatientDashboard: React.FC = () => {
                       <Stethoscope size={18} />
                     </div>
                     <div>
-                      <span style={{ fontWeight: 800, fontSize: '1.02rem', color: '#0f172a' }}>Nearby Verified Doctors</span>
+                      <span style={{ fontWeight: 800, fontSize: '1.02rem', color: 'var(--text-main)' }}>Nearby Verified Doctors</span>
                       {userLocation && (
                         <span style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: 'var(--text-muted)' }}>
-                          📍 Showing practitioners near {userLocation.address.split('(')[0].trim() || 'your location'}
+                          Showing practitioners near {userLocation.address.split('(')[0].trim() || 'your location'}
                         </span>
                       )}
                     </div>
@@ -1098,17 +1095,17 @@ export const PatientDashboard: React.FC = () => {
                       return (
                       <div
                         key={doctorId}
+                        className="saas-card-interactive flex-col-mobile gap-sm"
                         style={{
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'space-between',
-                          padding: '12px 14px',
+                          padding: '14px 16px',
                           border: '1px solid var(--border)',
-                          borderRadius: '12px',
-                          backgroundColor: '#f8fafc',
-                          transition: 'transform 0.15s ease, box-shadow 0.15s ease'
+                          borderRadius: '14px',
+                          backgroundColor: 'var(--surface-raised)',
+                          transition: 'transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease'
                         }}
-                        className="flex-col-mobile gap-sm"
                       >
                         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                           <div style={{
@@ -1128,16 +1125,17 @@ export const PatientDashboard: React.FC = () => {
                           </div>
                           <div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <h4 style={{ fontSize: '0.92rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>
+                              <h4 style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>
                                 {doc.name}
                               </h4>
                               <span style={{
                                 fontSize: '0.65rem',
                                 fontWeight: 800,
-                                backgroundColor: '#dcfce7',
-                                color: '#166534',
+                                backgroundColor: 'var(--primary-light)',
+                                color: 'var(--primary)',
+                                border: '1px solid rgba(5, 150, 105, 0.2)',
                                 padding: '1px 6px',
-                                borderRadius: '4px',
+                                borderRadius: '6px',
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: '2px'
@@ -1178,7 +1176,7 @@ export const PatientDashboard: React.FC = () => {
                                 {doc.experienceYears ? `${doc.experienceYears}y exp` : 'Verified'}
                               </span>
                             )}
-                            <span style={{ display: 'block', fontSize: '0.84rem', fontWeight: 800, color: '#0f172a', marginTop: '2px' }}>
+                            <span style={{ display: 'block', fontSize: '0.84rem', fontWeight: 800, color: 'var(--text-main)', marginTop: '2px' }}>
                               {doc.consultationFee ? `₹${doc.consultationFee}` : 'Free'}
                             </span>
                           </div>
@@ -1265,11 +1263,11 @@ export const PatientDashboard: React.FC = () => {
           )}
 
           <div>
-            <h3 style={{ fontSize: '1.1rem', fontWeight: 700, marginBottom: '16px' }}>Quick Operations</h3>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px' }} className="grid-2-mobile">
+            <h3 style={{ fontSize: '1.12rem', fontWeight: 800, marginBottom: '16px', color: 'var(--text-main)' }}>Quick Operations</h3>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px' }} className="grid-2-mobile tablet-grid-2">
               <div 
                 onClick={() => navigate('/patient/ai-report-analyzer')}
-                className="card card-hover" 
+                className="card saas-card saas-card-interactive" 
                 style={{ 
                   textAlign: 'center', 
                   padding: '22px 14px', 
@@ -1278,8 +1276,7 @@ export const PatientDashboard: React.FC = () => {
                   flexDirection: 'column', 
                   alignItems: 'center', 
                   gap: '12px',
-                  borderRadius: '16px',
-                  border: '1px solid var(--border)'
+                  borderRadius: '18px'
                 }}
               >
                 <div style={{ width: '44px', height: '44px', borderRadius: '12px', backgroundColor: 'var(--primary-light)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>

@@ -17,14 +17,11 @@ export const Skeleton: React.FC<SkeletonProps> = ({
 }) => {
   return (
     <div
-      className={`skeleton ${className}`}
+      className={`skeleton skeleton-shimmer ${className}`}
       style={{
         width,
         height,
         borderRadius,
-        backgroundColor: 'var(--border)',
-        opacity: 0.6,
-        animation: 'pulse 1.5s ease-in-out infinite',
         ...style,
       }}
     />

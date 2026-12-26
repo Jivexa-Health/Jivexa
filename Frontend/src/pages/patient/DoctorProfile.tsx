@@ -185,23 +185,24 @@ export const DoctorProfilePage: React.FC = () => {
       </div>
 
       {/* DOCTOR PROFILE HEADER CARD */}
-      <Card style={{ borderRadius: '22px', padding: '28px' }}>
+      <Card className="gold-hairline-top" style={{ borderRadius: '20px', padding: '28px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '24px' }}>
           <div style={{ display: 'flex', gap: '20px', alignItems: 'flex-start', flexWrap: 'wrap' }}>
             {doctor.avatarUrl ? (
               <img
                 src={doctor.avatarUrl}
                 alt={doctor.name}
-                style={{ width: '92px', height: '92px', borderRadius: '22px', objectFit: 'cover', border: '2px solid var(--border)' }}
+                style={{ width: '92px', height: '92px', borderRadius: '20px', objectFit: 'cover', border: '2px solid var(--gold-border)' }}
               />
             ) : (
               <div
                 style={{
                   width: '92px',
                   height: '92px',
-                  borderRadius: '22px',
-                  background: 'linear-gradient(135deg, #0f766e 0%, #10b981 100%)',
+                  borderRadius: '20px',
+                  background: 'var(--gradient-brand)',
                   color: 'white',
+                  border: '2px solid rgba(251, 191, 36, 0.35)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -215,21 +216,8 @@ export const DoctorProfilePage: React.FC = () => {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                <h1 style={{ fontSize: '1.6rem', fontWeight: 900, margin: 0, color: 'var(--text-dark)' }}>{doctor.name}</h1>
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    backgroundColor: '#ecfdf5',
-                    color: '#047857',
-                    border: '1px solid #a7f3d0',
-                    padding: '3px 10px',
-                    borderRadius: '14px',
-                    fontSize: '0.74rem',
-                    fontWeight: 800
-                  }}
-                >
+                <h1 style={{ fontSize: '1.55rem', fontWeight: 800, margin: 0, color: 'var(--text-main)' }}>{doctor.name}</h1>
+                <span className="gold-accent-pill" style={{ fontSize: '0.72rem' }}>
                   <CheckCircle2 size={13} />
                   Verified & Approved Doctor
                 </span>
@@ -380,191 +368,234 @@ export const DoctorProfilePage: React.FC = () => {
               </div>
             )}
 
-            {/* 1. Date Selection */}
-            <div>
-              <label style={{ fontSize: '0.88rem', fontWeight: 800, display: 'block', marginBottom: '10px' }}>
-                1. Select Available Date *
-              </label>
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' }}>
-                {nextDates.map((d) => (
-                  <button
-                    key={d.fullDate}
-                    type="button"
-                    onClick={() => handleDateChange(d.fullDate)}
-                    style={{
-                      padding: '8px 14px',
-                      borderRadius: '10px',
-                      border: '1.5px solid',
-                      borderColor: selectedDate === d.fullDate ? 'var(--primary)' : 'var(--border)',
-                      backgroundColor: selectedDate === d.fullDate ? 'var(--primary-light)' : 'white',
-                      color: selectedDate === d.fullDate ? 'var(--primary)' : 'var(--text-dark)',
-                      fontWeight: 700,
-                      fontSize: '0.82rem',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    {d.label}
-                  </button>
-                ))}
-              </div>
-              <div style={{ maxWidth: '220px' }}>
-                <Input
-                  type="date"
-                  min={todayStr}
-                  value={selectedDate}
-                  onChange={(e) => handleDateChange(e.target.value)}
-                />
-              </div>
-            </div>
-
-            {/* 2. Time Slot Selection */}
-            <div>
-              <label style={{ fontSize: '0.88rem', fontWeight: 800, display: 'block', marginBottom: '10px' }}>
-                2. Select Available Time Slot *
-              </label>
-              {isLoadingSlots ? (
-                <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>Checking live slot availability...</div>
-              ) : !dayAvailable ? (
-                <div style={{ padding: '14px', borderRadius: '12px', backgroundColor: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', fontSize: '0.85rem' }}>
-                  Doctor is not available on this day ({doctor.availableDays.join(', ')} only). Please select another date.
-                </div>
-              ) : slots.length === 0 ? (
-                <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>No appointment slots configured for this date.</div>
-              ) : (
-                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                  {slots.map((slot) => {
-                    const isSelected = selectedTime === slot.time;
-                    return (
-                      <button
-                        key={slot.time}
-                        type="button"
-                        disabled={!slot.available}
-                        onClick={() => setSelectedTime(slot.time)}
-                        style={{
-                          padding: '9px 15px',
-                          borderRadius: '10px',
-                          border: '1.5px solid',
-                          borderColor: !slot.available ? '#e2e8f0' : (isSelected ? 'var(--primary)' : 'var(--border)'),
-                          backgroundColor: !slot.available ? '#f1f5f9' : (isSelected ? 'var(--primary)' : 'white'),
-                          color: !slot.available ? '#94a3b8' : (isSelected ? 'white' : 'var(--text-dark)'),
-                          fontWeight: 700,
-                          fontSize: '0.84rem',
-                          cursor: !slot.available ? 'not-allowed' : 'pointer',
-                          textDecoration: !slot.available ? 'line-through' : 'none'
-                        }}
-                      >
-                        {slot.time} {!slot.available ? '(Booked)' : ''}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* 3. Consultation Type */}
-            <div>
-              <label style={{ fontSize: '0.88rem', fontWeight: 800, display: 'block', marginBottom: '10px' }}>
-                3. Select Consultation Type *
-              </label>
-              <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-                {doctor.consultationTypes.map((type) => (
-                  <button
-                    key={type}
-                    type="button"
-                    onClick={() => setConsultationType(type)}
-                    style={{
-                      padding: '10px 18px',
-                      borderRadius: '12px',
-                      border: '2px solid',
-                      borderColor: consultationType === type ? 'var(--primary)' : 'var(--border)',
-                      backgroundColor: consultationType === type ? 'var(--primary-light)' : 'white',
-                      color: consultationType === type ? 'var(--primary)' : 'var(--text-dark)',
-                      fontWeight: 800,
-                      fontSize: '0.86rem',
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '8px'
-                    }}
-                  >
-                    {type === 'Video' ? <Video size={16} /> : <Building2 size={16} />}
-                    {type === 'Video' ? 'Video Consultation' : 'In-Person Clinic Visit'}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* 4. Reason for Consultation */}
-            <div>
-              <Input
-                label="4. Short Reason for Consultation *"
-                placeholder="e.g., Persistent headache for 3 days, blood pressure follow-up..."
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                required
-              />
-            </div>
-
-            {/* 5. Explicit Health Record Consent */}
-            <div style={{ border: '1px solid var(--border)', borderRadius: '14px', padding: '16px', backgroundColor: '#f8fafc' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-                <ShieldCheck size={18} style={{ color: 'var(--primary)' }} />
-                <span style={{ fontSize: '0.88rem', fontWeight: 800 }}>
-                  5. Consent-Based Report Sharing (Optional)
-                </span>
-              </div>
-              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0 0 12px 0' }}>
-                Booking does not automatically grant access to your health records. Select only the specific reports you want to share with {doctor.name}:
-              </p>
-
-              {medicalReports.length === 0 ? (
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-light)', fontStyle: 'italic' }}>
-                  No analyzed lab reports in your vault to attach. You can also share reports later from My Appointments.
-                </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  {medicalReports.map((rep) => {
-                    const checked = selectedReportIds.includes(rep.id);
-                    return (
-                      <label
-                        key={rep.id}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '10px',
-                          padding: '10px 12px',
-                          backgroundColor: 'white',
-                          border: '1px solid',
-                          borderColor: checked ? 'var(--primary)' : 'var(--border)',
-                          borderRadius: '10px',
-                          cursor: 'pointer',
-                          fontSize: '0.84rem'
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleReportShare(rep.id)}
-                          style={{ width: '16px', height: '16px', accentColor: 'var(--primary)' }}
-                        />
-                        <FileText size={16} style={{ color: 'var(--primary)' }} />
-                        <span style={{ fontWeight: 700, flex: 1 }}>{rep.analysis?.reportTitle || rep.fileName}</span>
-                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                          {new Date(rep.uploadedAt).toLocaleDateString()}
-                        </span>
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.35fr) minmax(0, 1fr)', gap: '24px', alignItems: 'start' }} className="tablet-stack-grid">
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
+                    <div>
+                      <label style={{ fontSize: '0.86rem', fontWeight: 800, color: 'var(--text-main)', display: 'block', marginBottom: '10px' }}>
+                        1. Select Available Date *
                       </label>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' }}>
+                        {nextDates.map((d) => (
+                          <button
+                            key={d.fullDate}
+                            type="button"
+                            onClick={() => handleDateChange(d.fullDate)}
+                            style={{
+                              padding: '8px 14px',
+                              borderRadius: '10px',
+                              border: '1.5px solid',
+                              borderColor: selectedDate === d.fullDate ? 'var(--primary)' : 'var(--border)',
+                              backgroundColor: selectedDate === d.fullDate ? 'var(--primary-light)' : 'var(--surface)',
+                              color: selectedDate === d.fullDate ? 'var(--primary)' : 'var(--text-main)',
+                              fontWeight: 700,
+                              fontSize: '0.82rem',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            {d.label}
+                          </button>
+                        ))}
+                      </div>
+                      <div style={{ maxWidth: '220px' }}>
+                        <Input
+                          type="date"
+                          min={todayStr}
+                          value={selectedDate}
+                          onChange={(e) => handleDateChange(e.target.value)}
+                        />
+                      </div>
+                    </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <Button type="submit" style={{ borderRadius: '12px', padding: '12px 28px', fontWeight: 800 }}>
-                <Check size={16} />
-                Review Booking Details
-              </Button>
-            </div>
+                    {/* 2. Time Slot Selection */}
+                    <div>
+                      <label style={{ fontSize: '0.86rem', fontWeight: 800, color: 'var(--text-main)', display: 'block', marginBottom: '10px' }}>
+                        2. Select Available Time Slot *
+                      </label>
+                      {isLoadingSlots ? (
+                        <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>Checking live slot availability...</div>
+                      ) : !dayAvailable ? (
+                        <div style={{ padding: '14px', borderRadius: '12px', backgroundColor: 'var(--warning-light)', border: '1px solid var(--warning)', color: 'var(--warning)', fontSize: '0.85rem', fontWeight: 600 }}>
+                          Doctor is not available on this day ({doctor.availableDays.join(', ')} only). Please select another date.
+                        </div>
+                      ) : slots.length === 0 ? (
+                        <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>No appointment slots configured for this date.</div>
+                      ) : (
+                        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                          {slots.map((slot) => {
+                            const isSelected = selectedTime === slot.time;
+                            return (
+                              <button
+                                key={slot.time}
+                                type="button"
+                                disabled={!slot.available}
+                                onClick={() => setSelectedTime(slot.time)}
+                                className="tabular-nums"
+                                style={{
+                                  padding: '9px 15px',
+                                  borderRadius: '10px',
+                                  border: '1.5px solid',
+                                  borderColor: !slot.available ? 'var(--border)' : (isSelected ? 'var(--primary)' : 'var(--border)'),
+                                  backgroundColor: !slot.available ? 'var(--surface-raised)' : (isSelected ? 'var(--primary)' : 'var(--surface)'),
+                                  color: !slot.available ? 'var(--text-light)' : (isSelected ? '#ffffff' : 'var(--text-main)'),
+                                  fontWeight: 700,
+                                  fontSize: '0.84rem',
+                                  cursor: !slot.available ? 'not-allowed' : 'pointer',
+                                  textDecoration: !slot.available ? 'line-through' : 'none'
+                                }}
+                              >
+                                {slot.time} {!slot.available ? '(Booked)' : ''}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 3. Consultation Type */}
+                    <div>
+                      <label style={{ fontSize: '0.86rem', fontWeight: 800, color: 'var(--text-main)', display: 'block', marginBottom: '10px' }}>
+                        3. Select Consultation Type *
+                      </label>
+                      <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+                        {doctor.consultationTypes.map((type) => (
+                          <button
+                            key={type}
+                            type="button"
+                            onClick={() => setConsultationType(type)}
+                            style={{
+                              padding: '10px 18px',
+                              borderRadius: '12px',
+                              border: '2px solid',
+                              borderColor: consultationType === type ? 'var(--primary)' : 'var(--border)',
+                              backgroundColor: consultationType === type ? 'var(--primary-light)' : 'var(--surface)',
+                              color: consultationType === type ? 'var(--primary)' : 'var(--text-main)',
+                              fontWeight: 800,
+                              fontSize: '0.86rem',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '8px'
+                            }}
+                          >
+                            {type === 'Video' ? <Video size={16} /> : <Building2 size={16} />}
+                            {type === 'Video' ? 'Video Consultation' : 'In-Person Clinic Visit'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* 4. Reason for Consultation */}
+                    <div>
+                      <label style={{ fontSize: '0.86rem', fontWeight: 800, color: 'var(--text-main)', display: 'block', marginBottom: '8px' }}>
+                        4. Short Reason for Consultation *
+                      </label>
+                      <textarea
+                        rows={3}
+                        placeholder="e.g., Persistent headache for 3 days, blood pressure follow-up..."
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
+                        required
+                        className="input"
+                        style={{
+                          width: '100%',
+                          padding: '12px 14px',
+                          borderRadius: '12px',
+                          border: '1px solid var(--border)',
+                          backgroundColor: 'var(--surface)',
+                          color: 'var(--text-main)',
+                          fontSize: '0.88rem',
+                          fontFamily: 'inherit',
+                          resize: 'vertical'
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* RIGHT COLUMN: CONSENT REPORT SHARING & SUMMARY */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                    <div style={{ border: '1px solid var(--border)', borderRadius: '14px', padding: '16px', backgroundColor: 'var(--surface-raised)' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+                        <ShieldCheck size={18} style={{ color: 'var(--primary)' }} />
+                        <span style={{ fontSize: '0.88rem', fontWeight: 800, color: 'var(--text-main)' }}>
+                          5. Consent-Based Report Sharing (Optional)
+                        </span>
+                      </div>
+                      <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0 0 12px 0', lineHeight: 1.5 }}>
+                        Booking never shares private files automatically. Select only the specific reports {doctor.name} may inspect:
+                      </p>
+
+                      {medicalReports.length === 0 ? (
+                        <div style={{ fontSize: '0.8rem', color: 'var(--text-light)', fontStyle: 'italic' }}>
+                          No analyzed lab reports in your vault yet. You can grant consent anytime from My Appointments.
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '220px', overflowY: 'auto' }}>
+                          {medicalReports.map((rep) => {
+                            const checked = selectedReportIds.includes(rep.id);
+                            return (
+                              <label
+                                key={rep.id}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '10px',
+                                  padding: '10px 12px',
+                                  backgroundColor: 'var(--surface)',
+                                  border: '1px solid',
+                                  borderColor: checked ? 'var(--primary)' : 'var(--border)',
+                                  borderRadius: '10px',
+                                  cursor: 'pointer',
+                                  fontSize: '0.84rem',
+                                  color: 'var(--text-main)'
+                                }}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleReportShare(rep.id)}
+                                  style={{ width: '16px', height: '16px', accentColor: 'var(--primary)' }}
+                                />
+                                <FileText size={16} style={{ color: 'var(--primary)', flexShrink: 0 }} />
+                                <span style={{ fontWeight: 700, flex: 1 }}>{rep.analysis?.reportTitle || rep.fileName}</span>
+                                <span className="tabular-nums" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                                  {new Date(rep.uploadedAt).toLocaleDateString()}
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="saas-card" style={{ borderRadius: '14px', padding: '16px', backgroundColor: 'var(--primary-light)', borderColor: 'var(--border-brand)' }}>
+                      <div style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '10px' }}>
+                        Booking Summary
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.84rem', color: 'var(--text-main)', marginBottom: '14px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                          <span style={{ color: 'var(--text-muted)' }}>Selected Date</span>
+                          <strong className="tabular-nums">{selectedDate}</strong>
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                          <span style={{ color: 'var(--text-muted)' }}>Time Slot</span>
+                          <strong className="tabular-nums">{selectedTime || 'Choose a slot'}</strong>
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                          <span style={{ color: 'var(--text-muted)' }}>Mode</span>
+                          <strong>{consultationType}</strong>
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                          <span style={{ color: 'var(--text-muted)' }}>Consultation Fee</span>
+                          <strong className="tabular-nums">₹{doctor.consultationFee}</strong>
+                        </div>
+                      </div>
+                      <Button type="submit" style={{ width: '100%', borderRadius: '12px', padding: '12px 20px', fontWeight: 800 }}>
+                        <Check size={16} />
+                        Review Booking Details
+                      </Button>
+                    </div>
+                  </div>
+                </div>
           </form>
         </Card>
       )}

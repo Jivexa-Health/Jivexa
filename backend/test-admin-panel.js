@@ -296,7 +296,15 @@ const run = async () => {
     assert(repSave.status === 201, 'Patient saves medical report to vault');
     const repId = repSave.data.report.id || repSave.data.report._id;
 
-    const futureDate = '2026-12-10';
+    const getNextWeekdayIso = (offsetDays) => {
+      const d = new Date(Date.now() + offsetDays * 86400000);
+      while (d.getDay() === 0 || d.getDay() === 6) {
+        d.setDate(d.getDate() + 1);
+      }
+      return d.toISOString().split('T')[0];
+    };
+    const futureDate = getNextWeekdayIso(7);
+    const futureReschedDate = getNextWeekdayIso(10);
     const apptBook = await invokeApp('POST', '/api/appointments', {
       headers: { Authorization: `Bearer ${patToken}` },
       body: {
@@ -319,17 +327,17 @@ const run = async () => {
     // Reschedule appointment with schedule slot validation
     const badResched = await invokeApp('PATCH', `/api/admin/appointments/${bookedApptId}/status`, {
       headers: { Authorization: `Bearer ${superToken}` },
-      body: { status: 'Confirmed', date: '2026-12-10', time: '03:00 AM', note: 'Invalid off-hours' }
+      body: { status: 'Confirmed', date: futureDate, time: '03:00 AM', note: 'Invalid off-hours' }
     });
     assert(badResched.status === 400, 'Admin appointment reschedule rejects off-schedule time slot (HTTP 400)');
 
     const goodResched = await invokeApp('PATCH', `/api/admin/appointments/${bookedApptId}/status`, {
       headers: { Authorization: `Bearer ${superToken}` },
-      body: { status: 'Confirmed', date: '2026-12-11', time: '11:30 AM', note: 'Moved by clinic desk' }
+      body: { status: 'Confirmed', date: futureReschedDate, time: '11:30 AM', note: 'Moved by clinic desk' }
     });
     assert(
       goodResched.status === 200 &&
-        goodResched.data.appointment?.date === '2026-12-11' &&
+        goodResched.data.appointment?.date === futureReschedDate &&
         goodResched.data.appointment?.time === '11:30 AM',
       'Admin appointment reschedule validates slot and updates date/time'
     );
@@ -494,6 +502,213 @@ const run = async () => {
       headers: { Authorization: `Bearer ${superToken}` }
     });
     assert(postLogoutOverview.status === 401, 'Revoked admin session token rejected after logout (HTTP 401)');
+
+    // 14. Additional Admin Endpoints (/dashboard/stats, /health, /doctors/pending, /approve, /reject, /reports, /auth/setup)
+    const freshVerifRes = await invokeApp('POST', '/api/admin/auth/login', {
+      body: { email: superAdminEmail, password: superAdminPass },
+      ip: '10.10.10.22'
+    });
+    const freshAdminToken = freshVerifRes.data?.token;
+
+    const dashStatsRes = await invokeApp('GET', '/api/admin/dashboard/stats', {
+      headers: { Authorization: `Bearer ${freshAdminToken}` }
+    });
+    assert(
+      dashStatsRes.status === 200 &&
+        dashStatsRes.data?.stats?.totalUsers >= 4 &&
+        dashStatsRes.data?.stats?.totalMedicalReports >= 1,
+      'GET /api/admin/dashboard/stats returns full real metrics'
+    );
+
+    const dbHealthRes = await invokeApp('GET', '/api/admin/health', {
+      headers: { Authorization: `Bearer ${freshAdminToken}` }
+    });
+    assert(
+      dbHealthRes.status === 200 &&
+        dbHealthRes.data?.health?.status === 'DISCONNECTED' &&
+        dbHealthRes.data?.health?.storageStats?.status === 'Unavailable',
+      'GET /api/admin/health never reports fake healthy status or invented storage when disconnected'
+    );
+
+    const doc3Reg = await invokeApp('POST', '/api/auth/register/doctor', {
+      body: {
+        name: 'Dr. Pending Review',
+        email: `pending.doc.${rand}@jivexa.in`,
+        password: userPass,
+        phone: '+91 98111 00099',
+        professionalDetails: {
+          specialization: 'Orthopedics',
+          qualifications: 'MBBS, MS',
+          nmcRegistrationNumber: `NMC-PEN-${rand}`,
+          clinicName: 'Ortho Care',
+          clinicAddress: 'Indiranagar, Bengaluru'
+        }
+      }
+    });
+    const doc3Id = doc3Reg.data?.user?.id;
+
+    const pendingQueueRes = await invokeApp('GET', '/api/admin/doctors/pending', {
+      headers: { Authorization: `Bearer ${freshAdminToken}` }
+    });
+    assert(
+      pendingQueueRes.status === 200 && pendingQueueRes.data?.doctors?.some((d) => d.id === doc3Id),
+      'GET /api/admin/doctors/pending returns pending doctor application'
+    );
+
+    const rejectNoReason = await invokeApp('PATCH', `/api/admin/doctors/${doc3Id}/reject`, {
+      headers: { Authorization: `Bearer ${freshAdminToken}` },
+      body: {}
+    });
+    assert(rejectNoReason.status === 400, 'PATCH /api/admin/doctors/:id/reject requires rejection reason (HTTP 400)');
+
+    const approveDoc3 = await invokeApp('PATCH', `/api/admin/doctors/${doc3Id}/approve`, {
+      headers: { Authorization: `Bearer ${freshAdminToken}` },
+      body: { notes: 'Verified credentials via KMC portal' }
+    });
+    assert(approveDoc3.status === 200 && approveDoc3.data?.doctor?.verificationStatus === 'APPROVED', 'PATCH /api/admin/doctors/:id/approve updates doctor to APPROVED');
+
+    const reportsMetaRes = await invokeApp('GET', '/api/admin/reports', {
+      headers: { Authorization: `Bearer ${freshAdminToken}` }
+    });
+    const reportsMetaRaw = JSON.stringify(reportsMetaRes.data || {});
+    assert(
+      reportsMetaRes.status === 200 &&
+        reportsMetaRes.data?.reports?.length >= 1 &&
+        !reportsMetaRaw.includes('CONFIDENTIAL_RAW_LAB_TEXT_SHOULD_NOT_LEAK_TO_ADMIN'),
+      'GET /api/admin/reports returns report metadata only without leaking private summaries'
+    );
+
+    const setupClosedRes = await invokeApp('POST', '/api/admin/auth/setup', {
+      headers: { 'x-admin-setup-key': 'any-key' },
+      body: { email: `rogue.admin.${rand}@jivexa.in`, password: 'RoguePassword@123' }
+    });
+    assert(setupClosedRes.status === 403, 'POST /api/admin/auth/setup stays closed when Admin already exists (HTTP 403)');
+
+    // 15. Database Reset Safety Guard Verification (never runs destructive reset without match + backup)
+    const { verifyBackupFile, executeConfirmedReset } = require('./scripts/backup-and-reset-db');
+    let abortedSafely = false;
+    try {
+      await executeConfirmedReset({ confirmDb: 'wrong_db', backupFilePath: '/nonexistent.json' });
+    } catch {
+      abortedSafely = true;
+    }
+    const badBackupCheck = verifyBackupFile('/nonexistent.json', 'test');
+    assert(abortedSafely && !badBackupCheck.valid, 'Database reset strictly aborts unless target DB confirmation and verified backup match');
+
+    // 16. Selective Patient & Doctor Clean Reset Safety & Relationship Verification
+    const {
+      buildSelectiveCleanupPlan,
+      verifySelectiveBackupFile,
+      executeSelectiveCleanReset
+    } = require('./scripts/clean-reset-patients-doctors');
+
+    let selectiveAborted = false;
+    try {
+      await executeSelectiveCleanReset({ confirmDb: 'wrong_db', backupFilePath: '/nonexistent.json' });
+    } catch {
+      selectiveAborted = true;
+    }
+    assert(selectiveAborted, 'Selective clean reset aborts cleanly on wrong confirmation or missing backup');
+
+    const mockCollectionsData = {
+      users: [
+        { _id: 'adm_1', role: 'ADMIN', email: 'super@jivexa.in' },
+        { _id: 'phr_1', role: 'PHARMACY', email: 'pharm@jivexa.in' },
+        { _id: 'amb_1', role: 'AMBULANCE_PARTNER', email: 'amb@jivexa.in' },
+        { _id: 'pat_u1', role: 'PATIENT', roleId: 'PAT-1', healthId: 'HID-1', email: 'p1@test.in' },
+        { _id: 'doc_u1', role: 'DOCTOR', roleId: 'DOC-1', email: 'd1@test.in' }
+      ],
+      patients: [{ _id: 'pat_p1', userId: 'pat_u1', patientId: 'PAT-1', healthId: 'HID-1' }],
+      doctors: [{ _id: 'doc_p1', userId: 'doc_u1', doctorId: 'DOC-1' }],
+      appointments: [{ _id: 'apt_1', patientId: 'pat_u1', doctorId: 'doc_u1' }],
+      healthids: [
+        { _id: 'hid_pat', userId: 'pat_u1', healthId: 'HID-1' },
+        { _id: 'hid_orp', userId: 'deleted_pat_99', healthId: 'HID-99' },
+        { _id: 'hid_adm', userId: 'adm_1', healthId: 'HID-ADM' }
+      ],
+      medicalreports: [
+        { _id: 'rep_1', patientId: 'pat_u1' },
+        { _id: 'rep_spoof', patientId: 'attacker_pat_123' }
+      ],
+      prescriptions: [{ _id: 'rx_1', patientId: 'pat_u1', doctorId: 'doc_u1' }],
+      conversations: [
+        { _id: 'conv_pat', userId: 'pat_u1' },
+        { _id: 'conv_adm', userId: 'adm_1' }
+      ],
+      aidailyusages: [
+        { _id: 'ai_pat', userId: 'pat_u1', dateKey: '2026-11-29' },
+        { _id: 'ai_adm', userId: 'adm_1', dateKey: '2026-11-29' }
+      ],
+      sessions: [
+        { _id: 'sess_pat', userId: 'pat_u1' },
+        { _id: 'sess_adm', userId: 'adm_1' }
+      ],
+      supporttickets: [
+        { _id: 'tkt_pat', userId: 'pat_u1', userRole: 'PATIENT' },
+        { _id: 'tkt_adm', userId: 'adm_1', userRole: 'ADMIN' }
+      ],
+      platformnotifications: [
+        { _id: 'notif_sys', targetAudience: 'ALL', targetUserId: '' },
+        { _id: 'notif_usr', targetAudience: 'USER', targetUserId: 'pat_u1' }
+      ],
+      auditlogs: [
+        { _id: 'aud_adm', actorId: 'adm_1', actorRole: 'ADMIN' },
+        { _id: 'aud_unk', actorId: 'bad@example.com', actorRole: 'UNKNOWN' },
+        { _id: 'aud_pat', actorId: 'pat_u1', actorRole: 'PATIENT' }
+      ],
+      systemsettings: [{ _id: 'global_platform_settings', maintenanceMode: false }]
+    };
+
+    const matchesFilter = (doc, filter) => {
+      if (!filter) return false;
+      if (filter.$and) return filter.$and.every((sub) => matchesFilter(doc, sub));
+      if (filter.$or) return filter.$or.some((sub) => matchesFilter(doc, sub));
+      return Object.entries(filter).every(([k, cond]) => {
+        const val = doc[k];
+        if (cond && typeof cond === 'object' && !Array.isArray(cond)) {
+          if ('$in' in cond) return cond.$in.includes(val);
+          if ('$nin' in cond) return !cond.$nin.includes(val);
+          if ('$ne' in cond) return val !== cond.$ne;
+        }
+        return val === cond;
+      });
+    };
+
+    const mockDb = {
+      collection: (name) => ({
+        find: () => ({ toArray: async () => mockCollectionsData[name] || [] }),
+        countDocuments: async (filter) => {
+          const rows = mockCollectionsData[name] || [];
+          if (!filter) return rows.length;
+          return rows.filter((r) => matchesFilter(r, filter)).length;
+        }
+      })
+    };
+
+    const mockPlan = await buildSelectiveCleanupPlan(mockDb, Object.keys(mockCollectionsData));
+    const planMap = Object.fromEntries(mockPlan.collectionPlans.map((c) => [c.collection, c]));
+    assert(
+      planMap.users.proposedDeleteCount === 2 &&
+        planMap.users.proposedPreserveCount === 3 &&
+        planMap.patients.proposedDeleteCount === 1 &&
+        planMap.doctors.proposedDeleteCount === 1 &&
+        planMap.healthids.proposedDeleteCount === 2 &&
+        planMap.healthids.proposedPreserveCount === 1 &&
+        planMap.medicalreports.proposedDeleteCount === 2 &&
+        planMap.sessions.proposedDeleteCount === 1 &&
+        planMap.sessions.proposedPreserveCount === 1 &&
+        planMap.platformnotifications.proposedDeleteCount === 1 &&
+        planMap.platformnotifications.proposedPreserveCount === 1 &&
+        planMap.auditlogs.proposedDeleteCount === 1 &&
+        planMap.auditlogs.proposedPreserveCount === 2 &&
+        planMap.systemsettings.proposedDeleteCount === 0 &&
+        planMap.systemsettings.proposedPreserveCount === 1,
+      'Selective clean-reset plan deletes active & orphaned Patient/Doctor/test records while preserving Admin, Pharmacy, Ambulance, SystemSettings, system announcements & Admin security logs'
+    );
+    assert(
+      verifySelectiveBackupFile('/nonexistent.json', 'test').valid === false,
+      'Selective backup verifier rejects missing/unreadable backups'
+    );
 
   } finally {
     if (fs.existsSync(localDbPath)) fs.unlinkSync(localDbPath);

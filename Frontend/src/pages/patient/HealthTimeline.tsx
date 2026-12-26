@@ -23,6 +23,7 @@ export const PatientHealthTimeline: React.FC = () => {
   const { user } = useAuth();
   const { appointments, healthRecords, prescriptions, orders, medicalReports, patientProfile } = useHealthData();
   const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'appointment' | 'record' | 'prescription' | 'order'>('all');
 
   // Format date using user's local timezone and browser locale
   const formatTimelineDate = (dateString: string): string => {
@@ -173,60 +174,71 @@ export const PatientHealthTimeline: React.FC = () => {
     return sortOrder === 'desc' ? dateB - dateA : dateA - dateB;
   });
 
+  const filteredEvents = sortedEvents.filter((evt) => {
+    if (typeFilter === 'all') return true;
+    return evt.type === typeFilter;
+  });
+
+  const typeCounts = {
+    all: sortedEvents.length,
+    appointment: sortedEvents.filter((e) => e.type === 'appointment').length,
+    record: sortedEvents.filter((e) => e.type === 'record').length,
+    prescription: sortedEvents.filter((e) => e.type === 'prescription').length,
+    order: sortedEvents.filter((e) => e.type === 'order').length
+  };
+
+  const TYPE_LABELS: Record<TimelineEvent['type'], string> = {
+    account: 'Account',
+    appointment: 'Consultation',
+    record: 'Document / Lab',
+    prescription: 'Prescription',
+    order: 'Pharmacy Order'
+  };
+
   return (
-    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '28px' }}>
+    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '20px' }} className="animate-fade-in">
       
       {/* CLINICAL TIMELINE HERO BANNER */}
-      <div style={{
-        backgroundColor: '#ffffff',
-        border: '1px solid #e2e8f0',
-        borderRadius: '18px',
-        padding: '28px 32px',
-        boxShadow: '0 2px 8px -2px rgba(15, 23, 42, 0.05)',
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: '24px',
-        position: 'relative',
-        overflow: 'hidden'
-      }}>
-        {/* Subtle accent bar on the top edge */}
-        <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '3px', background: 'linear-gradient(90deg, #059669 0%, #0d9488 50%, #10b981 100%)' }} />
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
+      <div
+        className="saas-card gold-hairline-top"
+        style={{
+          borderRadius: '18px',
+          padding: '24px 28px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '20px',
+          position: 'relative',
+          overflow: 'hidden'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '18px' }}>
           <div style={{
-            width: '56px',
-            height: '56px',
+            width: '54px',
+            height: '54px',
             borderRadius: '14px',
             backgroundColor: 'var(--primary-light)',
+            border: '1px solid var(--gold-border)',
             color: 'var(--primary)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             flexShrink: 0
           }}>
-            <Activity size={28} />
+            <Activity size={26} />
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
               <h1 style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--text-main)', margin: 0, letterSpacing: '-0.02em' }}>
                 My Medical Health Timeline
               </h1>
-              <span style={{ 
-                backgroundColor: '#ecfdf5', 
-                border: '1px solid #a7f3d0',
-                fontSize: '0.72rem', 
-                fontWeight: 700, 
-                padding: '3px 10px', 
-                borderRadius: '20px', 
-                color: '#047857' 
-              }}>
+              <span className="gold-accent-pill" style={{ fontSize: '0.7rem' }}>
                 Chronological Vault
               </span>
             </div>
             <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginTop: '6px', marginBottom: 0 }}>
-              A comprehensive chronological audit log of your consultations, report uploads, and prescription orders.
+              A verified chronological audit trail of your consultations, diagnostic reports, prescriptions, and orders.
             </p>
           </div>
         </div>
@@ -234,69 +246,117 @@ export const PatientHealthTimeline: React.FC = () => {
         <Button
           variant="outline"
           onClick={() => setSortOrder(sortOrder === 'desc' ? 'asc' : 'desc')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            borderRadius: '12px',
-            padding: '10px 18px',
-            fontSize: '0.86rem',
-            fontWeight: 700
-          }}
         >
           {sortOrder === 'desc' ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
           Sort: {sortOrder === 'desc' ? 'Newest First' : 'Oldest First'}
         </Button>
       </div>
 
-      <div style={{ position: 'relative', paddingLeft: '32px', display: 'flex', flexDirection: 'column', gap: '32px' }}>
-        <div style={{
-          position: 'absolute',
-          left: '15px',
-          top: '12px',
-          bottom: '12px',
-          width: '2px',
-          backgroundColor: 'var(--border)'
-        }} />
-
-        {sortedEvents.map((evt) => (
-          <div key={evt.id} style={{ position: 'relative', animation: 'fadeIn 0.3s ease' }}>
-            
-            <div style={{
-              position: 'absolute',
-              left: '-32px',
-              top: '4px',
-              width: '32px',
-              height: '32px',
-              borderRadius: '50%',
-              backgroundColor: evt.bgColor,
-              color: evt.color,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              border: '2px solid white',
-              boxShadow: 'var(--shadow-sm)',
-              transform: 'translateX(-50%)',
-              zIndex: 10
-            }}>
-              {evt.icon}
-            </div>
-
-            <Card style={{ padding: '16px 20px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '16px', marginBottom: '8px' }} className="flex-col-mobile">
-                <h4 style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-main)' }}>{evt.title}</h4>
-                <span style={{ fontSize: '0.78rem', color: 'var(--text-light)', fontWeight: 600 }}>
-                  {formatTimelineDate(evt.date)}
-                </span>
-              </div>
-              <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', lineHeight: '1.6' }}>
-                {evt.description}
-              </p>
-            </Card>
-
-          </div>
-        ))}
+      {/* FILTER BAR */}
+      <div className="saas-card" style={{ borderRadius: '16px', padding: '14px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+        <div className="tab-pill-group" style={{ flexWrap: 'wrap' }}>
+          {(
+            [
+              { id: 'all', label: 'All Activity' },
+              { id: 'appointment', label: 'Consultations' },
+              { id: 'record', label: 'Documents & Labs' },
+              { id: 'prescription', label: 'Prescriptions' },
+              { id: 'order', label: 'Pharmacy Orders' }
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              className={`tab-pill-btn ${typeFilter === tab.id ? 'active' : ''}`}
+              onClick={() => setTypeFilter(tab.id)}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+            >
+              <span>{tab.label}</span>
+              <span className="tabular-nums" style={{ fontSize: '0.72rem', opacity: 0.8 }}>
+                ({typeCounts[tab.id]})
+              </span>
+            </button>
+          ))}
+        </div>
+        <span className="tabular-nums" style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+          Showing {filteredEvents.length} {filteredEvents.length === 1 ? 'event' : 'events'}
+        </span>
       </div>
+
+      {filteredEvents.length === 0 ? (
+        <Card style={{ padding: '56px 24px', textAlign: 'center', borderRadius: '18px' }}>
+          <div style={{ width: '64px', height: '64px', borderRadius: '16px', backgroundColor: 'var(--primary-light)', color: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 14px auto' }}>
+            <Activity size={28} />
+          </div>
+          <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>
+            No timeline events in this category
+          </h3>
+          <p style={{ fontSize: '0.86rem', color: 'var(--text-muted)', marginTop: '6px', marginBottom: 0 }}>
+            Events appear automatically when you book consultations, upload health records, or analyze diagnostic reports.
+          </p>
+        </Card>
+      ) : (
+        <div style={{ position: 'relative', paddingLeft: '36px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          <div style={{
+            position: 'absolute',
+            left: '16px',
+            top: '16px',
+            bottom: '16px',
+            width: '2px',
+            backgroundColor: 'var(--border)'
+          }} />
+
+          {filteredEvents.map((evt) => (
+            <div key={evt.id} style={{ position: 'relative', animation: 'fadeIn 0.25s ease' }}>
+              <div style={{
+                position: 'absolute',
+                left: '-20px',
+                top: '14px',
+                width: '32px',
+                height: '32px',
+                borderRadius: '50%',
+                backgroundColor: evt.bgColor,
+                color: evt.color,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                border: '2px solid var(--surface)',
+                boxShadow: 'var(--shadow-sm)',
+                transform: 'translateX(-50%)',
+                zIndex: 10
+              }}>
+                {evt.icon}
+              </div>
+
+              <Card hoverable style={{ padding: '18px 22px', borderRadius: '16px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '8px', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <span style={{
+                      fontSize: '0.68rem',
+                      fontWeight: 800,
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.04em',
+                      padding: '3px 9px',
+                      borderRadius: '9999px',
+                      backgroundColor: evt.bgColor,
+                      color: evt.color
+                    }}>
+                      {TYPE_LABELS[evt.type]}
+                    </span>
+                    <h4 style={{ fontSize: '0.96rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>{evt.title}</h4>
+                  </div>
+                  <span className="tabular-nums" style={{ fontSize: '0.78rem', color: 'var(--text-light)', fontWeight: 600 }}>
+                    {formatTimelineDate(evt.date)}
+                  </span>
+                </div>
+                <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', lineHeight: '1.6', margin: 0 }}>
+                  {evt.description}
+                </p>
+              </Card>
+            </div>
+          ))}
+        </div>
+      )}
 
     </div>
   );

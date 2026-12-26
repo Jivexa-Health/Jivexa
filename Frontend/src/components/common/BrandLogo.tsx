@@ -76,7 +76,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
           Jivexa{' '}
           <span
             style={{
-              color: variant === 'light' ? '#38bdf8' : 'var(--primary)',
+              color: variant === 'light' ? '#5eead4' : 'var(--primary)',
               fontWeight: 600,
             }}
           >

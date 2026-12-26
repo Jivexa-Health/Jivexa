@@ -38,6 +38,7 @@ export const PatientAppointments: React.FC = () => {
   const [consentIds, setConsentIds] = useState<string[]>([]);
   const [isSavingConsent, setIsSavingConsent] = useState(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<Appointment | null>(null);
   const [toastMsg, setToastMsg] = useState('');
 
   useEffect(() => {
@@ -61,18 +62,21 @@ export const PatientAppointments: React.FC = () => {
     setConsentIds(Array.isArray(appt.sharedReportIds) ? appt.sharedReportIds : []);
   };
 
-  const handleCancelClick = async (appt: Appointment) => {
-    if (!window.confirm(`Cancel your ${appt.status.toLowerCase()} appointment with ${appt.doctorName} on ${appt.date} at ${appt.time}?`)) {
-      return;
-    }
-    setCancellingId(appt.id);
-    const res = await cancelAppointment(appt.id);
+  const handleCancelClick = (appt: Appointment) => {
+    setCancelTarget(appt);
+  };
+
+  const confirmCancelAppointment = async () => {
+    if (!cancelTarget) return;
+    setCancellingId(cancelTarget.id);
+    const res = await cancelAppointment(cancelTarget.id);
     setCancellingId(null);
     if (res.success) {
       setToastMsg('Appointment cancelled successfully.');
-      if (selectedAppt?.id === appt.id) {
+      if (selectedAppt?.id === cancelTarget.id) {
         setSelectedAppt(null);
       }
+      setCancelTarget(null);
     } else {
       setToastMsg(`Error: ${res.error || 'Could not cancel appointment.'}`);
     }
@@ -93,44 +97,41 @@ export const PatientAppointments: React.FC = () => {
   };
 
   return (
-    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '24px' }}>
+    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '24px' }} className="animate-fade-in">
       {/* HEADER */}
       <div
+        className="saas-card gold-hairline-top"
         style={{
-          background: 'linear-gradient(135deg, #0f766e 0%, #0d9488 50%, #10b981 100%)',
-          borderRadius: '20px',
-          padding: '28px 32px',
-          color: 'white',
-          boxShadow: '0 10px 26px -8px rgba(15, 118, 110, 0.35)',
+          padding: '24px 28px',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: '20px'
+          gap: '18px'
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '18px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
           <div
             style={{
-              width: '58px',
-              height: '58px',
-              borderRadius: '16px',
-              backgroundColor: 'rgba(255, 255, 255, 0.2)',
-              border: '1px solid rgba(255, 255, 255, 0.35)',
+              width: '54px',
+              height: '54px',
+              borderRadius: '14px',
+              backgroundColor: 'var(--primary-light)',
+              border: '1px solid var(--gold-border)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: 'white',
+              color: 'var(--primary)',
               flexShrink: 0
             }}
           >
-            <Calendar size={28} />
+            <Calendar size={26} />
           </div>
           <div>
-            <h1 style={{ fontSize: '1.5rem', fontWeight: 800, color: 'white', margin: 0 }}>
+            <h1 style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>
               My Appointments
             </h1>
-            <p style={{ opacity: 0.92, fontSize: '0.88rem', marginTop: '4px', marginBottom: 0 }}>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.86rem', marginTop: '4px', marginBottom: 0 }}>
               Track upcoming consultations, doctor confirmations, past visits, and report sharing consent.
             </p>
           </div>
@@ -143,26 +144,11 @@ export const PatientAppointments: React.FC = () => {
               setIsRefreshing(true);
               refreshAppointments().finally(() => setIsRefreshing(false));
             }}
-            style={{
-              backgroundColor: 'rgba(255, 255, 255, 0.16)',
-              color: 'white',
-              border: '1px solid rgba(255, 255, 255, 0.35)',
-              borderRadius: '12px',
-              fontWeight: 700
-            }}
           >
             <RefreshCw size={15} className={isRefreshing ? 'animate-spin' : ''} />
             Refresh
           </Button>
-          <Button
-            onClick={() => navigate('/patient/doctors')}
-            style={{
-              backgroundColor: 'white',
-              color: '#0f766e',
-              borderRadius: '12px',
-              fontWeight: 800
-            }}
-          >
+          <Button onClick={() => navigate('/patient/doctors')}>
             <Search size={16} />
             Find a Doctor
           </Button>
@@ -170,34 +156,16 @@ export const PatientAppointments: React.FC = () => {
       </div>
 
       {/* TABS */}
-      <div style={{ display: 'flex', borderBottom: '2px solid var(--border)', gap: '24px' }}>
+      <div className="tab-pill-group">
         <button
           onClick={() => setActiveTab('Upcoming')}
-          style={{
-            padding: '12px 6px',
-            background: 'transparent',
-            border: 'none',
-            borderBottom: activeTab === 'Upcoming' ? '3px solid var(--primary)' : '3px solid transparent',
-            color: activeTab === 'Upcoming' ? 'var(--primary)' : 'var(--text-muted)',
-            fontWeight: 800,
-            fontSize: '0.94rem',
-            cursor: 'pointer'
-          }}
+          className={`tab-pill-btn ${activeTab === 'Upcoming' ? 'active' : ''}`}
         >
           Upcoming ({patientAppts.filter((a) => upcomingStatuses.includes(a.status)).length})
         </button>
         <button
           onClick={() => setActiveTab('Previous')}
-          style={{
-            padding: '12px 6px',
-            background: 'transparent',
-            border: 'none',
-            borderBottom: activeTab === 'Previous' ? '3px solid var(--primary)' : '3px solid transparent',
-            color: activeTab === 'Previous' ? 'var(--primary)' : 'var(--text-muted)',
-            fontWeight: 800,
-            fontSize: '0.94rem',
-            cursor: 'pointer'
-          }}
+          className={`tab-pill-btn ${activeTab === 'Previous' ? 'active' : ''}`}
         >
           Previous & Cancelled ({patientAppts.filter((a) => previousStatuses.includes(a.status)).length})
         </button>
@@ -249,7 +217,7 @@ export const PatientAppointments: React.FC = () => {
                       {appt.doctorName.replace(/^Dr\.?\s*/i, '').charAt(0).toUpperCase() || 'D'}
                     </div>
                     <div>
-                      <h3 style={{ fontSize: '1.08rem', fontWeight: 800, margin: 0, color: 'var(--text-dark)' }}>
+                      <h3 style={{ fontSize: '1.08rem', fontWeight: 800, margin: 0, color: 'var(--text-main)' }}>
                         {appt.doctorName}
                       </h3>
                       <span style={{ fontSize: '0.84rem', color: 'var(--primary)', fontWeight: 700 }}>
@@ -279,9 +247,9 @@ export const PatientAppointments: React.FC = () => {
                     display: 'grid',
                     gridTemplateColumns: 'repeat(3, 1fr)',
                     gap: '12px',
-                    backgroundColor: '#f8fafc',
+                    backgroundColor: 'var(--surface-raised)',
                     padding: '14px 16px',
-                    borderRadius: '14px',
+                    borderRadius: '12px',
                     border: '1px solid var(--border)',
                     marginTop: '16px',
                     fontSize: '0.85rem'
@@ -360,13 +328,13 @@ export const PatientAppointments: React.FC = () => {
       >
         {selectedAppt && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', backgroundColor: '#f8fafc', padding: '14px', borderRadius: '12px', border: '1px solid var(--border)', fontSize: '0.85rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', backgroundColor: 'var(--surface-raised)', padding: '14px', borderRadius: '12px', border: '1px solid var(--border)', fontSize: '0.85rem' }} className="grid-2-mobile">
               <div><span style={{ color: 'var(--text-light)' }}>Doctor</span><br /><strong>{selectedAppt.doctorName}</strong></div>
               <div><span style={{ color: 'var(--text-light)' }}>Specialization</span><br /><strong>{selectedAppt.doctorSpecialty}</strong></div>
-              <div><span style={{ color: 'var(--text-light)' }}>Date & Slot</span><br /><strong>{selectedAppt.date} • {selectedAppt.time}</strong></div>
+              <div><span style={{ color: 'var(--text-light)' }}>Date & Slot</span><br /><strong className="tabular-nums">{selectedAppt.date} • {selectedAppt.time}</strong></div>
               <div><span style={{ color: 'var(--text-light)' }}>Status</span><br /><strong>{selectedAppt.status}</strong></div>
               <div><span style={{ color: 'var(--text-light)' }}>Clinic</span><br /><strong>{selectedAppt.clinicName || 'Verified Clinic'}</strong></div>
-              <div><span style={{ color: 'var(--text-light)' }}>Fee</span><br /><strong>₹{selectedAppt.consultationFee ?? 0}</strong></div>
+              <div><span style={{ color: 'var(--text-light)' }}>Fee</span><br /><strong className="tabular-nums">₹{selectedAppt.consultationFee ?? 0}</strong></div>
             </div>
 
             {(selectedAppt.reason || selectedAppt.notes) && (
@@ -377,10 +345,10 @@ export const PatientAppointments: React.FC = () => {
             )}
 
             {/* Consent-Based Report Sharing Control */}
-            <div style={{ border: '1px solid var(--border)', borderRadius: '12px', padding: '14px', backgroundColor: '#f0fdfa' }}>
+            <div style={{ border: '1px solid var(--border-brand)', borderRadius: '12px', padding: '14px', backgroundColor: 'var(--primary-light)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
                 <ShieldCheck size={16} style={{ color: 'var(--primary)' }} />
-                <strong style={{ fontSize: '0.88rem', color: '#0f766e' }}>Shared Medical Reports Consent</strong>
+                <strong style={{ fontSize: '0.88rem', color: 'var(--primary-dark)' }}>Shared Medical Reports Consent</strong>
               </div>
               <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: '0 0 10px 0' }}>
                 Choose which medical reports {selectedAppt.doctorName} is authorized to view for this consultation:
@@ -402,11 +370,13 @@ export const PatientAppointments: React.FC = () => {
                           alignItems: 'center',
                           gap: '8px',
                           padding: '8px 10px',
-                          backgroundColor: 'white',
+                          backgroundColor: 'var(--surface)',
                           borderRadius: '8px',
-                          border: '1px solid var(--border)',
+                          border: '1px solid',
+                          borderColor: checked ? 'var(--primary)' : 'var(--border)',
+                          cursor: 'pointer',
                           fontSize: '0.82rem',
-                          cursor: 'pointer'
+                          color: 'var(--text-main)'
                         }}
                       >
                         <input
@@ -449,6 +419,27 @@ export const PatientAppointments: React.FC = () => {
             </div>
           </div>
         )}
+      </Modal>
+
+      {/* CANCEL APPOINTMENT CONFIRMATION MODAL */}
+      <Modal
+        isOpen={Boolean(cancelTarget)}
+        onClose={() => setCancelTarget(null)}
+        title="Cancel Appointment"
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', lineHeight: '1.6', margin: 0 }}>
+            Cancel your <strong style={{ color: 'var(--text-main)' }}>{cancelTarget?.status.toLowerCase()}</strong> appointment with <strong style={{ color: 'var(--text-main)' }}>{cancelTarget?.doctorName}</strong> on <span className="tabular-nums">{cancelTarget?.date}</span> at <span className="tabular-nums">{cancelTarget?.time}</span>?
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+            <Button type="button" variant="outline" onClick={() => setCancelTarget(null)}>
+              Keep Appointment
+            </Button>
+            <Button type="button" variant="danger" isLoading={Boolean(cancelTarget && cancellingId === cancelTarget.id)} onClick={confirmCancelAppointment}>
+              Confirm Cancellation
+            </Button>
+          </div>
+        </div>
       </Modal>
 
       {toastMsg && <Toast message={toastMsg} onClose={() => setToastMsg('')} />}

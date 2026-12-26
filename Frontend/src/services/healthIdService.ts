@@ -1,22 +1,26 @@
 import { getBackendUrl } from './nodeAuthService';
 
 const getBackendUrls = (): string[] => {
-  const primaryUrl = getBackendUrl();
-  const urls: string[] = [primaryUrl];
-
-  if (typeof localStorage !== 'undefined' && localStorage.getItem('jivexa_backend_url')) {
-    const local = localStorage.getItem('jivexa_backend_url')!.replace(/\/$/, '');
-    if (!urls.includes(local)) urls.push(local);
-  }
-
   const isLocalDev =
     typeof window !== 'undefined' &&
     (window.location.hostname === 'localhost' ||
       window.location.hostname === '127.0.0.1' ||
       window.location.hostname === '0.0.0.0');
 
+  const primaryUrl = getBackendUrl();
+  const urls: string[] = [primaryUrl];
+
+  if (typeof localStorage !== 'undefined' && localStorage.getItem('jivexa_backend_url')) {
+    const local = localStorage.getItem('jivexa_backend_url')!.replace(/\/$/, '');
+    const isStoredLocal =
+      local.includes('localhost') || local.includes('127.0.0.1') || local.includes('0.0.0.0');
+    if (isLocalDev || !isStoredLocal) {
+      if (!urls.includes(local)) urls.push(local);
+    }
+  }
+
   const defaults = isLocalDev
-    ? ['http://localhost:4000', 'http://127.0.0.1:4000', 'https://jivexa-main.onrender.com']
+    ? ['http://127.0.0.1:4000', 'http://localhost:4000', '']
     : ['https://jivexa-main.onrender.com'];
 
   for (const d of defaults) {
