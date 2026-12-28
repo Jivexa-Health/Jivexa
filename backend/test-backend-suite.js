@@ -154,7 +154,12 @@ const runTests = async () => {
           body: JSON.stringify(testUser)
         });
         const body = await res.json();
-        const pass = res.status === 409 && body.success === false && body.error === 'An account with this email already exists.';
+        const pass =
+          res.status === 409 &&
+          body.success === false &&
+          (body.code === 'EMAIL_ALREADY_REGISTERED' ||
+            String(body.error || '').toLowerCase().includes('already registered') ||
+            String(body.error || '').toLowerCase().includes('already exists'));
         console.log(`[TEST 3] Duplicate Signup -> Status: ${res.status} | Error: "${body.error}" | Pass: ${pass}`);
         testResults.push({ name: 'Duplicate Signup (409)', pass, status: res.status });
       }

@@ -13,6 +13,8 @@
 
 const PRIMARY_GEMINI_MODEL = 'gemini-2.5-flash';
 const FALLBACK_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+const REPORT_PRIMARY_MODEL = 'gemini-3.5-flash-lite';
+const REPORT_FALLBACK_MODEL = 'gemini-3.1-flash-lite';
 const FRIENDLY_AI_UNAVAILABLE_MESSAGE =
   "We're experiencing a temporary issue with our AI service. Please try again in a little while.";
 
@@ -199,6 +201,58 @@ const resolveFallbackModels = (configuredPrimaryModel) => {
   return [primary, FALLBACK_GEMINI_MODEL];
 };
 
+const normalizeReportModel = (modelName) => {
+  const raw = String(modelName || '').trim();
+  if (!raw || /^gemini-(?:1\.5|2\.0|2\.5)-flash$/i.test(raw)) {
+    return REPORT_PRIMARY_MODEL;
+  }
+  return raw;
+};
+
+const resolveReportFallbackModels = (configuredPrimaryModel, configuredFallbackModel = REPORT_FALLBACK_MODEL) => {
+  const primary = normalizeReportModel(configuredPrimaryModel || REPORT_PRIMARY_MODEL);
+  const fallback = String(configuredFallbackModel || REPORT_FALLBACK_MODEL).trim() || REPORT_FALLBACK_MODEL;
+  const chain = [primary];
+  if (!chain.includes(fallback)) chain.push(fallback);
+  if (!chain.includes(REPORT_PRIMARY_MODEL)) chain.push(REPORT_PRIMARY_MODEL);
+  return chain;
+};
+
+const isReportFallbackEligibleError = (err) => {
+  if (!err) return false;
+  if (isQuotaOrRateLimitError(err)) return true;
+
+  const status = extractErrorStatus(err);
+  const msg = String(err.message || '').toLowerCase();
+  const code = String(err.code || '').toUpperCase();
+
+  // Never fallback on auth / invalid key / bad request input
+  if (
+    status === 400 ||
+    status === 401 ||
+    status === 403 ||
+    msg.includes('api key not valid') ||
+    msg.includes('api_key_invalid') ||
+    msg.includes('permission_denied') ||
+    code === 'AI_NOT_CONFIGURED' ||
+    code === 'AI_INVALID_KEY'
+  ) {
+    return false;
+  }
+
+  return (
+    status === 404 ||
+    status === 503 ||
+    status === 504 ||
+    code === 'INVALID_AI_RESPONSE' ||
+    msg.includes('high demand') ||
+    msg.includes('not found') ||
+    msg.includes('not supported') ||
+    msg.includes('invalid json') ||
+    msg.includes('timed out')
+  );
+};
+
 /**
  * Executes an AI model request with bounded same-model transient retries and
  * at most ONE silent quota fallback from primary model to gemini-3.5-flash-lite.
@@ -318,15 +372,126 @@ const executeWithGeminiQuotaFallback = async ({
   throw lastError || new Error('Gemini execution failed');
 };
 
+const executeReportWithGeminiFallback = async ({
+  feature = 'report_analyzer',
+  configuredPrimaryModel = REPORT_PRIMARY_MODEL,
+  configuredFallbackModel = REPORT_FALLBACK_MODEL,
+  executeAttempt,
+  maxTransientRetries = 1
+}) => {
+  if (typeof executeAttempt !== 'function') {
+    throw new Error('executeAttempt callback is required');
+  }
+
+  const modelsToTry = resolveReportFallbackModels(configuredPrimaryModel, configuredFallbackModel);
+  const primaryModel = modelsToTry[0];
+  let lastError = null;
+  fallbackTelemetry.totalExecutions++;
+  const execStart = Date.now();
+
+  for (let modelIdx = 0; modelIdx < modelsToTry.length; modelIdx++) {
+    const activeModel = modelsToTry[modelIdx];
+    const isFallbackAttempt = modelIdx > 0;
+
+    for (let retry = 0; retry <= maxTransientRetries; retry++) {
+      try {
+        if (retry > 0) {
+          await new Promise((r) => setTimeout(r, retry * 400));
+        }
+
+        const result = await executeAttempt(activeModel, {
+          isFallbackAttempt,
+          retryAttempt: retry
+        });
+
+        recordLatencySample(Date.now() - execStart);
+        fallbackTelemetry.lastModelUsed = activeModel;
+        if (isFallbackAttempt) {
+          fallbackTelemetry.fallbackSuccesses++;
+          console.info(
+            `[JIVEXA Gemini Fallback] feature=${feature} primaryModel=${primaryModel} usedModel=${activeModel} fallbackUsed=true status=success`
+          );
+        } else {
+          fallbackTelemetry.primarySuccesses++;
+        }
+
+        return {
+          result,
+          modelUsed: activeModel,
+          primaryModel,
+          fallbackUsed: isFallbackAttempt,
+          fallbackReason: isFallbackAttempt ? (extractErrorStatus(lastError) === 429 ? 'QUOTA_OR_RATE_LIMIT' : 'MODEL_UNAVAILABLE_OR_INVALID_OUTPUT') : null,
+          metadata: {
+            modelUsed: activeModel,
+            primaryModel,
+            fallbackUsed: isFallbackAttempt,
+            fallbackReason: isFallbackAttempt ? 'FALLBACK_ACTIVATED' : null
+          }
+        };
+      } catch (err) {
+        lastError = err;
+        if (isTransientSameModelError(err) && retry < maxTransientRetries) {
+          console.warn(
+            `[JIVEXA Gemini Retry] feature=${feature} model=${activeModel} attempt=${retry + 1}/${maxTransientRetries + 1} err=${sanitizeApiErrorMessage(err)}`
+          );
+          continue;
+        }
+        break;
+      }
+    }
+
+    const canSwitchToFallback =
+      modelIdx + 1 < modelsToTry.length &&
+      isReportFallbackEligibleError(lastError);
+
+    if (canSwitchToFallback) {
+      const nextFallbackModel = modelsToTry[modelIdx + 1];
+      const errStatus = extractErrorStatus(lastError) || 'ERR';
+      const isQuota = isQuotaOrRateLimitError(lastError);
+      if (isQuota) {
+        fallbackTelemetry.quotaErrors++;
+        fallbackTelemetry.lastQuotaErrorAt = new Date().toISOString();
+      }
+      fallbackTelemetry.fallbackActivations++;
+      fallbackTelemetry.lastFallbackAt = new Date().toISOString();
+      recordTelemetryError(feature, activeModel, isQuota ? 'QUOTA_OR_RATE_LIMIT' : 'MODEL_FALLBACK', lastError);
+      console.warn(
+        `[JIVEXA Gemini Fallback] feature=${feature} primaryModel=${primaryModel} status=${errStatus} action=switching_to_fallback fallbackModel=${nextFallbackModel}`
+      );
+      continue;
+    }
+
+    if (lastError) {
+      if (isQuotaOrRateLimitError(lastError)) {
+        fallbackTelemetry.quotaErrors++;
+        fallbackTelemetry.lastQuotaErrorAt = new Date().toISOString();
+        recordTelemetryError(feature, activeModel, 'ALL_MODELS_QUOTA_EXHAUSTED', lastError);
+      } else {
+        fallbackTelemetry.nonQuotaErrors++;
+        recordTelemetryError(feature, activeModel, 'API_OR_NETWORK_ERROR', lastError);
+      }
+    }
+    break;
+  }
+
+  throw lastError || new Error('Gemini report execution failed');
+};
+
 module.exports = {
   PRIMARY_GEMINI_MODEL,
   FALLBACK_GEMINI_MODEL,
+  REPORT_PRIMARY_MODEL,
+  REPORT_FALLBACK_MODEL,
   FRIENDLY_AI_UNAVAILABLE_MESSAGE,
   sanitizeApiErrorMessage,
   extractErrorStatus,
   isQuotaOrRateLimitError,
   isTransientSameModelError,
+  isReportFallbackEligibleError,
   resolveFallbackModels,
+  resolveReportFallbackModels,
+  normalizeReportModel,
   executeWithGeminiQuotaFallback,
+  executeReportWithGeminiFallback,
   getGeminiFallbackTelemetry
 };

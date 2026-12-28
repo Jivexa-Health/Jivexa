@@ -3,7 +3,7 @@ const mongoose = require('mongoose');
 const parameterSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true },
-    value: { type: String, required: true, trim: true },
+    value: { type: String, default: '', trim: true },
     numericValue: { type: Number },
     unit: { type: String, default: '', trim: true },
     referenceRange: { type: String, default: '', trim: true },
@@ -18,17 +18,25 @@ const parameterSchema = new mongoose.Schema(
         'Within Reference Range',
         'Above Range',
         'Below Range',
-        'Needs Review'
+        'Needs Review',
+        'Critical Low',
+        'Critical High',
+        'NORMAL',
+        'HIGH',
+        'LOW',
+        'REVIEW'
       ],
       default: 'Within Reference Range'
     },
     flag: {
       type: String,
-      enum: ['NORMAL', 'HIGH', 'LOW', 'NEEDS_REVIEW'],
+      enum: ['NORMAL', 'HIGH', 'LOW', 'NEEDS_REVIEW', 'REVIEW'],
       default: 'NORMAL'
     },
     category: { type: String, default: 'General', trim: true },
     isVerified: { type: Boolean, default: true },
+    confidence: { type: Number, min: 0, max: 1, default: 0.85 },
+    evidence: { type: String, default: '', trim: true },
     sourcePage: { type: Number, default: 1 },
     reportDate: { type: String, default: '', trim: true },
     simpleExplanation: { type: String, default: '', trim: true }
@@ -75,6 +83,41 @@ const medicalReportSchema = new mongoose.Schema(
     fileSize: {
       type: String,
       default: ''
+    },
+    fileType: {
+      type: String,
+      default: ''
+    },
+    fileHash: {
+      type: String,
+      default: '',
+      index: true
+    },
+    documentReference: {
+      type: String,
+      default: ''
+    },
+    processingStatus: {
+      type: String,
+      enum: [
+        'UPLOADING_REPORT',
+        'EXTRACTING_TEXT',
+        'DETECTING_PARAMETERS',
+        'AI_ANALYSIS_IN_PROGRESS',
+        'VALIDATING_REFERENCE_RANGES',
+        'SAVING_REPORT',
+        'ANALYSIS_COMPLETED',
+        'ANALYSIS_FAILED'
+      ],
+      default: 'ANALYSIS_COMPLETED'
+    },
+    uploadedAt: {
+      type: Date,
+      default: Date.now
+    },
+    completedAt: {
+      type: Date,
+      default: null
     },
     reportTitle: {
       type: String,
@@ -128,6 +171,11 @@ const medicalReportSchema = new mongoose.Schema(
     abnormalFindings: [parameterSchema],
     attentionParameters: [parameterSchema],
     unverifiedParameters: [parameterSchema],
+    withinRange: [parameterSchema],
+    aboveRange: [parameterSchema],
+    belowRange: [parameterSchema],
+    verifiedResults: [parameterSchema],
+    metadata: { type: mongoose.Schema.Types.Mixed, default: {} },
     possibleFactors: [{ type: String, trim: true }],
     questionsForDoctor: [{ type: String, trim: true }],
     lifestyleRecommendations: [{ type: String, trim: true }],
@@ -166,6 +214,7 @@ const medicalReportSchema = new mongoose.Schema(
 
 // Indexes for fast, secure patient and doctor lookups
 medicalReportSchema.index({ patientId: 1, createdAt: -1 });
+medicalReportSchema.index({ patientId: 1, fileHash: 1 });
 medicalReportSchema.index({ 'sharedWithDoctors.doctorId': 1 });
 
 module.exports = mongoose.model('MedicalReport', medicalReportSchema);

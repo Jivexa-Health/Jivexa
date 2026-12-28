@@ -4,6 +4,7 @@
  * and authenticated medical report persistence with doctor-patient access control.
  */
 
+const crypto = require('crypto');
 const { performance } = require('perf_hooks');
 const { streamGeneralChatbot, streamReportChatbot, streamLiveAiResponse, analyzeReportWithAI, aiMetrics } = require('../services/aiService');
 const { getUserUsage, checkTokenLimit, recordTokenUsage, upgradeSubscription, FREE_TIER_TOKEN_LIMIT } = require('../services/tokenUsageService');
@@ -458,63 +459,182 @@ const handleReportChatRequest = async (req, res) => {
   }
 };
 
+const resolveUsageUserId = (req) => {
+  if (req.user) return String(req.user._id || req.user.id);
+  return String(req.body?.userId || req.query?.userId || 'anonymous_user');
+};
+
+const computeCanonicalReportHash = ({ documentText = '', fileBase64 = '', fileName = '' }) => {
+  const cleanText = String(documentText || '').replace(/\s+/g, ' ').trim();
+  const cleanB64 = String(fileBase64 || '').replace(/^data:[^;]+;base64,/, '').trim();
+  const source = cleanB64 ? `${cleanB64}:${cleanText}` : (cleanText || fileName || 'empty');
+  return crypto.createHash('sha256').update(source).digest('hex');
+};
+
+const sendSseEvent = (res, payload) => {
+  if (!res || res.writableEnded) return;
+  res.write(`data: ${JSON.stringify(payload)}\n\n`);
+};
+
+/**
+ * Real-Time Deep Medical Report Analyzer
+ * Supports text-extracted PDFs, scanned PDFs, JPG/PNG images, and optional SSE progress streaming.
+ */
 const handleAnalyzeReport = async (req, res) => {
-  const documentText = req.body.documentText || req.body.reportText || req.body.text;
-  const fileName = req.body.fileName || req.body.reportType || 'Medical_Report.pdf';
+  const rawDocText = req.body.documentText || req.body.reportText || req.body.text || '';
+  const documentText = typeof rawDocText === 'string' ? rawDocText : '';
+  const fileBase64 = typeof req.body.fileBase64 === 'string' ? req.body.fileBase64 : '';
+  const mimeType = typeof req.body.mimeType === 'string' ? req.body.mimeType : '';
+  const fileName = String(req.body.fileName || req.body.reportType || 'Medical_Report.pdf').trim();
+  const fileType = String(req.body.fileType || mimeType || '').trim();
+  const fileSize = String(req.body.fileSize || '').trim();
   const patientName = req.user?.name || req.body.patientName || 'Patient';
   const patientId = req.user ? String(req.user._id || req.user.id) : null;
+  const wantsStream = req.body?.stream === true || String(req.headers.accept || '').includes('text/event-stream');
+  const uploadedAt = new Date();
 
-  if (!documentText || typeof documentText !== 'string' || !documentText.trim()) {
-    return res.status(400).json({ error: 'Document text content is required' });
+  if (!documentText.trim() && !fileBase64.trim()) {
+    return res.status(400).json({
+      isValidReport: false,
+      processingStatus: 'ANALYSIS_FAILED',
+      errorCode: 'EMPTY_EXTRACTION',
+      retryable: false,
+      error: 'Please upload a valid PDF, JPG, or PNG medical report containing readable content.'
+    });
   }
 
   if (documentText.length > 50000) {
-    return res.status(400).json({ error: 'Document text exceeds maximum size limit of 50,000 characters' });
+    return res.status(400).json({
+      isValidReport: false,
+      processingStatus: 'ANALYSIS_FAILED',
+      errorCode: 'PAYLOAD_TOO_LARGE',
+      retryable: false,
+      error: 'Document text exceeds maximum size limit of 50,000 characters.'
+    });
   }
 
+  const fileHash = computeCanonicalReportHash({ documentText, fileBase64, fileName });
+  const usageUserId = resolveUsageUserId(req);
+
   // 1. Enforce Daily Report Analysis Limit (3 reports/user/day, resets at 12:00 AM IST)
-  // Deduplication check: Same report analyzed on the same IST day does not consume additional allowance
-  const usageUserId = patientId || `anonymous_${req.ip || 'local'}`;
-  const reportReservation = await checkAndReserveReportAnalysis(usageUserId, documentText);
+  const hashInput = documentText.trim() || fileHash;
+  let reportReservation;
+  try {
+    reportReservation = await checkAndReserveReportAnalysis(usageUserId, hashInput);
+  } catch (dbErr) {
+    console.error('[AI Report Usage Check DB Error]:', dbErr.message);
+    return res.status(dbErr.statusCode || 503).json({
+      isValidReport: false,
+      processingStatus: 'ANALYSIS_FAILED',
+      errorCode: dbErr.code || 'DATABASE_UNAVAILABLE',
+      retryable: true,
+      error: 'Database service is temporarily unavailable. Please retry in a moment.'
+    });
+  }
   if (!reportReservation.allowed) {
-    return res.status(429).json({
+    const limitPayload = {
+      isValidReport: false,
+      processingStatus: 'ANALYSIS_FAILED',
       error: reportReservation.message,
       errorCode: 'DAILY_REPORT_LIMIT_EXCEEDED',
       dailyLimitReached: true,
+      retryable: false,
       limit: reportReservation.limit,
       used: reportReservation.used,
       remaining: 0,
       resetAt: reportReservation.resetAt,
-      formattedReset: reportReservation.formattedReset
-    });
+      formattedReset: reportReservation.formattedReset,
+      dailyUsage: await getFullUsageSummary(usageUserId).catch(() => null)
+    };
+    return res.status(429).json(limitPayload);
   }
 
-  try {
-    const analysisResult = await analyzeReportWithAI(documentText, fileName, patientName);
+  if (wantsStream) {
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    if (typeof res.flushHeaders === 'function') res.flushHeaders();
+  }
 
-    // If report is rejected as invalid/fake non-medical document before clinical analysis, release the reservation
-    if (analysisResult.isValidReport === false) {
-      if (!reportReservation.isDuplicate) {
-        await releaseReportAnalysisReservation(usageUserId, reportReservation.hash).catch(() => {});
+  const emitProgress = (stage, progress, message) => {
+    if (wantsStream) {
+      sendSseEvent(res, { type: 'progress', stage, progress, message });
+    }
+  };
+
+  let reservationReleased = false;
+  const releaseReservationSafe = async () => {
+    if (reservationReleased || reportReservation.isDuplicate) return;
+    reservationReleased = true;
+    await releaseReportAnalysisReservation(usageUserId, reportReservation.hash).catch(() => {});
+  };
+
+  try {
+    const analysisResult = await analyzeReportWithAI({
+      documentText,
+      fileBase64,
+      mimeType,
+      fileName,
+      patientName,
+      onProgress: emitProgress
+    });
+
+    const aiFailed =
+      analysisResult.isValidReport === false ||
+      analysisResult.processingStatus === 'ANALYSIS_FAILED' ||
+      analysisResult.aiStatus === 'AI_TEMPORARILY_UNAVAILABLE' ||
+      analysisResult.aiStatus === 'AI_ERROR';
+
+    if (aiFailed) {
+      await releaseReservationSafe();
+      const updatedDailyUsage = await getFullUsageSummary(usageUserId).catch(() => null);
+      const failurePayload = {
+        ...analysisResult,
+        processingStatus: 'ANALYSIS_FAILED',
+        dailyUsage: updatedDailyUsage,
+        savedToVault: false,
+        uploadedAt: uploadedAt.toISOString()
+      };
+
+      if (wantsStream) {
+        sendSseEvent(res, {
+          type: 'error',
+          error: analysisResult.invalidReason || analysisResult.summary || 'Report analysis failed.',
+          errorCode: analysisResult.errorCode || 'ANALYSIS_FAILED',
+          retryable: analysisResult.retryable !== false,
+          result: failurePayload
+        });
+        return res.end();
       }
-    } else {
-      // Record actual token metrics and model used
-      recordServiceMetrics(usageUserId, 'REPORT_ANALYZER', {
-        inputTokens: analysisResult.inputTokens,
-        outputTokens: analysisResult.outputTokens,
-        exactRecorded: Boolean(analysisResult.exactRecorded),
-        modelUsed: analysisResult.modelUsed || 'gemini-2.5-flash'
-      }).catch(() => {});
+      return res.status(200).json(failurePayload);
     }
 
-    // Auto-save to MongoDB Atlas if user is authenticated and DB is connected
+    // Record actual token metrics and model used
+    recordServiceMetrics(usageUserId, 'REPORT_ANALYZER', {
+      inputTokens: analysisResult.metadata?.inputTokens || analysisResult.inputTokens || 0,
+      outputTokens: analysisResult.metadata?.outputTokens || analysisResult.outputTokens || 0,
+      exactRecorded: Boolean(analysisResult.metadata?.inputTokens || analysisResult.exactRecorded),
+      modelUsed: analysisResult.metadata?.modelUsed || analysisResult.modelUsed || 'gemini-3.5-flash-lite'
+    }).catch(() => {});
+
+    // Auto-save to Report Vault (MongoDB Atlas or configured persistence store)
     let savedReport = null;
-    if (patientId && analysisResult.isValidReport && isDatabaseConnected()) {
+    if (patientId && analysisResult.isValidReport) {
+      emitProgress('SAVING_REPORT', 92, 'Saving verified results to your Report Vault...');
       try {
+        const completedAt = new Date();
         savedReport = await MongoDb.medicalReports.create({
           patientId,
           patientName,
           fileName,
+          fileSize,
+          fileType,
+          fileHash,
+          documentReference: fileName,
+          processingStatus: 'ANALYSIS_COMPLETED',
+          uploadedAt,
+          completedAt,
           reportTitle: analysisResult.reportTitle,
           reportDate: analysisResult.reportDate || '',
           healthScore: analysisResult.healthScore,
@@ -529,27 +649,92 @@ const handleAnalyzeReport = async (req, res) => {
           abnormalFindings: analysisResult.abnormalFindings || [],
           attentionParameters: analysisResult.attentionParameters || [],
           unverifiedParameters: analysisResult.needsReview || [],
-          possibleFactors: analysisResult.possibleFactors,
-          questionsForDoctor: analysisResult.questionsForDoctor,
-          lifestyleRecommendations: analysisResult.lifestyleRecommendations,
+          withinRange: analysisResult.withinRange || [],
+          aboveRange: analysisResult.aboveRange || [],
+          belowRange: analysisResult.belowRange || [],
+          verifiedResults: analysisResult.verifiedResults || [],
+          metadata: analysisResult.metadata || {},
+          possibleFactors: analysisResult.possibleFactors || [],
+          questionsForDoctor: analysisResult.questionsForDoctor || [],
+          lifestyleRecommendations: analysisResult.lifestyleRecommendations || [],
           disclaimer: analysisResult.disclaimer,
           extractionStatus: analysisResult.extractionStatus,
           aiStatus: analysisResult.aiStatus
         });
       } catch (saveErr) {
-        console.warn('[AI Report Auto-Persist Notice]:', saveErr.message);
+        console.error('[AI Report Auto-Persist Error]:', saveErr.message);
+        await releaseReservationSafe();
+        const updatedDailyUsage = await getFullUsageSummary(usageUserId).catch(() => null);
+        const dbErrorPayload = {
+          ...analysisResult,
+          processingStatus: 'ANALYSIS_FAILED',
+          errorCode: 'DATABASE_SAVE_FAILED',
+          retryable: true,
+          savedToVault: false,
+          error: 'Report analysis finished, but saving to MongoDB Report Vault failed. Please retry.',
+          dailyUsage: updatedDailyUsage
+        };
+        if (wantsStream) {
+          sendSseEvent(res, {
+            type: 'error',
+            error: dbErrorPayload.error,
+            errorCode: 'DATABASE_SAVE_FAILED',
+            retryable: true,
+            result: dbErrorPayload
+          });
+          return res.end();
+        }
+        return res.status(500).json(dbErrorPayload);
       }
     }
 
-    res.json({
+    const updatedDailyUsage = await getFullUsageSummary(usageUserId).catch(() => null);
+    const completedPayload = {
       ...analysisResult,
-      reportId: savedReport ? String(savedReport._id) : `rep_${Date.now()}`
-    });
+      processingStatus: 'ANALYSIS_COMPLETED',
+      reportId: savedReport ? String(savedReport._id) : `rep_${Date.now()}`,
+      fileHash,
+      savedToVault: Boolean(savedReport),
+      uploadedAt: uploadedAt.toISOString(),
+      completedAt: new Date().toISOString(),
+      dailyUsage: updatedDailyUsage
+    };
+
+    emitProgress('ANALYSIS_COMPLETED', 100, 'Analysis completed and synced with Report Vault.');
+
+    if (wantsStream) {
+      sendSseEvent(res, { type: 'complete', result: completedPayload });
+      return res.end();
+    }
+
+    return res.json(completedPayload);
   } catch (err) {
     console.error('[AI Report Analyzer Controller Error]', err.message);
-    res.status(500).json({
+    await releaseReservationSafe();
+    const updatedDailyUsage = await getFullUsageSummary(usageUserId).catch(() => null);
+    if (wantsStream) {
+      sendSseEvent(res, {
+        type: 'error',
+        error: 'Failed to analyze report using AI engine. Please try again.',
+        errorCode: 'AI_TEMPORARILY_UNAVAILABLE',
+        retryable: true,
+        result: {
+          isValidReport: false,
+          processingStatus: 'ANALYSIS_FAILED',
+          errorCode: 'AI_TEMPORARILY_UNAVAILABLE',
+          retryable: true,
+          dailyUsage: updatedDailyUsage
+        }
+      });
+      return res.end();
+    }
+    return res.status(500).json({
+      isValidReport: false,
+      processingStatus: 'ANALYSIS_FAILED',
+      errorCode: 'AI_TEMPORARILY_UNAVAILABLE',
+      retryable: true,
       error: 'Failed to analyze report using AI engine',
-      details: err.message
+      dailyUsage: updatedDailyUsage
     });
   }
 };
@@ -566,6 +751,12 @@ const saveMedicalReport = async (req, res) => {
       reportId,
       fileName,
       fileSize,
+      fileType,
+      fileHash,
+      documentReference,
+      processingStatus,
+      uploadedAt,
+      completedAt,
       reportTitle,
       reportDate,
       healthScore,
@@ -580,18 +771,32 @@ const saveMedicalReport = async (req, res) => {
       abnormalFindings,
       attentionParameters,
       unverifiedParameters,
+      withinRange,
+      aboveRange,
+      belowRange,
+      verifiedResults,
+      metadata,
+      extractionStatus,
+      aiStatus,
       possibleFactors,
       questionsForDoctor,
       lifestyleRecommendations,
       disclaimer
     } = req.body;
 
+    const resolvedParams = Array.isArray(parameters) ? parameters : [];
     const docData = {
       _id: String(reportId || id || `rep_${Date.now()}`),
       patientId,
       patientName,
       fileName: fileName || 'Medical_Report.pdf',
       fileSize: fileSize || '',
+      fileType: fileType || '',
+      fileHash: fileHash || '',
+      documentReference: documentReference || fileName || '',
+      processingStatus: processingStatus || 'ANALYSIS_COMPLETED',
+      uploadedAt: uploadedAt ? new Date(uploadedAt) : new Date(),
+      completedAt: completedAt ? new Date(completedAt) : new Date(),
       reportTitle: reportTitle || fileName || 'Clinical Lab Report',
       reportDate: reportDate || '',
       healthScore: typeof healthScore === 'number' ? healthScore : null,
@@ -601,17 +806,22 @@ const saveMedicalReport = async (req, res) => {
       dataCompleteness: dataCompleteness || { analyzed: 0, expected: 8, percentage: 0, statusText: '' },
       summaryCounts: summaryCounts || { total: 0, inRange: 0, aboveRange: 0, belowRange: 0, needsReview: 0, verifiedCount: 0 },
       summary: summary || '',
-      parameters: Array.isArray(parameters) ? parameters : [],
+      parameters: resolvedParams,
       normalFindings: Array.isArray(normalFindings) ? normalFindings : [],
       abnormalFindings: Array.isArray(abnormalFindings) ? abnormalFindings : [],
       attentionParameters: Array.isArray(attentionParameters) ? attentionParameters : [],
       unverifiedParameters: Array.isArray(unverifiedParameters) ? unverifiedParameters : [],
+      withinRange: Array.isArray(withinRange) ? withinRange : [],
+      aboveRange: Array.isArray(aboveRange) ? aboveRange : [],
+      belowRange: Array.isArray(belowRange) ? belowRange : [],
+      verifiedResults: Array.isArray(verifiedResults) ? verifiedResults : [],
+      metadata: metadata || {},
       possibleFactors: Array.isArray(possibleFactors) ? possibleFactors : [],
       questionsForDoctor: Array.isArray(questionsForDoctor) ? questionsForDoctor : [],
       lifestyleRecommendations: Array.isArray(lifestyleRecommendations) ? lifestyleRecommendations : [],
       disclaimer: disclaimer || 'Educational healthcare information only.',
-      extractionStatus: 'REPORT_INTERPRETATION_COMPLETE',
-      aiStatus: config.ai.isConfigured() ? 'AI_READY' : 'AI_NOT_CONFIGURED'
+      extractionStatus: extractionStatus || (resolvedParams.length > 0 ? 'REPORT_INTERPRETATION_COMPLETE' : 'EXTRACTION_ATTEMPTED'),
+      aiStatus: aiStatus || (config.reportAi.isConfigured() ? 'AI_SUCCESS' : 'AI_NOT_CONFIGURED')
     };
 
     if (docData._id) {
@@ -632,14 +842,21 @@ const saveMedicalReport = async (req, res) => {
       report: saved
     });
   } catch (error) {
-    console.error('[AI Controller Save Report Error]:', error);
+    console.error('[AI Controller Save Report Error]:', error.message);
     if (error.message === 'Unauthorized report update') {
       return res.status(403).json({
         success: false,
         error: 'Access denied: You cannot overwrite another patient\'s medical report.'
       });
     }
-    return res.status(500).json({ success: false, error: 'Failed to save medical report' });
+    if (error.code === 'DATABASE_UNAVAILABLE') {
+      return res.status(503).json({
+        success: false,
+        errorCode: 'DATABASE_UNAVAILABLE',
+        error: 'Database service unavailable. Please retry in a moment.'
+      });
+    }
+    return res.status(500).json({ success: false, error: 'Failed to save medical report to database' });
   }
 };
 
@@ -667,8 +884,12 @@ const getMedicalReports = async (req, res) => {
       reports
     });
   } catch (error) {
-    console.error('[AI Controller Get Reports Error]:', error);
-    return res.status(500).json({ success: false, error: 'Failed to fetch medical reports' });
+    console.error('[AI Controller Get Reports Error]:', error.message);
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      errorCode: error.code || 'REPORT_FETCH_FAILED',
+      error: error.code === 'DATABASE_UNAVAILABLE' ? 'Database service unavailable' : 'Failed to fetch medical reports'
+    });
   }
 };
 
@@ -700,8 +921,12 @@ const getMedicalReportById = async (req, res) => {
 
     return res.json({ success: true, report });
   } catch (error) {
-    console.error('[AI Controller Get Report By ID Error]:', error);
-    return res.status(500).json({ success: false, error: 'Failed to fetch medical report' });
+    console.error('[AI Controller Get Report By ID Error]:', error.message);
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      errorCode: error.code || 'REPORT_FETCH_FAILED',
+      error: error.code === 'DATABASE_UNAVAILABLE' ? 'Database service unavailable' : 'Failed to fetch medical report'
+    });
   }
 };
 
@@ -807,8 +1032,12 @@ const deleteMedicalReport = async (req, res) => {
       deletedReportId: id
     });
   } catch (error) {
-    console.error('[AI Controller Delete Report Error]:', error);
-    return res.status(500).json({ success: false, error: 'Failed to delete medical report' });
+    console.error('[AI Controller Delete Report Error]:', error.message);
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      errorCode: error.code || 'REPORT_DELETE_FAILED',
+      error: error.code === 'DATABASE_UNAVAILABLE' ? 'Database service unavailable' : 'Failed to delete medical report'
+    });
   }
 };
 
@@ -818,7 +1047,7 @@ const deleteMedicalReport = async (req, res) => {
  */
 const getUserUsageStats = async (req, res) => {
   try {
-    const userId = req.user ? String(req.user._id || req.user.id) : (req.query.userId || 'anonymous_user');
+    const userId = resolveUsageUserId(req);
     const legacyUsage = getUserUsage(userId);
     const dailySummary = await getFullUsageSummary(userId);
 
@@ -831,8 +1060,11 @@ const getUserUsageStats = async (req, res) => {
       periodResetDate: legacyUsage.periodResetDate
     });
   } catch (error) {
-    console.error('[AI Controller Get Usage Stats Error]:', error);
-    res.status(500).json({ error: 'Failed to retrieve AI usage statistics' });
+    console.error('[AI Controller Get Usage Stats Error]:', error.message);
+    res.status(error.statusCode || 500).json({
+      errorCode: error.code || 'USAGE_FETCH_FAILED',
+      error: error.code === 'DATABASE_UNAVAILABLE' ? 'Database service unavailable' : 'Failed to retrieve AI usage statistics'
+    });
   }
 };
 

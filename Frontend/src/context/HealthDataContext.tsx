@@ -25,7 +25,8 @@ import {
   getAmbulanceRequestsApi,
   updateAmbulanceRequestApi
 } from '../services/ambulanceService';
-import { MedicalReportRecord, SharedReportRecord } from '../types';
+import { MedicalReportRecord, SharedReportRecord, ReportParameter } from '../types';
+import { computeReportStatistics } from '../services/ai/reportAnalyzer';
 
 // --- TYPES ---
 export interface Doctor {
@@ -269,6 +270,7 @@ interface HealthDataContextType {
 
   refreshDoctors: () => Promise<void>;
   refreshAppointments: () => Promise<void>;
+  refreshMedicalReports: () => Promise<void>;
 
   // Patient operations
   bookAppointment: (
@@ -285,7 +287,7 @@ interface HealthDataContextType {
   deleteHealthRecord: (id: string) => void;
   placePharmacyOrder: (pharmacyId: string, items: OrderItem[], prescriptionId?: string, deliveryAddress?: string) => Promise<{ success: boolean; order?: Order }>;
   updatePatientProfile: (data: Partial<PatientProfile>) => void;
-  saveAnalyzedReport: (report: MedicalReportRecord) => void;
+  saveAnalyzedReport: (report: MedicalReportRecord, options?: { skipBackendPersist?: boolean }) => Promise<{ success: boolean; error?: string }>;
   deleteMedicalReport: (reportId: string) => Promise<{ success: boolean; error?: string }>;
   shareReportWithDoctor: (reportId: string, doctorId: string) => Promise<{ success: boolean; error?: string }>;
 
@@ -376,45 +378,95 @@ const INITIAL_INVENTORY = (pharmId: string): InventoryItem[] => [
 const HealthDataContext = createContext<HealthDataContextType | undefined>(undefined);
 
 const mapMongoReportToRecord = (doc: any): MedicalReportRecord => {
+  const parameters: ReportParameter[] = Array.isArray(doc.parameters) ? doc.parameters : [];
+  const stats = computeReportStatistics(parameters);
+  const withinRange = Array.isArray(doc.withinRange) && doc.withinRange.length > 0 ? doc.withinRange : stats.withinRange;
+  const aboveRange = Array.isArray(doc.aboveRange) && doc.aboveRange.length > 0 ? doc.aboveRange : stats.aboveRange;
+  const belowRange = Array.isArray(doc.belowRange) && doc.belowRange.length > 0 ? doc.belowRange : stats.belowRange;
+  const needsReview =
+    Array.isArray(doc.unverifiedParameters) && doc.unverifiedParameters.length > 0
+      ? doc.unverifiedParameters
+      : Array.isArray(doc.needsReview) && doc.needsReview.length > 0
+      ? doc.needsReview
+      : stats.needsReview;
+
+  const computedCounts =
+    doc.summaryCounts && typeof doc.summaryCounts.total === 'number' && doc.summaryCounts.total > 0
+      ? {
+          ...stats.summaryCounts,
+          ...doc.summaryCounts,
+          inRange: typeof doc.summaryCounts.inRange === 'number' ? doc.summaryCounts.inRange : stats.summaryCounts.inRange,
+          aboveRange: typeof doc.summaryCounts.aboveRange === 'number' ? doc.summaryCounts.aboveRange : stats.summaryCounts.aboveRange,
+          belowRange: typeof doc.summaryCounts.belowRange === 'number' ? doc.summaryCounts.belowRange : stats.summaryCounts.belowRange,
+          needsReview: typeof doc.summaryCounts.needsReview === 'number' ? doc.summaryCounts.needsReview : stats.summaryCounts.needsReview
+        }
+      : stats.summaryCounts;
+
+  const verifiedResults =
+    Array.isArray(doc.verifiedResults) && doc.verifiedResults.length > 0 ? doc.verifiedResults : stats.verifiedResults;
+
   return {
     id: String(doc._id || doc.id),
     patientId: String(doc.patientId),
     fileName: doc.fileName || 'Medical_Report.pdf',
-    fileType: 'application/pdf',
+    fileType: doc.fileType || 'application/pdf',
     fileSize: doc.fileSize || 'Standard',
-    fileUrl: doc.fileUrl || '/assets/report_preview.pdf',
-    uploadedAt: doc.createdAt ? new Date(doc.createdAt).toISOString() : new Date().toISOString(),
+    fileUrl: doc.fileUrl || '',
+    documentReference: doc.documentReference || doc.fileName || '',
+    fileHash: doc.fileHash || '',
+    processingStatus: doc.processingStatus || 'ANALYSIS_COMPLETED',
+    uploadedAt: doc.uploadedAt
+      ? new Date(doc.uploadedAt).toISOString()
+      : doc.createdAt
+      ? new Date(doc.createdAt).toISOString()
+      : new Date().toISOString(),
+    completedAt: doc.completedAt ? new Date(doc.completedAt).toISOString() : undefined,
     analysis: {
       id: String(doc._id || doc.id),
       reportId: String(doc._id || doc.id),
       reportTitle: doc.reportTitle || doc.fileName || 'Clinical Lab Report',
       reportDate: doc.reportDate || '',
-      healthScore: doc.healthScore,
+      isValidReport: true,
+      processingStatus: doc.processingStatus || 'ANALYSIS_COMPLETED',
+      fileHash: doc.fileHash || '',
+      savedToVault: true,
+      healthScore: typeof doc.healthScore === 'number' ? doc.healthScore : null,
       scoreStatus: doc.scoreStatus || 'Analysis Complete',
       scoreFormula: doc.scoreFormula || '',
       scoreMethodology: doc.scoreMethodology || '',
-      dataCompleteness: doc.dataCompleteness || { analyzed: doc.parameters?.length || 0, expected: 8, percentage: 100, statusText: 'Verified' },
-      summaryCounts: doc.summaryCounts || {
-        total: doc.parameters?.length || 0,
-        inRange: doc.normalFindings?.length || 0,
-        aboveRange: doc.abnormalFindings?.length || 0,
-        belowRange: 0,
-        needsReview: doc.unverifiedParameters?.length || 0,
-        verifiedCount: (doc.parameters?.length || 0) - (doc.unverifiedParameters?.length || 0)
+      dataCompleteness: doc.dataCompleteness || {
+        analyzed: computedCounts.verifiedCount,
+        expected: Math.max(8, parameters.length),
+        percentage: parameters.length > 0 ? Math.min(100, Math.round((computedCounts.verifiedCount / Math.max(8, parameters.length)) * 100)) : 0,
+        statusText: `${computedCounts.verifiedCount} biomarkers verified`
       },
+      summaryCounts: computedCounts,
       summary: doc.summary || '',
-      parameters: doc.parameters || [],
-      normalFindings: doc.normalFindings || [],
-      abnormalFindings: doc.abnormalFindings || [],
-      attentionParameters: doc.attentionParameters || [],
-      needsReview: doc.unverifiedParameters || doc.needsReview || [],
+      parameters,
+      normalFindings: Array.isArray(doc.normalFindings) && doc.normalFindings.length > 0 ? doc.normalFindings : withinRange,
+      abnormalFindings:
+        Array.isArray(doc.abnormalFindings) && doc.abnormalFindings.length > 0
+          ? doc.abnormalFindings
+          : [...aboveRange, ...belowRange],
+      attentionParameters:
+        Array.isArray(doc.attentionParameters) && doc.attentionParameters.length > 0 ? doc.attentionParameters : needsReview,
+      withinRange,
+      aboveRange,
+      belowRange,
+      needsReview,
+      verifiedResults,
       possibleFactors: doc.possibleFactors || [],
       questionsForDoctor: doc.questionsForDoctor || [],
       lifestyleSuggestions: doc.lifestyleRecommendations || [],
       disclaimer: doc.disclaimer || 'Educational healthcare information only.',
-      analyzedAt: doc.createdAt ? new Date(doc.createdAt).toISOString() : new Date().toISOString(),
+      analyzedAt: doc.completedAt
+        ? new Date(doc.completedAt).toISOString()
+        : doc.createdAt
+        ? new Date(doc.createdAt).toISOString()
+        : new Date().toISOString(),
       extractionStatus: doc.extractionStatus,
-      aiStatus: doc.aiStatus
+      aiStatus: doc.aiStatus,
+      metadata: doc.metadata
     }
   };
 };
@@ -489,25 +541,55 @@ export const HealthDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     } catch (e) {}
   }, [userId]);
 
+  const refreshMedicalReports = useCallback(async () => {
+    if (!userId) return;
+    try {
+      const liveReportsRes = await getMedicalReportsApi();
+      if (liveReportsRes.success && Array.isArray(liveReportsRes.reports) && user?.role !== 'DOCTOR') {
+        const mapped = liveReportsRes.reports.map(mapMongoReportToRecord);
+        setMedicalReports(mapped);
+        localStorage.setItem(`jivexa_db_medical_reports_${userId}`, JSON.stringify(mapped));
+      }
+    } catch (e) {
+      console.warn('[HealthDataContext] Failed to refresh medical reports:', e);
+    }
+  }, [userId, user?.role]);
+
   useEffect(() => {
     refreshDoctors();
   }, [refreshDoctors]);
 
-  const saveAnalyzedReport = async (report: MedicalReportRecord) => {
+  const saveAnalyzedReport = async (
+    report: MedicalReportRecord,
+    options?: { skipBackendPersist?: boolean }
+  ): Promise<{ success: boolean; error?: string }> => {
     setMedicalReports((prev) => {
-      const updated = [report, ...prev.filter((r) => r.id !== report.id)];
+      const updated = [
+        report,
+        ...prev.filter(
+          (r) =>
+            r.id !== report.id &&
+            !(report.fileHash && r.fileHash && r.fileHash === report.fileHash)
+        )
+      ];
       if (userId) {
         localStorage.setItem(`jivexa_db_medical_reports_${userId}`, JSON.stringify(updated));
       }
       return updated;
     });
 
-    if (userId) {
+    if (userId && !options?.skipBackendPersist) {
       try {
-        await saveMedicalReportApi({
+        const saveRes = await saveMedicalReportApi({
           reportId: report.id,
           fileName: report.fileName,
+          fileType: report.fileType,
           fileSize: report.fileSize,
+          fileHash: report.fileHash || report.analysis?.fileHash || '',
+          documentReference: report.documentReference || report.fileName,
+          processingStatus: report.processingStatus || report.analysis?.processingStatus || 'ANALYSIS_COMPLETED',
+          uploadedAt: report.uploadedAt,
+          completedAt: report.completedAt || report.analysis?.completedAt || new Date().toISOString(),
           reportTitle: report.analysis?.reportTitle || report.fileName,
           reportDate: report.analysis?.reportDate || '',
           healthScore: report.analysis?.healthScore,
@@ -522,15 +604,28 @@ export const HealthDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           abnormalFindings: report.analysis?.abnormalFindings,
           attentionParameters: report.analysis?.attentionParameters,
           unverifiedParameters: report.analysis?.needsReview || (report.analysis as any)?.unverifiedParameters,
+          withinRange: report.analysis?.withinRange,
+          aboveRange: report.analysis?.aboveRange,
+          belowRange: report.analysis?.belowRange,
+          verifiedResults: report.analysis?.verifiedResults,
+          metadata: report.analysis?.metadata,
+          extractionStatus: report.analysis?.extractionStatus,
+          aiStatus: report.analysis?.aiStatus,
           possibleFactors: report.analysis?.possibleFactors,
           questionsForDoctor: report.analysis?.questionsForDoctor,
           lifestyleRecommendations: report.analysis?.lifestyleSuggestions,
           disclaimer: report.analysis?.disclaimer
         });
-      } catch (e) {
-        console.warn('[HealthDataContext] Background sync of analyzed report failed:', e);
+        if (!saveRes.success) {
+          return { success: false, error: saveRes.error || 'Failed to save report to database' };
+        }
+        return { success: true };
+      } catch (e: any) {
+        console.warn('[HealthDataContext] Sync of analyzed report failed:', e);
+        return { success: false, error: e?.message || 'Failed to sync report to database' };
       }
     }
+    return { success: true };
   };
 
   const deleteMedicalReport = async (reportId: string): Promise<{ success: boolean; error?: string }> => {
@@ -1421,6 +1516,7 @@ export const HealthDataProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         ambulanceBookings,
         refreshDoctors,
         refreshAppointments,
+        refreshMedicalReports,
         bookAppointment,
         cancelAppointment,
         rescheduleAppointment,

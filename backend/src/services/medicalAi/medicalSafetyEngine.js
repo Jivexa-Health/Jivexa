@@ -199,7 +199,7 @@ const sanitizeClinicalText = (text) => {
   return text
     .replace(/\b(you definitely have|i diagnose you with|my diagnosis is)\b/gi, 'this may be related to')
     .replace(/\b(you have|you are suffering from)\b/gi, 'these signs can sometimes point to')
-    .replace(/\b(stop taking your|discontinue your)\s+([a-z]+)\b/gi, 'do not change or stop your $2 without speaking to your doctor')
+    .replace(/\b(stop taking your|discontinue your)\s+([a-z]+(?:\s+(?:medication|medicine|tablets?|pills?))?)\b/gi, 'do not change or stop your $2 without speaking to your doctor')
     .replace(/\b(take|consume|use)\s+\d+(?:\.\d+)?\s*(?:mg|ml|tablets?|capsules?|pills?|doses?)\s*(?:daily|twice|thrice|per day|every \d+ hours?)?/gi, 'check the exact dose with your doctor or pharmacist')
     .replace(/\*?Note:\s*This is educational healthcare information\.[^*\n]*\*?/gi, '')
     .trim();

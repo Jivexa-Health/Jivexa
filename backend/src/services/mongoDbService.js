@@ -52,9 +52,18 @@ const localStore = {
   systemSettings: []
 };
 
-// Safe bootstrap from file if available
+const isStrictProductionPersistence = () => process.env.NODE_ENV === 'production';
+
+const createProductionDatabaseError = (operation = 'database query', cause = null) => {
+  const err = new Error(`MongoDB Atlas unavailable in production (${operation})${cause?.message ? `: ${cause.message}` : ''}`);
+  err.code = 'DATABASE_UNAVAILABLE';
+  err.statusCode = 503;
+  return err;
+};
+
+// Safe bootstrap from file ONLY in non-production environments (never in production)
 try {
-  if (fs.existsSync(LOCAL_STORE_FILE)) {
+  if (!isStrictProductionPersistence() && fs.existsSync(LOCAL_STORE_FILE)) {
     const raw = fs.readFileSync(LOCAL_STORE_FILE, 'utf8');
     const parsed = JSON.parse(raw);
     for (const key of Object.keys(localStore)) {
@@ -64,11 +73,12 @@ try {
     }
   }
 } catch (e) {
-  // Silent fallback
+  // Silent fallback in dev/test only
 }
 
 let saveTimer = null;
 const persistLocalStore = () => {
+  if (isStrictProductionPersistence()) return;
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     try {
@@ -355,6 +365,9 @@ const wrapSessionDoc = (raw) => {
  */
 const MongoDb = {
   isAvailable() {
+    if (isStrictProductionPersistence()) {
+      return isDatabaseConnected();
+    }
     return true;
   },
 
@@ -1158,41 +1171,96 @@ const MongoDb = {
     },
     async create(data) {
       if (isDatabaseConnected()) {
-        try {
-          const payload = { ...data };
-          if (payload.id && !payload._id) payload._id = String(payload.id);
-          const existing = await MedicalReport.findOne({ _id: payload._id });
-          if (existing) {
-            if (payload.patientId && String(existing.patientId) !== String(payload.patientId)) {
-              throw new Error('Unauthorized report update');
-            }
-            return await MedicalReport.findOneAndUpdate({ _id: payload._id }, payload, { new: true });
+        const payload = { ...data };
+        if (payload.id && !payload._id) payload._id = String(payload.id);
+
+        let existing = null;
+        if (payload._id) {
+          existing = await MedicalReport.findOne({ _id: String(payload._id) });
+        }
+        if (!existing && payload.patientId && payload.fileHash) {
+          existing = await MedicalReport.findOne({
+            patientId: String(payload.patientId),
+            fileHash: String(payload.fileHash)
+          });
+        }
+
+        if (existing) {
+          if (payload.patientId && String(existing.patientId) !== String(payload.patientId)) {
+            throw new Error('Unauthorized report update');
           }
-          return await MedicalReport.create(payload);
-        } catch (err) {
-          if (err.message === 'Unauthorized report update') throw err;
+          const updatePayload = { ...payload };
+          delete updatePayload._id;
+          return await MedicalReport.findOneAndUpdate(
+            { _id: String(existing._id) },
+            { $set: updatePayload },
+            { new: true, runValidators: true }
+          );
+        }
+
+        return await MedicalReport.create(payload);
+      }
+
+      const payload = {
+        ...data,
+        _id: String(data._id || data.id || new mongoose.Types.ObjectId()),
+        createdAt: data.createdAt || new Date(),
+        updatedAt: new Date()
+      };
+      let idx = localStore.medicalReports.findIndex(
+        (m) => String(m._id || m.id) === String(payload._id)
+      );
+      if (idx < 0 && payload.patientId && payload.fileHash) {
+        idx = localStore.medicalReports.findIndex(
+          (m) =>
+            String(m.patientId) === String(payload.patientId) &&
+            payload.fileHash &&
+            String(m.fileHash || '') === String(payload.fileHash)
+        );
+        if (idx >= 0) {
+          payload._id = String(localStore.medicalReports[idx]._id || payload._id);
         }
       }
-      const payload = { ...data, _id: String(data._id || data.id || new mongoose.Types.ObjectId()), createdAt: new Date() };
-      const idx = localStore.medicalReports.findIndex(m => String(m._id || m.id) === String(payload._id));
       if (idx >= 0) {
-        if (payload.patientId && localStore.medicalReports[idx].patientId && String(localStore.medicalReports[idx].patientId) !== String(payload.patientId)) {
+        if (
+          payload.patientId &&
+          localStore.medicalReports[idx].patientId &&
+          String(localStore.medicalReports[idx].patientId) !== String(payload.patientId)
+        ) {
           throw new Error('Unauthorized report update');
         }
-        localStore.medicalReports[idx] = payload;
+        localStore.medicalReports[idx] = { ...localStore.medicalReports[idx], ...payload };
       } else {
         localStore.medicalReports.push(payload);
       }
       persistLocalStore();
-      return payload;
+      return localStore.medicalReports[idx >= 0 ? idx : localStore.medicalReports.length - 1];
+    },
+
+    async findByPatientAndHash(patientId, fileHash) {
+      if (!patientId || !fileHash) return null;
+      if (isDatabaseConnected()) {
+        return await MedicalReport.findOne({
+          patientId: String(patientId),
+          fileHash: String(fileHash)
+        });
+      }
+      return (
+        localStore.medicalReports.find(
+          (m) => String(m.patientId) === String(patientId) && String(m.fileHash || '') === String(fileHash)
+        ) || null
+      );
     },
 
     async find(filter = {}) {
       if (isDatabaseConnected()) {
         try {
           return await MedicalReport.find(filter).sort({ createdAt: -1 });
-        } catch (err) {}
+        } catch (err) {
+          if (isStrictProductionPersistence()) throw createProductionDatabaseError('medicalReports.find', err);
+        }
       }
+      if (isStrictProductionPersistence()) throw createProductionDatabaseError('medicalReports.find');
       return [...localStore.medicalReports].filter(m => {
         if (filter.patientId && String(m.patientId) !== String(filter.patientId)) return false;
         if (filter['sharedWithDoctors.doctorId']) {
@@ -1211,8 +1279,12 @@ const MongoDb = {
           if (found) return found;
           const legacy = await findByIdNativeFallback(MedicalReport, id);
           if (legacy) return legacy;
-        } catch (err) {}
+          if (isStrictProductionPersistence()) return null;
+        } catch (err) {
+          if (isStrictProductionPersistence()) throw createProductionDatabaseError('medicalReports.findById', err);
+        }
       }
+      if (isStrictProductionPersistence()) throw createProductionDatabaseError('medicalReports.findById');
       return localStore.medicalReports.find((m) => String(m._id || m.id) === String(id)) || null;
     },
 
@@ -1220,11 +1292,15 @@ const MongoDb = {
       if (isDatabaseConnected()) {
         try {
           return await MedicalReport.findOne(filter);
-        } catch (err) {}
+        } catch (err) {
+          if (isStrictProductionPersistence()) throw createProductionDatabaseError('medicalReports.findOne', err);
+        }
       }
+      if (isStrictProductionPersistence()) throw createProductionDatabaseError('medicalReports.findOne');
       return localStore.medicalReports.find((m) => {
         if (filter._id && String(m._id || m.id) !== String(filter._id)) return false;
         if (filter.patientId && String(m.patientId) !== String(filter.patientId)) return false;
+        if (filter.fileHash && String(m.fileHash || '') !== String(filter.fileHash)) return false;
         return true;
       }) || null;
     },
@@ -1251,8 +1327,11 @@ const MongoDb = {
             },
             { new: true }
           );
-        } catch (err) {}
+        } catch (err) {
+          if (isStrictProductionPersistence()) throw createProductionDatabaseError('medicalReports.shareWithDoctor', err);
+        }
       }
+      if (isStrictProductionPersistence()) throw createProductionDatabaseError('medicalReports.shareWithDoctor');
       const r = localStore.medicalReports.find(
         (m) => String(m._id || m.id) === String(reportId) && String(m.patientId) === String(patientId)
       );
@@ -1279,8 +1358,11 @@ const MongoDb = {
             { $pull: { sharedWithDoctors: { doctorId: String(doctorId) } } },
             { new: true }
           );
-        } catch (err) {}
+        } catch (err) {
+          if (isStrictProductionPersistence()) throw createProductionDatabaseError('medicalReports.revokeDoctorAccess', err);
+        }
       }
+      if (isStrictProductionPersistence()) throw createProductionDatabaseError('medicalReports.revokeDoctorAccess');
       const r = localStore.medicalReports.find(
         (m) => String(m._id || m.id) === String(reportId) && String(m.patientId) === String(patientId)
       );
@@ -1299,8 +1381,11 @@ const MongoDb = {
           if (patientId) query.patientId = String(patientId);
           const res = await MedicalReport.deleteOne(query);
           return res.deletedCount > 0;
-        } catch (err) {}
+        } catch (err) {
+          if (isStrictProductionPersistence()) throw createProductionDatabaseError('medicalReports.deleteById', err);
+        }
       }
+      if (isStrictProductionPersistence()) throw createProductionDatabaseError('medicalReports.deleteById');
       const before = localStore.medicalReports.length;
       localStore.medicalReports = localStore.medicalReports.filter(
         (m) => !(String(m._id || m.id) === String(id) && (!patientId || String(m.patientId) === String(patientId)))
@@ -1627,6 +1712,28 @@ const MongoDb = {
     }
   }
 };
+
+const guardProductionRepository = (repo, repoName) => {
+  if (!repo || typeof repo !== 'object') return repo;
+  const guarded = {};
+  for (const [fnName, fn] of Object.entries(repo)) {
+    if (typeof fn !== 'function' || fnName.startsWith('reset') || fnName.startsWith('_')) {
+      guarded[fnName] = fn;
+      continue;
+    }
+    guarded[fnName] = async (...args) => {
+      if (isStrictProductionPersistence() && !isDatabaseConnected()) {
+        throw createProductionDatabaseError(`${repoName}.${fnName}`);
+      }
+      return await fn.apply(repo, args);
+    };
+  }
+  return guarded;
+};
+
+for (const [repoName, repoObj] of Object.entries(MongoDb)) {
+  MongoDb[repoName] = guardProductionRepository(repoObj, repoName);
+}
 
 module.exports = {
   MongoDb,

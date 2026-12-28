@@ -1,4 +1,4 @@
-import { getBackendUrl } from './nodeAuthService';
+import { getBackendUrl, safeFetchWithFallback } from './nodeAuthService';
 import { Appointment, Prescription, Medication } from '../context/HealthDataContext';
 
 const getAuthHeaders = (): Record<string, string> => {
@@ -259,8 +259,7 @@ export const updatePrescriptionApi = async (
 
 export const getMedicalReportsApi = async (): Promise<{ success: boolean; count?: number; reports?: any[]; error?: string }> => {
   try {
-    const backendUrl = getBackendUrl();
-    const res = await fetchJson(`${backendUrl}/api/ai/reports`, {
+    const res = await safeFetchWithFallback('/api/ai/reports', {
       method: 'GET',
       headers: getAuthHeaders(),
       credentials: 'include'
@@ -278,8 +277,7 @@ export const getMedicalReportsApi = async (): Promise<{ success: boolean; count?
 
 export const getMedicalReportByIdApi = async (id: string): Promise<{ success: boolean; report?: any; error?: string }> => {
   try {
-    const backendUrl = getBackendUrl();
-    const res = await fetchJson(`${backendUrl}/api/ai/reports/${id}`, {
+    const res = await safeFetchWithFallback(`/api/ai/reports/${encodeURIComponent(id)}`, {
       method: 'GET',
       headers: getAuthHeaders(),
       credentials: 'include'
@@ -297,8 +295,7 @@ export const getMedicalReportByIdApi = async (id: string): Promise<{ success: bo
 
 export const saveMedicalReportApi = async (reportData: any): Promise<{ success: boolean; report?: any; error?: string }> => {
   try {
-    const backendUrl = getBackendUrl();
-    const res = await fetchJson(`${backendUrl}/api/ai/reports`, {
+    const res = await safeFetchWithFallback('/api/ai/reports', {
       method: 'POST',
       headers: getAuthHeaders(),
       credentials: 'include',

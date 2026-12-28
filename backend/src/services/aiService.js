@@ -23,10 +23,21 @@ const { executeClinicalAiPipeline } = require('./medicalAi/clinicalAiEngine');
 const {
   PRIMARY_GEMINI_MODEL,
   FALLBACK_GEMINI_MODEL,
+  REPORT_PRIMARY_MODEL,
+  REPORT_FALLBACK_MODEL,
   FRIENDLY_AI_UNAVAILABLE_MESSAGE,
   sanitizeApiErrorMessage,
   executeWithGeminiQuotaFallback
 } = require('./medicalAi/geminiFallbackExecutor');
+const {
+  REPORT_ANALYSIS_DISCLAIMER,
+  validateUploadedBinaryPayload,
+  parseLabReferenceRange,
+  validateAndNormalizeParameters,
+  partitionParameters,
+  runGeminiReportExtraction,
+  sanitizePromptInjectionText
+} = require('./medicalAi/reportBiomarkerEngine');
 const { 
   screenEmergency, 
   buildEmergencyStructuredResponse 
@@ -337,10 +348,107 @@ const makeTabularOrLinePattern = (nameTokens, unitTokens) => {
   const names = nameTokens.join('|');
   const units = unitTokens && unitTokens.length > 0 ? unitTokens.join('|') : '[a-zA-Z/%³µ]+';
   return new RegExp(
-    `(?:${names})(?:[^\\n\\r]*?\\n*|\\s*[:=]?\\s*)(?:(?:method|calculated|measured|automated|rapid)[^\\n\\r]*\\n*)?((?:negative|positive|non\\-reactive|reactive)|\\b[0-9\\.,]+\\b)(?:\\s*(?:${units}))?\\s*(?:([0-9\\.,]+\\s*-\\s*[0-9\\.,]+|[<>]=?\\s*[0-9\\.,]+|negative|normal))?`,
+    `(?:${names})(?:[^\\n\\r]*?\\n*|\\s*[:=]?\\s*)(?:(?:method|calculated|measured|automated|rapid)[^\\n\\r]*\\n*)?((?:negative|positive|non[\\s\\-]reactive|reactive|absent|present|trace|nil|normal|clear|turbid|\\d\\+)|\\b[0-9,]+(?:\\.[0-9]+)?\\b)(?:\\s*(?:${units}))?\\s*\\(?([0-9,]+(?:\\.[0-9]+)?\\s*[-–—]\\s*[0-9,]+(?:\\.[0-9]+)?|[<>]=?\\s*[0-9,]+(?:\\.[0-9]+)?|negative|non[\\s\\-]reactive|normal)?\\)?`,
     'i'
   );
 };
+
+const createNumericRule = ({ name, category, names, units, unit, label }) => ({
+  name,
+  category,
+  pattern: makeTabularOrLinePattern(names, units),
+  unit: unit || '',
+  evaluate: (val, ref) => {
+    const cleanVal = String(val || '').replace(/,/g, '').trim();
+    const num = parseFloat(cleanVal);
+    if (isNaN(num)) {
+      return {
+        status: 'Needs Review',
+        flag: 'NEEDS_REVIEW',
+        legacyStatus: 'Attention',
+        refRange: ref || 'Not specified in report',
+        explanation: `${label || name} value could not be reliably parsed and needs clinician review.`
+      };
+    }
+    const parsed = parseLabReferenceRange(ref) || parseReferenceRange(ref);
+    if (!parsed) {
+      return {
+        status: 'Needs Review',
+        flag: 'NEEDS_REVIEW',
+        legacyStatus: 'Attention',
+        refRange: 'Not specified in report',
+        explanation: `${label || name} (${val}${unit ? ` ${unit}` : ''}) has no verified lab reference interval in the report.`
+      };
+    }
+    const min = parsed.min ?? null;
+    const max = parsed.max === Infinity ? null : (parsed.max ?? null);
+    let status = 'Within Reference Range';
+    let flag = 'NORMAL';
+    if (max !== null && num > max) {
+      status = 'Above Range';
+      flag = 'HIGH';
+    } else if (min !== null && num < min) {
+      status = 'Below Range';
+      flag = 'LOW';
+    }
+    const legacyStatus = flag === 'NORMAL' ? 'Normal' : 'Attention';
+    return {
+      status,
+      flag,
+      legacyStatus,
+      refRange: parsed.raw || ref,
+      refMin: min,
+      refMax: max,
+      explanation: `${label || name} (${val}${unit ? ` ${unit}` : ''}) is ${status.toLowerCase()}.`
+    };
+  }
+});
+
+const createQualitativeRule = ({ name, category, names, unit = '' }) => ({
+  name,
+  category,
+  pattern: makeTabularOrLinePattern(names, unit ? [unit] : ['[a-zA-Z/%]+']),
+  unit,
+  evaluate: (val, ref) => {
+    const cleanVal = String(val || '').trim();
+    const vLow = cleanVal.toLowerCase();
+    const parsed = parseLabReferenceRange(ref);
+    if (!parsed) {
+      return {
+        status: 'Needs Review',
+        flag: 'NEEDS_REVIEW',
+        legacyStatus: 'Attention',
+        refRange: 'Not specified in report',
+        explanation: `${name} (${cleanVal}) has no verified lab reference interval in the report.`
+      };
+    }
+    if (/\b(negative|non[\s\-]?reactive|absent|nil|normal|clear|pale\s*yellow|yellow|straw)\b/i.test(vLow)) {
+      return {
+        status: 'Within Reference Range',
+        flag: 'NORMAL',
+        legacyStatus: 'Normal',
+        refRange: parsed.raw || ref,
+        explanation: `${name} (${cleanVal}) is within the expected laboratory reference interval.`
+      };
+    }
+    if (/\b(positive|reactive|present|trace|\d\+|turbid|cloudy)\b/i.test(vLow)) {
+      return {
+        status: 'Above Range',
+        flag: 'HIGH',
+        legacyStatus: 'Attention',
+        refRange: parsed.raw || ref,
+        explanation: `${name} reported ${cleanVal}; review this result with your physician.`
+      };
+    }
+    return {
+      status: 'Needs Review',
+      flag: 'NEEDS_REVIEW',
+      legacyStatus: 'Attention',
+      refRange: parsed.raw || ref,
+      explanation: `${name} (${cleanVal}) requires manual interpretation against the laboratory reference.`
+    };
+  }
+});
 
 const CLINICAL_PARAMETER_RULES = [
   // --- 1. HEMATOLOGY / COMPLETE BLOOD COUNT (CBC) ---
@@ -1228,40 +1336,89 @@ const CLINICAL_PARAMETER_RULES = [
   {
     name: 'Vitamin D (25-OH)',
     category: 'Micronutrients',
-    pattern: /(?:vitamin\s*d|25\s*hydroxy).*?[:=]?\s*([0-9\.]+)\s*(ng\/ml)?.*?(\((.*?)\))?/i,
+    pattern: /(?:vitamin\s*d(?:\s*\(?(?:25[\-\s]*oh|total)\)?)?|25[\-\s]*hydroxy\s*vitamin\s*d(?:\s*\(total\))?)\s*(?:\([^)]*\))?\s*[:=\-]?\s*([0-9]+(?:\.[0-9]+)?)\s*(ng\/ml|nmol\/l)?\s*(?:\(([^)]+)\))?/i,
     unit: 'ng/mL',
     defaultRange: '30 - 100 ng/mL',
     evaluate: (val, ref) => {
       const num = parseFloat(val);
       const parsed = parseReferenceRange(ref);
       const min = parsed?.min ?? 30;
-      let status = num < 20 ? 'Below Range' : num < min ? 'Below Range' : 'Within Reference Range';
-      let flag = num < min ? 'LOW' : 'NORMAL';
-      let legacyStatus = num < 20 ? 'Abnormal' : num < min ? 'Attention' : 'Normal';
-      return { status, flag, legacyStatus, refRange: ref || '30 - 100 ng/mL', refMin: min, refMax: 100, explanation: `Vitamin D (${num} ng/mL) indicates ${status === 'Below Range' ? 'deficiency/insufficiency; discuss supplementation' : 'adequate levels'}.` };
+      const max = parsed?.max ?? 100;
+      let status = num < min ? 'Below Range' : num > max ? 'Above Range' : 'Within Reference Range';
+      let flag = num < min ? 'LOW' : num > max ? 'HIGH' : 'NORMAL';
+      let legacyStatus = num < 20 ? 'Abnormal' : flag !== 'NORMAL' ? 'Attention' : 'Normal';
+      return { status, flag, legacyStatus, refRange: ref || '30 - 100 ng/mL', refMin: min, refMax: max, explanation: `Vitamin D (${num} ng/mL) indicates ${status === 'Below Range' ? 'deficiency/insufficiency; discuss supplementation' : status === 'Above Range' ? 'elevated level; review with doctor' : 'adequate levels'}.` };
     }
   },
   {
     name: 'Vitamin B12',
     category: 'Micronutrients',
-    pattern: /(?:vitamin\s*b12|b12).*?[:=]?\s*([0-9\.]+)\s*(pg\/ml)?.*?(\((.*?)\))?/i,
+    pattern: /(?:vitamin\s*b[\-\s]*12|cyanocobalamin|cobalamin)\b(?:\s*\([^)]*\))?\s*[:=\-]?\s*([0-9]+(?:\.[0-9]+)?)\s*(pg\/ml|pmol\/l)?\s*(?:\(([^)]+)\))?/i,
     unit: 'pg/mL',
     defaultRange: '211 - 911 pg/mL',
     evaluate: (val, ref) => {
       const num = parseFloat(val);
       const parsed = parseReferenceRange(ref);
       const min = parsed?.min ?? 211;
-      let status = num < min ? 'Below Range' : 'Within Reference Range';
-      let flag = num < min ? 'LOW' : 'NORMAL';
-      let legacyStatus = num < min ? 'Attention' : 'Normal';
-      return { status, flag, legacyStatus, refRange: ref || '211 - 911 pg/mL', refMin: min, refMax: 911, explanation: `Vitamin B12 (${num} pg/mL) is ${status === 'Below Range' ? 'lower than standard target' : 'normal'}.` };
+      const max = parsed?.max ?? 911;
+      let status = num < min ? 'Below Range' : num > max ? 'Above Range' : 'Within Reference Range';
+      let flag = num < min ? 'LOW' : num > max ? 'HIGH' : 'NORMAL';
+      let legacyStatus = flag === 'NORMAL' ? 'Normal' : 'Attention';
+      return { status, flag, legacyStatus, refRange: ref || '211 - 911 pg/mL', refMin: min, refMax: max, explanation: `Vitamin B12 (${num} pg/mL) is ${status === 'Below Range' ? 'lower than standard target' : status === 'Above Range' ? 'above reference interval' : 'normal'}.` };
     }
-  }
+  },
+  // --- ADDITIONAL CBC DIFFERENTIAL ---
+  createNumericRule({ name: 'Monocytes', category: 'Hematology', names: ['monocytes?'], units: ['%'], unit: '%', label: 'Monocytes' }),
+  createNumericRule({ name: 'Basophils', category: 'Hematology', names: ['basophils?'], units: ['%'], unit: '%', label: 'Basophils' }),
+  // --- ADDITIONAL LFT ---
+  createNumericRule({ name: 'Serum Bilirubin (Indirect)', category: 'Liver Function', names: ['bilirubin\\s*\\(?indirect\\)?', 'indirect\\s*bilirubin', 'unconjugated\\s*bilirubin'], units: ['mg\\/dl'], unit: 'mg/dL', label: 'Indirect bilirubin' }),
+  createNumericRule({ name: 'GGT (Gamma Glutamyl Transferase)', category: 'Liver Function', names: ['gamma\\s*glutamyl\\s*transferase', '\\bggt\\b', '\\bggtp\\b'], units: ['u\\/l', 'iu\\/l'], unit: 'U/L', label: 'Serum GGT' }),
+  createNumericRule({ name: 'Total Protein', category: 'Liver Function', names: ['total\\s*protein', 'serum\\s*protein'], units: ['g\\/dl'], unit: 'g/dL', label: 'Total protein' }),
+  createNumericRule({ name: 'Serum Albumin', category: 'Liver Function', names: ['serum\\s*albumin', '\\balbumin\\b'], units: ['g\\/dl'], unit: 'g/dL', label: 'Serum albumin' }),
+  createNumericRule({ name: 'Serum Globulin', category: 'Liver Function', names: ['serum\\s*globulin', '\\bglobulin\\b'], units: ['g\\/dl'], unit: 'g/dL', label: 'Serum globulin' }),
+  createNumericRule({ name: 'Albumin / Globulin Ratio', category: 'Liver Function', names: ['a\\s*\\/\\s*g\\s*ratio', 'albumin\\s*\\/\\s*globulin\\s*ratio'], units: ['ratio'], unit: 'Ratio', label: 'A/G ratio' }),
+  // --- ADDITIONAL KFT ---
+  createNumericRule({ name: 'Blood Urea', category: 'Kidney Function', names: ['blood\\s*urea(?!\\s*nitrogen)', 'serum\\s*urea'], units: ['mg\\/dl'], unit: 'mg/dL', label: 'Blood urea' }),
+  createNumericRule({ name: 'eGFR', category: 'Kidney Function', names: ['\\begfr\\b', 'estimated\\s*gfr'], units: ['ml\\/min\\/1\\.73m2', 'ml\\/min'], unit: 'mL/min/1.73m²', label: 'Estimated GFR' }),
+  // --- ADDITIONAL THYROID PROFILE ---
+  createNumericRule({ name: 'Total T3', category: 'Endocrinology', names: ['total\\s*t3', 'triiodothyronine\\s*\\(?t3\\)?', '\\bt3\\b'], units: ['ng\\/dl', 'nmol\\/l'], unit: 'ng/dL', label: 'Total T3' }),
+  createNumericRule({ name: 'Total T4', category: 'Endocrinology', names: ['total\\s*t4', 'thyroxine\\s*\\(?t4\\)?', '\\bt4\\b'], units: ['mcg\\/dl', 'ug\\/dl', 'µg\\/dl'], unit: 'µg/dL', label: 'Total T4' }),
+  createNumericRule({ name: 'Free T3', category: 'Endocrinology', names: ['free\\s*t3', '\\bft3\\b'], units: ['pg\\/ml', 'pmol\\/l'], unit: 'pg/mL', label: 'Free T3' }),
+  createNumericRule({ name: 'Free T4', category: 'Endocrinology', names: ['free\\s*t4', '\\bft4\\b'], units: ['ng\\/dl', 'pmol\\/l'], unit: 'ng/dL', label: 'Free T4' }),
+  // --- ADDITIONAL LIPID PROFILE ---
+  createNumericRule({ name: 'VLDL Cholesterol', category: 'Lipid Profile', names: ['vldl\\s*cholesterol', '\\bvldl\\b'], units: ['mg\\/dl'], unit: 'mg/dL', label: 'VLDL cholesterol' }),
+  createNumericRule({ name: 'Non-HDL Cholesterol', category: 'Lipid Profile', names: ['non[\\s\\-]*hdl\\s*cholesterol'], units: ['mg\\/dl'], unit: 'mg/dL', label: 'Non-HDL cholesterol' }),
+  createNumericRule({ name: 'Total Cholesterol / HDL Ratio', category: 'Lipid Profile', names: ['total\\s*chol\\s*\\/\\s*hdl\\s*ratio', 'tc\\s*\\/\\s*hdl\\s*ratio', 'cholesterol\\s*\\/\\s*hdl\\s*ratio'], units: ['ratio'], unit: 'Ratio', label: 'Total Cholesterol / HDL ratio' }),
+  // --- ADDITIONAL GLYCEMIC ---
+  createNumericRule({ name: 'Post-Prandial Blood Glucose (PPBS)', category: 'Glycemic Profile', names: ['post[\\s\\-]*prandial\\s*(?:blood\\s*)?(?:glucose|sugar)', '\\bppbs\\b', 'pp\\s*blood\\s*sugar'], units: ['mg\\/dl'], unit: 'mg/dL', label: 'Post-prandial blood glucose' }),
+  createNumericRule({ name: 'Random Blood Glucose (RBS)', category: 'Glycemic Profile', names: ['random\\s*(?:blood\\s*)?(?:glucose|sugar)', '\\brbs\\b'], units: ['mg\\/dl'], unit: 'mg/dL', label: 'Random blood glucose' }),
+  // --- IRON PROFILE ---
+  createNumericRule({ name: 'Serum Iron', category: 'Iron Profile', names: ['serum\\s*iron', '\\biron,\\s*serum\\b', '(?:^|\\n)\\s*iron\\b'], units: ['mcg\\/dl', 'ug\\/dl', 'µg\\/dl'], unit: 'µg/dL', label: 'Serum iron' }),
+  createNumericRule({ name: 'Serum Ferritin', category: 'Iron Profile', names: ['serum\\s*ferritin', '\\bferritin\\b'], units: ['ng\\/ml'], unit: 'ng/mL', label: 'Serum ferritin' }),
+  createNumericRule({ name: 'TIBC (Total Iron Binding Capacity)', category: 'Iron Profile', names: ['total\\s*iron\\s*binding\\s*capacity', '\\btibc\\b'], units: ['mcg\\/dl', 'ug\\/dl', 'µg\\/dl'], unit: 'µg/dL', label: 'TIBC' }),
+  createNumericRule({ name: 'UIBC', category: 'Iron Profile', names: ['unsaturated\\s*iron\\s*binding\\s*capacity', '\\buibc\\b'], units: ['mcg\\/dl', 'ug\\/dl', 'µg\\/dl'], unit: 'µg/dL', label: 'UIBC' }),
+  createNumericRule({ name: 'Transferrin Saturation', category: 'Iron Profile', names: ['transferrin\\s*saturation', '\\btsat\\b'], units: ['%'], unit: '%', label: 'Transferrin saturation' }),
+  // --- ELECTROLYTES ---
+  createNumericRule({ name: 'Serum Sodium (Na+)', category: 'Electrolytes', names: ['serum\\s*sodium', '\\bsodium\\b', '\\bna\\+?\\b'], units: ['mmol\\/l', 'meq\\/l'], unit: 'mmol/L', label: 'Serum sodium' }),
+  createNumericRule({ name: 'Serum Potassium (K+)', category: 'Electrolytes', names: ['serum\\s*potassium', '\\bpotassium\\b'], units: ['mmol\\/l', 'meq\\/l'], unit: 'mmol/L', label: 'Serum potassium' }),
+  createNumericRule({ name: 'Serum Chloride (Cl-)', category: 'Electrolytes', names: ['serum\\s*chloride', '\\bchloride\\b'], units: ['mmol\\/l', 'meq\\/l'], unit: 'mmol/L', label: 'Serum chloride' }),
+  createNumericRule({ name: 'Bicarbonate (HCO3-)', category: 'Electrolytes', names: ['bicarbonate', '\\bhco3\\b'], units: ['mmol\\/l', 'meq\\/l'], unit: 'mmol/L', label: 'Bicarbonate' }),
+  createNumericRule({ name: 'Serum Magnesium', category: 'Electrolytes', names: ['serum\\s*magnesium', '\\bmagnesium\\b'], units: ['mg\\/dl'], unit: 'mg/dL', label: 'Serum magnesium' }),
+  createNumericRule({ name: 'Serum Phosphorus', category: 'Electrolytes', names: ['serum\\s*phosphorus', '\\bphosphorus\\b', 'inorganic\\s*phosphate'], units: ['mg\\/dl'], unit: 'mg/dL', label: 'Serum phosphorus' }),
+  // --- URINE ROUTINE ---
+  createNumericRule({ name: 'Urine Specific Gravity', category: 'Urine Routine', names: ['specific\\s*gravity', 'urine\\s*sp\\.?\\s*gr\\.?'], units: [], unit: '', label: 'Urine specific gravity' }),
+  createNumericRule({ name: 'Urine pH', category: 'Urine Routine', names: ['urine\\s*ph', '\\bph\\b'], units: [], unit: '', label: 'Urine pH' }),
+  createQualitativeRule({ name: 'Urine Protein / Albumin', category: 'Urine Routine', names: ['urine\\s*(?:protein|albumin)', 'protein\\s*\\(urine\\)'] }),
+  createQualitativeRule({ name: 'Urine Glucose / Sugar', category: 'Urine Routine', names: ['urine\\s*(?:glucose|sugar)'] }),
+  createQualitativeRule({ name: 'Urine Ketones', category: 'Urine Routine', names: ['urine\\s*ketones?', 'ketone\\s*bodies'] }),
+  createNumericRule({ name: 'Urine Pus Cells', category: 'Urine Routine', names: ['pus\\s*cells?', 'urine\\s*leukocytes'], units: ['\\/hpf', 'hpf'], unit: '/hpf', label: 'Urine pus cells' }),
+  createNumericRule({ name: 'Urine Red Blood Cells (RBC)', category: 'Urine Routine', names: ['urine\\s*rbc', 'rbc\\s*\\(urine\\)'], units: ['\\/hpf', 'hpf'], unit: '/hpf', label: 'Urine RBC' })
 ];
 
 /**
  * Deterministically extract verified lab parameters from document text
  * Uses laboratory's own printed reference intervals whenever available.
+ * Never invents missing reference intervals; marks items without a printed interval as Needs Review.
  */
 const extractClinicalParameters = (text, sourcePage = 1) => {
   if (!text || typeof text !== 'string') {
@@ -1274,6 +1431,7 @@ const extractClinicalParameters = (text, sourcePage = 1) => {
       aboveRange: [],
       belowRange: [],
       needsReview: [],
+      verifiedResults: [],
       reportDate: '',
       summaryCounts: { total: 0, inRange: 0, aboveRange: 0, belowRange: 0, needsReview: 0, verifiedCount: 0 }
     };
@@ -1285,8 +1443,8 @@ const extractClinicalParameters = (text, sourcePage = 1) => {
   cleanText = cleanText.replace(/\bL\s+ymphocytes?\b/gi, 'Lymphocytes');
   cleanText = cleanText.replace(/\bV\s+olume\b/gi, 'Volume');
   cleanText = cleanText.replace(/\bW\s+idal\b/gi, 'Widal');
+  cleanText = cleanText.replace(/\bT\s+yphoid\b/gi, 'Typhoid');
   cleanText = cleanText.replace(/\bHAEMA\s+T\s+OLOGY\b/gi, 'HAEMATOLOGY');
-  cleanText = cleanText.replace(/(\d)[ \t]+(\d(?:\.\d+)?)/g, '$1$2');
 
   const reportDate = extractReportDate(cleanText);
   const normal = [];
@@ -1296,45 +1454,98 @@ const extractClinicalParameters = (text, sourcePage = 1) => {
   const aboveRange = [];
   const belowRange = [];
   const needsReview = [];
+  const verifiedResults = [];
   const parameters = [];
+  const seenNames = new Set();
 
   for (const rule of CLINICAL_PARAMETER_RULES) {
+    if (seenNames.has(rule.name.toLowerCase())) continue;
     const match = cleanText.match(rule.pattern);
     if (match && match[1]) {
-      const rawVal = match[1].trim();
-      let rawRef = (match[2] && /[0-9\-–—<>]|negative|normal/i.test(match[2])) ? match[2].trim() : (match[4] ? match[4].trim() : '');
+      const rawVal = match[1].replace(/,/g, '').trim();
+      let rawRef = '';
+      if (match[2] && /[0-9\-–—<>]|negative|normal|non[\s\-]?reactive/i.test(match[2])) {
+        rawRef = match[2].trim();
+      } else if (match[3] && /[0-9\-–—<>]|negative|normal|non[\s\-]?reactive/i.test(match[3])) {
+        rawRef = match[3].trim();
+      } else if (match[4] && /[0-9\-–—<>]|negative|normal|non[\s\-]?reactive/i.test(match[4])) {
+        rawRef = match[4].trim();
+      }
 
-      // If regex capture group didn't get reference, extract from the line where parameter appeared
-      if (!rawRef && match.index !== undefined) {
-        const line = cleanText.slice(match.index).split(/\r?\n/)[0];
-        const parenMatch = line.match(/\(([^)]+)\)/);
-        if (parenMatch) {
+      const sliceFromMatch = match.index !== undefined ? cleanText.slice(match.index) : '';
+      const lines = sliceFromMatch.split(/\r?\n/);
+      const evidence = String(lines.filter(Boolean).slice(0, 2).join(' | ') || match[0] || '').trim().slice(0, 220);
+
+      // Extract printed reference range from matched line or immediate range-only lines right after the value
+      if (!rawRef && sliceFromMatch) {
+        const valIdx = sliceFromMatch.indexOf(match[1]);
+        const fromValue = valIdx >= 0 ? sliceFromMatch.slice(valIdx) : sliceFromMatch;
+        const afterValLines = fromValue.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+        const valueLine = afterValLines[0] || '';
+        const parenMatch = valueLine.match(/\(([^)]+)\)/);
+        if (parenMatch && /[0-9\-–—<>]|negative|normal|non[\s\-]?reactive/i.test(parenMatch[1])) {
           rawRef = parenMatch[1].trim();
         } else {
-          const refWord = line.match(/(?:ref(?:erence)?(?:\s*range|\s*interval)?|normal\s*range)[:\s]*([0-9<>\s\.\-–—\/%a-zA-Z]+)/i);
-          if (refWord) rawRef = refWord[1].trim();
+          const refWord = valueLine.match(/(?:ref(?:erence)?(?:\s*range|\s*interval)?|bio\.?\s*ref\.?\s*interval|normal\s*range)[:\s]*([0-9<>\s\.\-–—\/%,a-zA-Z]+)/i);
+          if (refWord && /[0-9\-–—<>]|negative|normal/i.test(refWord[1])) {
+            rawRef = refWord[1].trim();
+          } else {
+            for (let k = 1; k <= 2 && k < afterValLines.length; k++) {
+              const cand = afterValLines[k]
+                .replace(/^\(|\)$/g, '')
+                .replace(/\b(\d)\s+(\d\.\d+)/g, '$1$2')
+                .trim();
+              if (/^(?:bio\.?\s*ref\.?\s*interval|ref(?:erence)?(?:\s*range|\s*interval)?|normal\s*range)?[:\s]*(?:[0-9,]+\s*[-–—]\s*[0-9,]+|[<>]=?\s*[0-9,]+|negative|non[\s\-]?reactive|normal)/i.test(cand)) {
+                rawRef = cand.replace(/^(?:bio\.?\s*ref\.?\s*interval|ref(?:erence)?(?:\s*range|\s*interval)?|normal\s*range)[:\s]*/i, '').trim();
+                break;
+              }
+            }
+          }
         }
       }
 
-      const cleanRef = rawRef ? rawRef.replace(/^ref(?:erence)?(?:\s*range|\s*interval)?[:\s]*/i, '').trim() : '';
-      const evalResult = rule.evaluate(rawVal, cleanRef || rawRef);
-      const numericVal = parseFloat(rawVal.replace(/,/g, ''));
-      const isQualitative = /negative|positive|non-reactive|reactive/i.test(rawVal);
+      const cleanRef = rawRef ? rawRef.replace(/^(?:ref(?:erence)?(?:\s*range|\s*interval)?|bio\.?\s*ref\.?\s*interval|normal\s*range)[:\s]*/i, '').trim() : '';
+      const hasPrintedRef = Boolean(cleanRef && (parseLabReferenceRange(cleanRef) || parseReferenceRange(cleanRef)));
+      const numericVal = parseFloat(rawVal);
+      const isQualitative = /negative|positive|non[\s\-]?reactive|reactive|absent|present|trace|nil|normal|clear|turbid|\d\+/i.test(rawVal);
+      const isPureQualitativeBaseline =
+        !hasPrintedRef &&
+        isQualitative &&
+        rule.defaultRange &&
+        /^(?:negative|non[\s\-]?reactive|normal|absent)$/i.test(String(rule.defaultRange).trim());
 
-      const isVerified = (isQualitative || !isNaN(numericVal)) && evalResult.status !== 'Needs Review';
+      const evalResult = hasPrintedRef
+        ? rule.evaluate(rawVal, cleanRef)
+        : isPureQualitativeBaseline
+        ? rule.evaluate(rawVal, rule.defaultRange)
+        : {
+            status: 'Needs Review',
+            flag: 'NEEDS_REVIEW',
+            legacyStatus: 'Attention',
+            refRange: 'Not specified in report',
+            refMin: null,
+            refMax: null,
+            explanation: `${rule.name} (${rule.unit ? `${match[1].trim()} ${rule.unit}` : match[1].trim()}) was detected without a printed laboratory reference interval. Flagged for review.`
+          };
+
+      const isVerified = (hasPrintedRef || isPureQualitativeBaseline) && (isQualitative || !isNaN(numericVal)) && evalResult.status !== 'Needs Review';
+
+      seenNames.add(rule.name.toLowerCase());
 
       const paramObj = {
         name: rule.name,
-        value: rule.unit ? `${rawVal} ${rule.unit}` : rawVal,
+        value: rule.unit ? `${match[1].trim()} ${rule.unit}` : match[1].trim(),
         numericValue: isNaN(numericVal) ? null : numericVal,
-        unit: rule.unit,
-        referenceRange: cleanRef || evalResult.refRange || rawRef || rule.defaultRange || '',
+        unit: rule.unit || '',
+        referenceRange: hasPrintedRef ? (cleanRef || evalResult.refRange) : isPureQualitativeBaseline ? evalResult.refRange : 'Not specified in report',
         refMin: evalResult.refMin ?? null,
         refMax: evalResult.refMax ?? null,
         status: evalResult.status,
         flag: evalResult.flag,
         category: rule.category || 'General',
         isVerified,
+        confidence: hasPrintedRef ? 0.92 : 0.62,
+        evidence,
         sourcePage,
         reportDate,
         simpleExplanation: evalResult.explanation
@@ -1342,7 +1553,6 @@ const extractClinicalParameters = (text, sourcePage = 1) => {
 
       parameters.push(paramObj);
 
-      // Legacy arrays
       if (evalResult.legacyStatus === 'Abnormal') {
         abnormal.push(paramObj);
       } else if (evalResult.legacyStatus === 'Attention') {
@@ -1351,13 +1561,15 @@ const extractClinicalParameters = (text, sourcePage = 1) => {
         normal.push(paramObj);
       }
 
-      // New accessible categorizations
       if (evalResult.status === 'Within Reference Range') {
         withinRange.push(paramObj);
+        verifiedResults.push(paramObj);
       } else if (evalResult.status === 'Above Range') {
         aboveRange.push(paramObj);
+        verifiedResults.push(paramObj);
       } else if (evalResult.status === 'Below Range') {
         belowRange.push(paramObj);
+        verifiedResults.push(paramObj);
       } else {
         needsReview.push(paramObj);
       }
@@ -1365,7 +1577,7 @@ const extractClinicalParameters = (text, sourcePage = 1) => {
   }
 
   const total = parameters.length;
-  const verifiedCount = parameters.filter(p => p.isVerified).length;
+  const verifiedCount = verifiedResults.length;
   const summaryCounts = {
     total,
     verifiedCount,
@@ -1388,6 +1600,7 @@ const extractClinicalParameters = (text, sourcePage = 1) => {
     aboveRange,
     belowRange,
     needsReview,
+    verifiedResults,
     reportDate,
     summaryCounts
   };
@@ -1921,87 +2134,228 @@ const streamGemini = async (userMessage, history = [], onChunk, userProfile = nu
  * 2. Real-Time Deep Clinical Document Analyzer with Deterministic Extraction & Gemini Explanation
  * Strictly avoids fake health scores or fabricated clinical advice when AI is unconfigured or failed.
  */
-const analyzeReportWithAI = async (documentText, fileName, patientName = 'Patient') => {
-  const cleanText = String(documentText || '').trim();
+const buildReportSummaryCounts = (parameters = [], partitioned = null) => {
+  const parts = partitioned || partitionParameters(parameters);
+  const total = parameters.length;
+  const verifiedCount = parts.verifiedResults.length;
+  return {
+    total,
+    verifiedCount,
+    inRange: parts.withinRange.length,
+    inRangePercent: verifiedCount > 0 ? Math.round((parts.withinRange.length / verifiedCount) * 100) : 0,
+    aboveRange: parts.aboveRange.length,
+    aboveRangePercent: verifiedCount > 0 ? Math.round((parts.aboveRange.length / verifiedCount) * 100) : 0,
+    belowRange: parts.belowRange.length,
+    belowRangePercent: verifiedCount > 0 ? Math.round((parts.belowRange.length / verifiedCount) * 100) : 0,
+    needsReview: parts.needsReview.length,
+    needsReviewPercent: total > 0 ? Math.round((parts.needsReview.length / total) * 100) : 0
+  };
+};
 
-  // Basic validation
-  if (!cleanText || cleanText.length < 20) {
+const normalizeBiomarkerKey = (name = '') =>
+  String(name || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, '')
+    .replace(/[^a-z0-9]/g, '')
+    .replace(/haemoglobin/g, 'hemoglobin')
+    .replace(/^totalwbccount$/, 'wbc')
+    .replace(/^totalrbccount$/, 'rbc')
+    .replace(/^tsh$/, 'thyroidstimulatinghormone');
+
+const mergeAiAndRegexParameters = (aiNormalized = [], regexParams = []) => {
+  const merged = [...aiNormalized];
+  const existingKeys = new Set(merged.map((p) => normalizeBiomarkerKey(p.name)));
+  for (const rp of regexParams) {
+    const k = normalizeBiomarkerKey(rp.name);
+    if (!k || existingKeys.has(k)) continue;
+    existingKeys.add(k);
+    merged.push(rp);
+  }
+  return merged;
+};
+
+const analyzeReportWithAI = async (inputOrText, fileNameArg = 'Medical_Report.pdf', patientNameArg = 'Patient', extraOpts = {}) => {
+  const opts =
+    inputOrText && typeof inputOrText === 'object' && !Array.isArray(inputOrText)
+      ? inputOrText
+      : { documentText: inputOrText, fileName: fileNameArg, patientName: patientNameArg, ...extraOpts };
+
+  const fileName = String(opts.fileName || fileNameArg || 'Medical_Report.pdf').trim();
+  const patientName = String(opts.patientName || patientNameArg || 'Patient').trim();
+  const fileBase64 = opts.fileBase64 ? String(opts.fileBase64).trim() : '';
+  const mimeType = opts.mimeType ? String(opts.mimeType).trim() : '';
+  const onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : () => {};
+
+  onProgress('UPLOADING_REPORT', 10, 'Validating uploaded medical report...');
+
+  // 1. Validate binary payload (PDF/JPG/PNG magic bytes & corruption) if provided
+  const binaryCheck = validateUploadedBinaryPayload(fileBase64, mimeType, fileName);
+  if (!binaryCheck.valid) {
     return {
       isValidReport: false,
-      invalidReason: 'Document does not contain sufficient text content to parse clinical data.',
+      invalidReason: binaryCheck.error,
+      errorCode: binaryCheck.errorCode,
+      retryable: false,
+      processingStatus: 'ANALYSIS_FAILED',
       extractionStatus: 'REPORT_EXTRACTION_FAILED',
-      aiStatus: 'AI_NOT_CONFIGURED',
-      reportTitle: fileName || 'Uploaded Document',
+      aiStatus: 'AI_ERROR',
+      reportTitle: fileName,
       healthScore: null,
-      scoreStatus: 'Needs Review',
-      summary: 'The uploaded file does not contain readable clinical text. Please upload a clear digital medical lab PDF.',
+      scoreStatus: 'Analysis Failed',
+      summary: binaryCheck.error,
+      parameters: [],
       normalFindings: [],
       abnormalFindings: [],
       attentionParameters: [],
+      withinRange: [],
+      aboveRange: [],
+      belowRange: [],
+      needsReview: [],
+      verifiedResults: [],
       questionsForDoctor: [],
       lifestyleRecommendations: [],
-      disclaimer: 'Educational healthcare information only.'
+      disclaimer: REPORT_ANALYSIS_DISCLAIMER
     };
   }
 
-  // Check document authenticity (detect non-medical files: programming, memes, general receipts)
+  let cleanText = String(opts.documentText || '').trim();
+  const hasBinaryMedia = Boolean(binaryCheck.base64Data && binaryCheck.normalizedMime);
+
+  onProgress('EXTRACTING_TEXT', 28, hasBinaryMedia ? 'Preparing document & OCR extraction...' : 'Extracting document text...');
+
+  // Try server-side digital PDF text extraction if a raw PDF binary was uploaded without pre-extracted text
+  if (binaryCheck.normalizedMime === 'application/pdf' && binaryCheck.buffer && cleanText.length < 40) {
+    try {
+      const pdfExtracted = extractAllTextFromPdfBuffer(binaryCheck.buffer);
+      if (pdfExtracted && pdfExtracted.length > cleanText.length) {
+        cleanText = pdfExtracted;
+      }
+    } catch (_) {
+      // Scanned or compressed object-stream PDFs fall through seamlessly to Gemini multimodal OCR
+    }
+  }
+
+  // Reject when NEITHER binary document NOR sufficient text is available
+  if (!hasBinaryMedia && (!cleanText || cleanText.length < 20)) {
+    return {
+      isValidReport: false,
+      invalidReason: 'Document does not contain sufficient readable text or image data to parse clinical parameters.',
+      errorCode: 'EMPTY_EXTRACTION',
+      retryable: false,
+      processingStatus: 'ANALYSIS_FAILED',
+      extractionStatus: 'REPORT_EXTRACTION_FAILED',
+      aiStatus: 'AI_NOT_CONFIGURED',
+      reportTitle: fileName,
+      healthScore: null,
+      scoreStatus: 'Needs Review',
+      summary: 'The uploaded file does not contain readable clinical text. Please upload a clear digital PDF or a clear JPG/PNG scan.',
+      parameters: [],
+      normalFindings: [],
+      abnormalFindings: [],
+      attentionParameters: [],
+      withinRange: [],
+      aboveRange: [],
+      belowRange: [],
+      needsReview: [],
+      verifiedResults: [],
+      questionsForDoctor: [],
+      lifestyleRecommendations: [],
+      disclaimer: REPORT_ANALYSIS_DISCLAIMER
+    };
+  }
+
+  // Guardrail against obvious non-medical source code / unrelated files
   const nonMedicalKeywords = [
     'def ', 'function(', 'console.log', 'public static void', 'import react',
     'select * from', 'npm install', 'football match', 'fifa world cup', 'crypto wallet'
   ];
-  const isObviousNonMedical = nonMedicalKeywords.some(kw => cleanText.toLowerCase().includes(kw));
+  const isObviousNonMedical = cleanText.length >= 20 && nonMedicalKeywords.some((kw) => cleanText.toLowerCase().includes(kw));
   if (isObviousNonMedical) {
     return {
       isValidReport: false,
       invalidReason: 'Uploaded file appears to be a programming or non-medical document rather than an authentic clinical laboratory report.',
+      errorCode: 'NON_MEDICAL_DOCUMENT',
+      retryable: false,
+      processingStatus: 'ANALYSIS_FAILED',
       extractionStatus: 'REPORT_EXTRACTION_FAILED',
       aiStatus: 'AI_NOT_CONFIGURED',
       reportTitle: fileName || 'Non-Medical Document',
       healthScore: null,
       scoreStatus: 'Needs Review',
-      summary: '⚠️ Non-Clinical Document Flag: No medical lab biomarkers detected. Please upload an authentic blood test, pathology, or metabolic report.',
-      normalFindings: [],
-      abnormalFindings: [],
-      attentionParameters: [],
-      questionsForDoctor: [],
-      lifestyleRecommendations: [],
-      disclaimer: 'JIVEXA AI authenticity guardrail.'
-    };
-  }
-
-  // 1. Run Genuine Deterministic Parameter Extraction
-  const extracted = extractClinicalParameters(cleanText);
-
-  // If no parameters matched at all
-  if (extracted.parameters.length === 0) {
-    return {
-      isValidReport: false,
-      invalidReason: 'No standard clinical laboratory biomarkers (e.g. Hemoglobin, TLC, Platelets, Cholesterol, Glucose, HbA1c, TSH) could be identified in the document text.',
-      extractionStatus: 'EXTRACTION_FAILED',
-      aiStatus: 'AI_NOT_CONFIGURED',
-      reportTitle: fileName || 'Unrecognized Document',
-      healthScore: null,
-      scoreStatus: 'Needs Review',
-      summary: '⚠️ No verified clinical parameters detected. The document may be low-resolution or in an unsupported format.',
+      summary: 'Non-Clinical Document Flag: No medical lab biomarkers detected. Please upload an authentic blood test, pathology, or metabolic report.',
       parameters: [],
       normalFindings: [],
       abnormalFindings: [],
       attentionParameters: [],
+      withinRange: [],
+      aboveRange: [],
+      belowRange: [],
+      needsReview: [],
+      verifiedResults: [],
       questionsForDoctor: [],
       lifestyleRecommendations: [],
-      disclaimer: 'Educational healthcare guidance only.'
+      disclaimer: REPORT_ANALYSIS_DISCLAIMER
     };
   }
 
-  // 2. Configuration Check: If Gemini Report key is NOT configured, DO NOT compute health score or fabricate AI interpretation!
-  const scoreResult = calculateDeterministicHealthScore(extracted);
-  const extractionStatus = extracted.parameters.length >= 3 ? 'EXTRACTION_SUCCESSFUL' : 'EXTRACTION_PARTIALLY_SUCCESSFUL';
+  onProgress('DETECTING_PARAMETERS', 45, 'Detecting laboratory panels and biomarkers...');
+  const sanitizedText = sanitizePromptInjectionText(cleanText);
+  const extracted = cleanText.length >= 20
+    ? extractClinicalParameters(cleanText)
+    : {
+        parameters: [],
+        normal: [],
+        abnormal: [],
+        attention: [],
+        withinRange: [],
+        aboveRange: [],
+        belowRange: [],
+        needsReview: [],
+        verifiedResults: [],
+        reportDate: '',
+        summaryCounts: { total: 0, inRange: 0, aboveRange: 0, belowRange: 0, needsReview: 0, verifiedCount: 0 }
+      };
 
+  // 2. If Gemini Report API is NOT configured, return deterministic extraction results without inventing scores
   if (!config.reportAi.isConfigured()) {
+    if (extracted.parameters.length === 0) {
+      return {
+        isValidReport: false,
+        invalidReason: hasBinaryMedia
+          ? 'AI OCR is required for scanned PDFs and image reports, but GEMINI_REPORT_API_KEY is not configured.'
+          : 'No standard clinical laboratory biomarkers (e.g. Hemoglobin, TLC, Platelets, Cholesterol, Glucose, HbA1c, TSH) could be identified in the document text.',
+        errorCode: hasBinaryMedia ? 'AI_NOT_CONFIGURED' : 'EMPTY_EXTRACTION',
+        retryable: hasBinaryMedia,
+        processingStatus: 'ANALYSIS_FAILED',
+        extractionStatus: 'EXTRACTION_FAILED',
+        aiStatus: 'AI_NOT_CONFIGURED',
+        reportTitle: fileName || 'Unrecognized Document',
+        healthScore: null,
+        scoreStatus: 'Needs Review',
+        summary: hasBinaryMedia
+          ? 'Scanned document/image OCR requires active AI service configuration.'
+          : 'No verified clinical parameters detected in the uploaded text.',
+        parameters: [],
+        normalFindings: [],
+        abnormalFindings: [],
+        attentionParameters: [],
+        withinRange: [],
+        aboveRange: [],
+        belowRange: [],
+        needsReview: [],
+        verifiedResults: [],
+        questionsForDoctor: [],
+        lifestyleRecommendations: [],
+        disclaimer: REPORT_ANALYSIS_DISCLAIMER
+      };
+    }
+
+    const scoreResult = calculateDeterministicHealthScore(extracted);
     return {
       isValidReport: true,
       invalidReason: '',
-      extractionStatus,
+      processingStatus: 'ANALYSIS_COMPLETED',
+      extractionStatus: extracted.parameters.length >= 3 ? 'EXTRACTION_SUCCESSFUL' : 'EXTRACTION_PARTIALLY_SUCCESSFUL',
       aiStatus: 'AI_NOT_CONFIGURED',
       reportTitle: fileName || 'Clinical Lab Report',
       patientName,
@@ -2011,8 +2365,8 @@ const analyzeReportWithAI = async (documentText, fileName, patientName = 'Patien
       scoreFormula: '',
       scoreMethodology: scoreResult.scoreMethodology || '',
       dataCompleteness: scoreResult.dataCompleteness,
-      summaryCounts: scoreResult.summaryCounts,
-      summary: 'AI clinical interpretation is not configured. Please set GEMINI_REPORT_API_KEY in backend/.env to generate clinical summaries, biomarker health scores, and medical explanations.',
+      summaryCounts: extracted.summaryCounts,
+      summary: 'AI clinical interpretation is not configured. Verified laboratory parameters were extracted deterministically without inventing scores or diagnoses.',
       parameters: extracted.parameters,
       normalFindings: extracted.normal,
       abnormalFindings: extracted.abnormal,
@@ -2021,153 +2375,240 @@ const analyzeReportWithAI = async (documentText, fileName, patientName = 'Patien
       aboveRange: extracted.aboveRange,
       belowRange: extracted.belowRange,
       needsReview: extracted.needsReview,
+      verifiedResults: extracted.verifiedResults,
       possibleFactors: [],
       questionsForDoctor: [],
       lifestyleRecommendations: [],
-      disclaimer: 'Extracted raw laboratory parameters only. Clinical interpretation and health index require active AI service configuration.',
+      disclaimer: REPORT_ANALYSIS_DISCLAIMER,
       analyzedAt: new Date().toISOString()
     };
   }
 
-  // 3. AI Interpretation Stage (when GEMINI_REPORT_API_KEY is configured)
-  const configuredReportModel = config.reportAi.model || PRIMARY_GEMINI_MODEL;
-  let parsed = null;
-  let lastReportAnalysisError = null;
-  let reportExecMeta = {
-    modelUsed: configuredReportModel,
-    primaryModel: configuredReportModel,
-    fallbackUsed: false,
-    fallbackReason: null
-  };
-
-  const prompt = `You are JIVEXA Clinical Education Assistant.
-The following laboratory parameters have been DETECTED and VALIDATED from a patient report named "${fileName}":
-
-VERIFIED EXTRACTED BIOMARKERS (Source of Truth - DO NOT ALTER NUMBERS):
-${extracted.parameters.map(p => `- ${p.name}: ${p.value} (Ref: ${p.referenceRange}, Status: ${p.status}, Flag: [${p.flag}])`).join('\n')}
-
-DATA COMPLETENESS: ${scoreResult.dataCompleteness.statusText}
-DETERMINISTIC BIOMARKER INDEX: ${scoreResult.score !== null ? `${scoreResult.score}/100 (${scoreResult.scoreStatus})` : 'Unavailable (Insufficient verified data)'}
-
-YOUR TASK:
-Provide clear, empathetic, plain-language clinical educational explanations for these VERIFIED values.
-- DO NOT invent or fabricate any numbers or additional test results.
-- Explain the possible significance of abnormal or borderline values in simple language.
-- Suggest practical dietary and lifestyle tips tailored to these specific biomarkers.
-- Provide 2-3 specific questions the patient can ask their consulting physician.
-
-Return ONLY valid JSON matching this structure:
-{
-  "summary": "1-2 sentence plain language clinical summary.",
-  "possibleFactors": ["Factor 1", "Factor 2"],
-  "questionsForDoctor": ["Question 1", "Question 2"],
-  "lifestyleRecommendations": ["Tip 1", "Tip 2"]
-}`;
+  // 3. Call Multimodal Gemini Structured Biomarker Extraction (@google/genai)
+  const configuredReportModel = typeof config.reportAi.getActiveModel === 'function'
+    ? config.reportAi.getActiveModel()
+    : (config.reportAi.model || REPORT_PRIMARY_MODEL);
 
   try {
-    const execResult = await executeWithGeminiQuotaFallback({
-      feature: 'report_analyzer',
-      configuredPrimaryModel: configuredReportModel,
-      maxTransientRetries: 0,
-      executeAttempt: async (modelName) => {
-        const model = getReportGeminiModel({
-          model: modelName,
-          responseMimeType: 'application/json',
-          temperature: 0.1,
-          maxOutputTokens: 2000
-        });
-
-        const geminiPromise = model.generateContent(prompt);
-        const timeoutPromise = new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('Gemini Report Analysis timed out (15s)')), 15000)
-        );
-
-        const result = await Promise.race([geminiPromise, timeoutPromise]);
-        const responseText = result.response.text();
-        const candidateJson = JSON.parse(responseText.match(/\{[\s\S]*\}/)?.[0] || responseText);
-        if (!candidateJson || typeof candidateJson !== 'object') {
-          throw new Error('Invalid JSON report interpretation');
-        }
-        return candidateJson;
-      }
+    const geminiResult = await runGeminiReportExtraction({
+      documentText: sanitizedText,
+      fileBase64: hasBinaryMedia ? binaryCheck.base64Data : '',
+      mimeType: hasBinaryMedia ? binaryCheck.normalizedMime : '',
+      fileName,
+      patientName,
+      onProgress
     });
 
-    parsed = execResult.result;
-    reportExecMeta = execResult.metadata;
     aiMetrics.geminiSuccesses++;
-    lastReportAnalysisError = null;
-  } catch (geminiErr) {
-    lastReportAnalysisError = geminiErr;
-  }
+    const structured = geminiResult.structured;
 
-  if (parsed) {
+    if (structured.isMedicalReport === false && structured.parameters.length === 0 && extracted.parameters.length === 0) {
+      return {
+        isValidReport: false,
+        invalidReason: structured.rejectionReason || 'The uploaded document does not appear to contain clinical laboratory test results.',
+        errorCode: 'NON_MEDICAL_DOCUMENT',
+        retryable: false,
+        processingStatus: 'ANALYSIS_FAILED',
+        extractionStatus: 'REPORT_EXTRACTION_FAILED',
+        aiStatus: 'AI_SUCCESS',
+        metadata: geminiResult.metadata,
+        reportTitle: fileName,
+        healthScore: null,
+        scoreStatus: 'Analysis Failed',
+        summary: structured.rejectionReason || 'No readable laboratory parameters were detected in the uploaded file.',
+        parameters: [],
+        normalFindings: [],
+        abnormalFindings: [],
+        attentionParameters: [],
+        withinRange: [],
+        aboveRange: [],
+        belowRange: [],
+        needsReview: [],
+        verifiedResults: [],
+        questionsForDoctor: [],
+        lifestyleRecommendations: [],
+        disclaimer: REPORT_ANALYSIS_DISCLAIMER
+      };
+    }
+
+    onProgress('VALIDATING_REFERENCE_RANGES', 82, 'Validating laboratory reference intervals...');
+
+    const aiNormalized = validateAndNormalizeParameters(
+      structured.parameters,
+      cleanText,
+      structured.reportDate || extracted.reportDate || ''
+    );
+    const finalParameters = mergeAiAndRegexParameters(aiNormalized, extracted.parameters);
+
+    if (finalParameters.length === 0) {
+      return {
+        isValidReport: false,
+        invalidReason: 'No readable laboratory parameters could be reliably extracted. If this is a blurry photo or scan, please upload a sharper image or digital PDF.',
+        errorCode: 'EMPTY_EXTRACTION',
+        retryable: true,
+        processingStatus: 'ANALYSIS_FAILED',
+        extractionStatus: 'EXTRACTION_FAILED',
+        aiStatus: 'AI_SUCCESS',
+        metadata: geminiResult.metadata,
+        reportTitle: structured.reportTitle || fileName,
+        healthScore: null,
+        scoreStatus: 'Extraction Failed',
+        summary: 'No verified clinical parameters detected in the uploaded document. Unable to detect laboratory test rows cleanly.',
+        parameters: [],
+        normalFindings: [],
+        abnormalFindings: [],
+        attentionParameters: [],
+        withinRange: [],
+        aboveRange: [],
+        belowRange: [],
+        needsReview: [],
+        verifiedResults: [],
+        questionsForDoctor: [],
+        lifestyleRecommendations: [],
+        disclaimer: REPORT_ANALYSIS_DISCLAIMER
+      };
+    }
+
+    const partitioned = partitionParameters(finalParameters);
+    const summaryCounts = buildReportSummaryCounts(finalParameters, partitioned);
+    const scoreInput = {
+      parameters: finalParameters,
+      normal: partitioned.normalFindings,
+      abnormal: partitioned.abnormalFindings,
+      attention: partitioned.attentionParameters,
+      withinRange: partitioned.withinRange,
+      aboveRange: partitioned.aboveRange,
+      belowRange: partitioned.belowRange,
+      needsReview: partitioned.needsReview,
+      summaryCounts
+    };
+    const scoreResult = calculateDeterministicHealthScore(scoreInput);
+
     return {
       isValidReport: true,
       invalidReason: '',
+      processingStatus: 'ANALYSIS_COMPLETED',
       extractionStatus: 'REPORT_INTERPRETATION_COMPLETE',
       aiStatus: 'AI_SUCCESS',
-      metadata: reportExecMeta,
-      reportTitle: fileName || 'Clinical Lab Report',
+      metadata: {
+        ...geminiResult.metadata,
+        inputTokens: geminiResult.inputTokens || 0,
+        outputTokens: geminiResult.outputTokens || 0
+      },
+      reportTitle: sanitizePromptInjectionText(structured.reportTitle) || fileName || 'Clinical Lab Report',
       patientName,
-      reportDate: extracted.reportDate || '',
+      reportDate: sanitizePromptInjectionText(structured.reportDate) || extracted.reportDate || '',
       healthScore: scoreResult.score,
       scoreStatus: scoreResult.scoreStatus,
       scoreFormula: scoreResult.scoreFormula,
       scoreMethodology: scoreResult.scoreMethodology,
       dataCompleteness: scoreResult.dataCompleteness,
-      summaryCounts: scoreResult.summaryCounts,
-      summary: parsed.summary || 'Clinical parameters analyzed successfully.',
-      parameters: extracted.parameters,
-      normalFindings: extracted.normal,
-      abnormalFindings: extracted.abnormal,
-      attentionParameters: extracted.attention,
-      withinRange: extracted.withinRange,
-      aboveRange: extracted.aboveRange,
-      belowRange: extracted.belowRange,
-      needsReview: extracted.needsReview,
-      possibleFactors: Array.isArray(parsed.possibleFactors) ? parsed.possibleFactors : [],
-      questionsForDoctor: Array.isArray(parsed.questionsForDoctor) ? parsed.questionsForDoctor : [],
-      lifestyleRecommendations: Array.isArray(parsed.lifestyleRecommendations) ? parsed.lifestyleRecommendations : [],
-      disclaimer: 'Educational healthcare summary only. Not a medical diagnosis or prescription. Consult a qualified doctor for medical guidance.',
+      summaryCounts,
+      summary: sanitizePromptInjectionText(structured.summary) || 'Clinical parameters analyzed and validated against laboratory reference intervals.',
+      parameters: finalParameters,
+      normalFindings: partitioned.normalFindings,
+      abnormalFindings: partitioned.abnormalFindings,
+      attentionParameters: partitioned.attentionParameters,
+      withinRange: partitioned.withinRange,
+      aboveRange: partitioned.aboveRange,
+      belowRange: partitioned.belowRange,
+      needsReview: partitioned.needsReview,
+      verifiedResults: partitioned.verifiedResults,
+      possibleFactors: (structured.possibleFactors || []).map(sanitizePromptInjectionText).filter(Boolean),
+      questionsForDoctor: (structured.questionsForDoctor || []).map(sanitizePromptInjectionText).filter(Boolean),
+      lifestyleRecommendations: (structured.lifestyleRecommendations || []).map(sanitizePromptInjectionText).filter(Boolean),
+      disclaimer: REPORT_ANALYSIS_DISCLAIMER,
+      analyzedAt: new Date().toISOString()
+    };
+  } catch (geminiErr) {
+    const errorDetails = categorizeAndLogGeminiError(
+      geminiErr || new Error(`Report analysis model ${configuredReportModel} failed`),
+      'Report Analyzer AI'
+    );
+    if (geminiErr?.code === 'INVALID_AI_RESPONSE') {
+      errorDetails.errorCode = 'INVALID_AI_RESPONSE';
+      errorDetails.userFriendlyMsg = 'The AI model returned an invalid structured response. Please retry your analysis.';
+    } else if (geminiErr?.code === 'AI_TIMEOUT') {
+      errorDetails.errorCode = 'AI_TIMEOUT';
+      errorDetails.userFriendlyMsg = 'Report analysis timed out waiting for AI extraction. Please retry.';
+    }
+    aiMetrics.errors++;
+
+    const fallbackMeta = {
+      modelUsed: configuredReportModel,
+      primaryModel: configuredReportModel,
+      fallbackUsed: false,
+      fallbackReason: sanitizeApiErrorMessage(geminiErr?.message || '')
+    };
+
+    if (extracted.parameters.length > 0) {
+      const scoreResult = calculateDeterministicHealthScore(extracted);
+      return {
+        isValidReport: true,
+        invalidReason: errorDetails.userFriendlyMsg,
+        processingStatus: 'ANALYSIS_FAILED',
+        extractionStatus: 'REPORT_EXTRACTION_COMPLETE',
+        aiStatus: 'AI_TEMPORARILY_UNAVAILABLE',
+        errorCode: errorDetails.errorCode,
+        retryable: true,
+        metadata: fallbackMeta,
+        reportTitle: fileName || 'Clinical Lab Report',
+        patientName,
+        reportDate: extracted.reportDate || '',
+        healthScore: null,
+        scoreStatus: 'AI Analysis Unavailable',
+        scoreFormula: '',
+        scoreMethodology: scoreResult.scoreMethodology || '',
+        dataCompleteness: scoreResult.dataCompleteness,
+        summaryCounts: extracted.summaryCounts,
+        summary: `${errorDetails.userFriendlyMsg} Verified extracted parameters are preserved below.`,
+        parameters: extracted.parameters,
+        normalFindings: extracted.normal,
+        abnormalFindings: extracted.abnormal,
+        attentionParameters: extracted.attention,
+        withinRange: extracted.withinRange,
+        aboveRange: extracted.aboveRange,
+        belowRange: extracted.belowRange,
+        needsReview: extracted.needsReview,
+        verifiedResults: extracted.verifiedResults,
+        possibleFactors: [],
+        questionsForDoctor: [],
+        lifestyleRecommendations: [],
+        disclaimer: REPORT_ANALYSIS_DISCLAIMER,
+        analyzedAt: new Date().toISOString()
+      };
+    }
+
+    return {
+      isValidReport: false,
+      invalidReason: errorDetails.userFriendlyMsg,
+      processingStatus: 'ANALYSIS_FAILED',
+      extractionStatus: extracted.parameters.length === 0 ? 'EXTRACTION_FAILED' : 'REPORT_EXTRACTION_FAILED',
+      aiStatus: 'AI_TEMPORARILY_UNAVAILABLE',
+      errorCode: errorDetails.errorCode,
+      retryable: true,
+      metadata: fallbackMeta,
+      reportTitle: fileName || 'Clinical Lab Report',
+      healthScore: null,
+      scoreStatus: 'Analysis Failed',
+      summary: extracted.parameters.length === 0
+        ? `No verified clinical parameters detected. ${errorDetails.userFriendlyMsg}`
+        : errorDetails.userFriendlyMsg,
+      parameters: [],
+      normalFindings: [],
+      abnormalFindings: [],
+      attentionParameters: [],
+      withinRange: [],
+      aboveRange: [],
+      belowRange: [],
+      needsReview: [],
+      verifiedResults: [],
+      questionsForDoctor: [],
+      lifestyleRecommendations: [],
+      disclaimer: REPORT_ANALYSIS_DISCLAIMER,
       analyzedAt: new Date().toISOString()
     };
   }
-
-  const errorDetails = categorizeAndLogGeminiError(lastReportAnalysisError || new Error(`Report analysis model ${configuredReportModel} failed`), 'Report Analyzer AI');
-  aiMetrics.errors++;
-
-  // Explicit error response - never present a fake success or expose technical error details!
-  return {
-    isValidReport: true,
-    invalidReason: '',
-    extractionStatus: 'REPORT_EXTRACTION_COMPLETE',
-    aiStatus: 'AI_TEMPORARILY_UNAVAILABLE',
-    errorCode: errorDetails.errorCode,
-    metadata: reportExecMeta,
-    reportTitle: fileName || 'Clinical Lab Report',
-    patientName,
-    reportDate: extracted.reportDate || '',
-    healthScore: null,
-    scoreStatus: 'AI Analysis Unavailable',
-    scoreFormula: '',
-    scoreMethodology: scoreResult.scoreMethodology || '',
-    dataCompleteness: scoreResult.dataCompleteness,
-    summaryCounts: scoreResult.summaryCounts,
-    summary: `${FRIENDLY_AI_UNAVAILABLE_MESSAGE} Verified extracted parameters are preserved below.`,
-    parameters: extracted.parameters,
-    normalFindings: extracted.normal,
-    abnormalFindings: extracted.abnormal,
-    attentionParameters: extracted.attention,
-    withinRange: extracted.withinRange,
-    aboveRange: extracted.aboveRange,
-    belowRange: extracted.belowRange,
-    needsReview: extracted.needsReview,
-    possibleFactors: [],
-    questionsForDoctor: [],
-    lifestyleRecommendations: [],
-    disclaimer: 'Extracted raw laboratory parameters only. AI clinical interpretation is temporarily unavailable.',
-    analyzedAt: new Date().toISOString()
-  };
 };
 
 /**

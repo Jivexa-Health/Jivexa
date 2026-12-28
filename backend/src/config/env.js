@@ -113,7 +113,15 @@ const config = {
   // AI Engine 2: Medical Report Analyzer & Report Assistant Chatbot (Chatbot B)
   reportAi: {
     apiKey: cleanString(process.env.GEMINI_REPORT_API_KEY || process.env.GEMINI_API_KEY),
-    model: cleanString(process.env.GEMINI_REPORT_MODEL || process.env.GEMINI_MODEL) || 'gemini-2.5-flash',
+    model: cleanString(process.env.GEMINI_REPORT_MODEL || process.env.GEMINI_MODEL) || 'gemini-3.5-flash-lite',
+    fallbackModel: cleanString(process.env.GEMINI_REPORT_FALLBACK_MODEL) || 'gemini-3.1-flash-lite',
+    getActiveModel() {
+      const configured = String(this.model || '').trim();
+      if (!configured || /^gemini-(?:1\.5|2\.0|2\.5)-flash$/i.test(configured)) {
+        return 'gemini-3.5-flash-lite';
+      }
+      return configured;
+    },
     isConfigured() {
       return Boolean(this.apiKey && !this.apiKey.includes('<') && this.apiKey.length > 5);
     }

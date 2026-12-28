@@ -1,5 +1,52 @@
 import { AIReportAnalysisResult, ReportParameter } from '../../types';
-import { getBackendUrl } from '../nodeAuthService';
+import { getBackendUrl, getBackendUrls } from '../nodeAuthService';
+
+export type ReportProcessingStage =
+  | 'UPLOADING_REPORT'
+  | 'EXTRACTING_TEXT'
+  | 'DETECTING_PARAMETERS'
+  | 'AI_ANALYSIS_IN_PROGRESS'
+  | 'VALIDATING_REFERENCE_RANGES'
+  | 'SAVING_REPORT'
+  | 'ANALYSIS_COMPLETED'
+  | 'ANALYSIS_FAILED';
+
+export type ReportProgressCallback = (
+  stage: ReportProcessingStage,
+  progressPercent: number,
+  message: string
+) => void;
+
+export interface AnalyzeReportInput {
+  fileName: string;
+  fileType?: string;
+  fileSize?: string;
+  documentText?: string;
+  fileBase64?: string;
+  mimeType?: string;
+  patientName?: string;
+  onProgress?: ReportProgressCallback;
+}
+
+export interface ComputedReportStatistics {
+  withinRange: ReportParameter[];
+  aboveRange: ReportParameter[];
+  belowRange: ReportParameter[];
+  needsReview: ReportParameter[];
+  verifiedResults: ReportParameter[];
+  summaryCounts: {
+    total: number;
+    verifiedCount: number;
+    inRange: number;
+    inRangePercent: number;
+    aboveRange: number;
+    aboveRangePercent: number;
+    belowRange: number;
+    belowRangePercent: number;
+    needsReview: number;
+    needsReviewPercent: number;
+  };
+}
 
 export const getSampleLabReports = (userName?: string) => {
   let activeName = userName || 'Patient';
@@ -11,7 +58,7 @@ export const getSampleLabReports = (userName?: string) => {
         if (u?.name) activeName = u.name;
       }
     }
-  } catch (e) {}
+  } catch {}
 
   return [
     {
@@ -65,754 +112,139 @@ Serum Calcium: 9.4 mg/dL (Reference Range: 8.5 - 10.5 mg/dL) [NORMAL]
 
 export const SAMPLE_LAB_REPORTS = getSampleLabReports();
 
-/**
- * Dynamic parser for printed laboratory reference ranges
- */
-const parseReferenceRange = (text: string) => {
-  if (!text) return null;
-
-  const rangeMatch = text.match(/(?:ref(?:erence)?[:\s]*)?\(?\s*([0-9,]+(?:\.[0-9]+)?)\s*(?:-|–|—|to)\s*([0-9,]+(?:\.[0-9]+)?)\s*([a-zA-Z\/%]+)?\)?/i);
-  if (rangeMatch) {
-    const min = parseFloat(rangeMatch[1].replace(/,/g, ''));
-    const max = parseFloat(rangeMatch[2].replace(/,/g, ''));
-    if (!isNaN(min) && !isNaN(max)) {
-      return { min, max, unit: rangeMatch[3] || '', type: 'range' };
-    }
-  }
-
-  const lessMatch = text.match(/(?:ref(?:erence)?[:\s]*)?\(?\s*(?:<|<=|less\s*than|up\s*to)\s*([0-9,]+(?:\.[0-9]+)?)\s*([a-zA-Z\/%]+)?\)?/i);
-  if (lessMatch) {
-    const max = parseFloat(lessMatch[1].replace(/,/g, ''));
-    if (!isNaN(max)) return { min: 0, max, unit: lessMatch[2] || '', type: 'lessThan' };
-  }
-
-  const greaterMatch = text.match(/(?:ref(?:erence)?[:\s]*)?\(?\s*(?:>|>=|greater\s*than)\s*([0-9,]+(?:\.[0-9]+)?)\s*([a-zA-Z\/%]+)?\)?/i);
-  if (greaterMatch) {
-    const min = parseFloat(greaterMatch[1].replace(/,/g, ''));
-    if (!isNaN(min)) return { min, max: Infinity, unit: greaterMatch[2] || '', type: 'greaterThan' };
-  }
-
-  return null;
-};
-
 const extractDateFromText = (text: string): string => {
   if (!text) return '';
-  const dateMatch = text.match(/(?:date\s*of\s*(?:collection|reporting|report)|report\s*date|collected\s*on|registered\s*on|sample\s*date|date)\s*[:=]?\s*([0-9]{1,2}[-\/\.][0-9]{1,2}[-\/\.][0-9]{2,4}|[0-9]{1,2}\s+[a-zA-Z]{3,9}\s+[0-9]{2,4}|[0-9]{4}[-\/\.][0-9]{1,2}[-\/\.][0-9]{1,2})/i);
+  const dateMatch = text.match(
+    /(?:date\s*of\s*(?:collection|reporting|report)|report\s*date|collected\s*on|registered\s*on|sample\s*date|date)\s*[:=]?\s*([0-9]{1,2}[-\/\.][0-9]{1,2}[-\/\.][0-9]{2,4}|[0-9]{1,2}\s+[a-zA-Z]{3,9}\s+[0-9]{2,4}|[0-9]{4}[-\/\.][0-9]{1,2}[-\/\.][0-9]{1,2})/i
+  );
   return dateMatch ? dateMatch[1].trim() : '';
 };
 
-// Parameter extraction rules for local parsing fallback
-interface ParameterRule {
-  name: string;
-  category: string;
-  unit: string;
-  defaultRef: string;
-  pattern: RegExp;
-  evaluate: (val: string, ref: string) => {
-    status: 'Within Reference Range' | 'Above Range' | 'Below Range' | 'Needs Review';
-    flag: 'NORMAL' | 'HIGH' | 'LOW' | 'NEEDS_REVIEW';
-    legacyStatus: 'Normal' | 'Abnormal' | 'Attention';
-    refRange: string;
-    refMin: number | null;
-    refMax: number | null;
-    explanation: string;
-  };
-}
+/**
+ * Classifies a single parameter consistently into NORMAL / HIGH / LOW / NEEDS_REVIEW.
+ */
+export const classifyParameterBucket = (p: ReportParameter): 'within' | 'above' | 'below' | 'review' => {
+  const flag = String(p.flag || '').toUpperCase();
+  const status = String(p.status || '').toLowerCase();
 
-const makeTabularOrLinePattern = (nameTokens: string[], unitTokens?: string[]): RegExp => {
-  const names = nameTokens.join('|');
-  const units = unitTokens && unitTokens.length > 0 ? unitTokens.join('|') : '[a-zA-Z/%³µ]+';
-  return new RegExp(
-    `(?:${names})(?:[^\\n\\r]*?\\n*|\\s*[:=]?\\s*)(?:(?:method|calculated|measured|automated|rapid)[^\\n\\r]*\\n*)?((?:negative|positive|non\\-reactive|reactive)|\\b[0-9\\.,]+\\b)(?:\\s*(?:${units}))?\\s*(?:([0-9\\.,]+\\s*-\\s*[0-9\\.,]+|[<>]=?\\s*[0-9\\.,]+|negative|normal))?`,
-    'i'
-  );
+  if (
+    flag === 'NEEDS_REVIEW' ||
+    flag === 'REVIEW' ||
+    p.isVerified === false ||
+    status.includes('review') ||
+    status === 'attention'
+  ) {
+    return 'review';
+  }
+  if (flag === 'HIGH' || status.includes('above') || status === 'high' || status === 'critical high') {
+    return 'above';
+  }
+  if (flag === 'LOW' || status.includes('below') || status === 'low' || status === 'critical low') {
+    return 'below';
+  }
+  if (flag === 'NORMAL' || status.includes('within') || status === 'normal') {
+    return 'within';
+  }
+  return 'review';
 };
 
-const PARAMETER_RULES: ParameterRule[] = [
-  // --- 1. HEMATOLOGY / CBC ---
-  {
-    name: 'Hemoglobin',
-    category: 'Hematology',
-    unit: 'g/dL',
-    defaultRef: '13.0 - 17.5 g/dL',
-    pattern: makeTabularOrLinePattern(['hemoglobin', 'haemoglobin', '\\bhb\\b'], ['g\\/dl']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(val);
-      const parsed = parseReferenceRange(ref);
-      const min = parsed?.min ?? 13.0;
-      const max = parsed?.max ?? 17.5;
-      const activeRange = ref || `${min} - ${max} g/dL`;
-      if (isNaN(num)) return { status: 'Needs Review', flag: 'NEEDS_REVIEW', legacyStatus: 'Attention', refRange: activeRange, refMin: min, refMax: max, explanation: 'Unclear reading, requires manual review.' };
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = 'Normal';
-      if (num < min) { status = 'Below Range'; flag = 'LOW'; legacyStatus = 'Abnormal'; }
-      else if (num > max) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Attention'; }
-      return {
-        status, flag, legacyStatus, refRange: activeRange, refMin: min, refMax: max,
-        explanation: status === 'Below Range' ? `Hemoglobin (${num} g/dL) is below reference target (${activeRange}). May indicate mild anemia.` : status === 'Above Range' ? `Hemoglobin (${num} g/dL) is elevated above laboratory target (${activeRange}).` : `Hemoglobin (${num} g/dL) is in the healthy range.`
-      };
-    }
-  },
-  {
-    name: 'Total Leucocyte Count (TLC)',
-    category: 'Hematology',
-    unit: 'Cells/cu.mm',
-    defaultRef: '4,000 - 10,000 Cells/cu.mm',
-    pattern: makeTabularOrLinePattern(['total\\s*leucocyte\\s*count', 'total\\s*wbc', '\\btlc\\b', 'white\\s*blood\\s*cell', 'leukocyte'], ['cells?\\/cu\\.mm', '\\/cumm', '\\/uL']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(String(val).replace(/,/g, ''));
-      const parsed = parseReferenceRange(ref);
-      const min = parsed?.min ?? 4000;
-      const max = parsed?.max ?? 10000;
-      const activeRange = ref || '4,000 - 10,000 Cells/cu.mm';
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = 'Normal';
-      if (num < min) { status = 'Below Range'; flag = 'LOW'; legacyStatus = 'Abnormal'; }
-      else if (num > max) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Attention'; }
-      return {
-        status, flag, legacyStatus, refRange: activeRange, refMin: min, refMax: max,
-        explanation: status === 'Above Range' ? `Total WBC (${num} Cells/cu.mm) is elevated above reference (${activeRange}); common in immune response, minor infection, or inflammation.` : status === 'Below Range' ? `Total WBC (${num} Cells/cu.mm) is below laboratory target (${activeRange}).` : `White blood cell count is within healthy reference limits.`
-      };
-    }
-  },
-  {
-    name: 'Neutrophils',
-    category: 'Hematology',
-    unit: '%',
-    defaultRef: '40 - 80 %',
-    pattern: makeTabularOrLinePattern(['neutrophils?'], ['%']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(val);
-      const parsed = parseReferenceRange(ref);
-      const min = parsed?.min ?? 40;
-      const max = parsed?.max ?? 80;
-      const activeRange = ref || `${min} - ${max} %`;
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = 'Normal';
-      if (num < min) { status = 'Below Range'; flag = 'LOW'; legacyStatus = 'Abnormal'; }
-      else if (num > max) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Attention'; }
-      return { status, flag, legacyStatus, refRange: activeRange, refMin: min, refMax: max, explanation: `Neutrophils (${num}%) are ${status === 'Within Reference Range' ? 'normal' : status.toLowerCase()}.` };
-    }
-  },
-  {
-    name: 'Lymphocytes',
-    category: 'Hematology',
-    unit: '%',
-    defaultRef: '20 - 40 %',
-    pattern: makeTabularOrLinePattern(['lymphocytes?'], ['%']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(val);
-      const parsed = parseReferenceRange(ref);
-      const min = parsed?.min ?? 20;
-      const max = parsed?.max ?? 40;
-      const activeRange = ref || `${min} - ${max} %`;
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = 'Normal';
-      if (num < min) { status = 'Below Range'; flag = 'LOW'; legacyStatus = 'Abnormal'; }
-      else if (num > max) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Attention'; }
-      return { status, flag, legacyStatus, refRange: activeRange, refMin: min, refMax: max, explanation: `Lymphocytes (${num}%) are ${status === 'Within Reference Range' ? 'normal' : status.toLowerCase()}.` };
-    }
-  },
-  {
-    name: 'Eosinophils',
-    category: 'Hematology',
-    unit: '%',
-    defaultRef: '1 - 6 %',
-    pattern: makeTabularOrLinePattern(['eosinophils?'], ['%']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(val);
-      const parsed = parseReferenceRange(ref);
-      const min = parsed?.min ?? 1;
-      const max = parsed?.max ?? 6;
-      const activeRange = ref || `${min} - ${max} %`;
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = 'Normal';
-      if (num < min) { status = 'Below Range'; flag = 'LOW'; legacyStatus = 'Abnormal'; }
-      else if (num > max) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Attention'; }
-      return { status, flag, legacyStatus, refRange: activeRange, refMin: min, refMax: max, explanation: `Eosinophils (${num}%) are ${status === 'Within Reference Range' ? 'normal' : status.toLowerCase()}.` };
-    }
-  },
-  {
-    name: 'Platelet Count',
-    category: 'Hematology',
-    unit: 'Lac cells/mm³',
-    defaultRef: '1.5 - 4.5 Lac cells/mm³',
-    pattern: makeTabularOrLinePattern(['platelet\\s*count', 'total\\s*platelets?'], ['lac\\s*cells?\\/mm³', '\\/cumm', '\\/uL']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(String(val).replace(/,/g, ''));
-      const parsed = parseReferenceRange(ref);
-      const min = parsed?.min ?? 1.5;
-      const max = parsed?.max ?? 4.5;
-      const activeRange = ref || `${min} - ${max} Lac cells/mm³`;
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = 'Normal';
-      if (num < min) { status = 'Below Range'; flag = 'LOW'; legacyStatus = 'Abnormal'; }
-      else if (num > max) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Attention'; }
-      return {
-        status, flag, legacyStatus, refRange: activeRange, refMin: min, refMax: max,
-        explanation: status === 'Below Range' ? `Platelet count (${num}) is below target (${activeRange}); consult your physician.` : `Platelet count (${num}) is within safe limits.`
-      };
-    }
-  },
-  {
-    name: 'Mean Platelet Volume (MPV)',
-    category: 'Hematology',
-    unit: 'fL',
-    defaultRef: '7.4 - 12.0 fL',
-    pattern: makeTabularOrLinePattern(['mean\\s*platelet\\s*volume', 'mpv'], ['fl']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(val);
-      const parsed = parseReferenceRange(ref);
-      const min = parsed?.min ?? 7.4;
-      const max = parsed?.max ?? 12.0;
-      const activeRange = ref || `${min} - ${max} fL`;
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = 'Normal';
-      if (num < min) { status = 'Below Range'; flag = 'LOW'; legacyStatus = 'Abnormal'; }
-      else if (num > max) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Attention'; }
-      return { status, flag, legacyStatus, refRange: activeRange, refMin: min, refMax: max, explanation: `Mean platelet volume (${num} fL) is ${status.toLowerCase()}.` };
-    }
-  },
-  {
-    name: 'Total RBC Count',
-    category: 'Hematology',
-    unit: 'Million cells/µL',
-    defaultRef: '3.8 - 4.8 Million cells/µL',
-    pattern: makeTabularOrLinePattern(['red\\s*blood\\s*cell.*?count', 'total\\s*rbc', '\\brbc\\b'], ['million\\s*cells?\\/µl', 'mill\\/cumm']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(val);
-      const parsed = parseReferenceRange(ref);
-      const min = parsed?.min ?? 3.8;
-      const max = parsed?.max ?? 4.8;
-      const activeRange = ref || `${min} - ${max} Million cells/µL`;
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = 'Normal';
-      if (num < min) { status = 'Below Range'; flag = 'LOW'; legacyStatus = 'Abnormal'; }
-      else if (num > max) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Attention'; }
-      return { status, flag, legacyStatus, refRange: activeRange, refMin: min, refMax: max, explanation: `Red blood cell count (${num} Million cells/µL) is ${status.toLowerCase()}.` };
-    }
-  },
-  {
-    name: 'Packed Cell Volume (PCV)',
-    category: 'Hematology',
-    unit: '%',
-    defaultRef: '36.0 - 46.0 %',
-    pattern: makeTabularOrLinePattern(['packed\\s*cell\\s*volume', 'hematocrit', '\\bpcv\\b'], ['%']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(val);
-      const parsed = parseReferenceRange(ref);
-      const min = parsed?.min ?? 36.0;
-      const max = parsed?.max ?? 46.0;
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = 'Normal';
-      if (num < min) { status = 'Below Range'; flag = 'LOW'; legacyStatus = 'Abnormal'; }
-      else if (num > max) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Attention'; }
-      return { status, flag, legacyStatus, refRange: ref || `${min} - ${max} %`, refMin: min, refMax: max, explanation: `Packed cell volume (${num}%) is ${status.toLowerCase()}.` };
-    }
-  },
-  {
-    name: 'Mean Corpuscular Volume (MCV)',
-    category: 'Hematology',
-    unit: 'fL',
-    defaultRef: '80 - 100 fL',
-    pattern: makeTabularOrLinePattern(['mean\\s*corpuscular\\s*volume', '\\bmcv\\b'], ['fl']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(val);
-      const parsed = parseReferenceRange(ref);
-      const min = parsed?.min ?? 80;
-      const max = parsed?.max ?? 100;
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = 'Normal';
-      if (num < min) { status = 'Below Range'; flag = 'LOW'; legacyStatus = 'Abnormal'; }
-      else if (num > max) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Attention'; }
-      return { status, flag, legacyStatus, refRange: ref || `${min} - ${max} fL`, refMin: min, refMax: max, explanation: `MCV (${num} fL) is ${status.toLowerCase()}.` };
-    }
-  },
-  {
-    name: 'Mean Corpuscular Hemoglobin (MCH)',
-    category: 'Hematology',
-    unit: 'pg',
-    defaultRef: '27 - 32 pg',
-    pattern: makeTabularOrLinePattern(['mean\\s*corpuscular\\s*hemoglobin(?!\\s*concentration)', '\\bmch\\b(?!c)'], ['pg']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(val);
-      const parsed = parseReferenceRange(ref);
-      const min = parsed?.min ?? 27;
-      const max = parsed?.max ?? 32;
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = 'Normal';
-      if (num < min) { status = 'Below Range'; flag = 'LOW'; legacyStatus = 'Abnormal'; }
-      else if (num > max) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Attention'; }
-      return { status, flag, legacyStatus, refRange: ref || `${min} - ${max} pg`, refMin: min, refMax: max, explanation: `MCH (${num} pg) is ${status.toLowerCase()}.` };
-    }
-  },
-  {
-    name: 'Mean Corpuscular Hb Concentration (MCHC)',
-    category: 'Hematology',
-    unit: 'g/dL',
-    defaultRef: '32 - 35 g/dL',
-    pattern: makeTabularOrLinePattern(['mean\\s*corpuscular\\s*hb\\s*concentration', '\\bmchc\\b'], ['g\\/dl']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(val);
-      const parsed = parseReferenceRange(ref);
-      const min = parsed?.min ?? 32;
-      const max = parsed?.max ?? 35;
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = 'Normal';
-      if (num < min) { status = 'Below Range'; flag = 'LOW'; legacyStatus = 'Abnormal'; }
-      else if (num > max) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Attention'; }
-      return { status, flag, legacyStatus, refRange: ref || `${min} - ${max} g/dL`, refMin: min, refMax: max, explanation: `MCHC (${num} g/dL) is ${status.toLowerCase()}.` };
-    }
-  },
-  {
-    name: 'Red Cell Distribution Width (RDW)',
-    category: 'Hematology',
-    unit: '%',
-    defaultRef: '11.5 - 14.5 %',
-    pattern: makeTabularOrLinePattern(['red\\s*cell\\s*distribution\\s*width', '\\brdw\\b'], ['%']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(val);
-      const parsed = parseReferenceRange(ref);
-      const min = parsed?.min ?? 11.5;
-      const max = parsed?.max ?? 14.5;
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = 'Normal';
-      if (num < min) { status = 'Below Range'; flag = 'LOW'; legacyStatus = 'Abnormal'; }
-      else if (num > max) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Attention'; }
-      return { status, flag, legacyStatus, refRange: ref || `${min} - ${max} %`, refMin: min, refMax: max, explanation: `RDW (${num}%) is ${status.toLowerCase()}.` };
-    }
-  },
-  {
-    name: 'Absolute Neutrophil Count',
-    category: 'Hematology',
-    unit: 'Cells/cu.mm',
-    defaultRef: '2.0 - 7.0 Cells/cu.mm',
-    pattern: makeTabularOrLinePattern(['absolute\\s*neutrophil\\s*count'], ['cells?\\/cu\\.mm', '\\/cumm']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(val);
-      const parsed = parseReferenceRange(ref);
-      const min = parsed?.min ?? 2.0;
-      const max = parsed?.max ?? 7.0;
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = 'Normal';
-      if (num < min) { status = 'Below Range'; flag = 'LOW'; legacyStatus = 'Abnormal'; }
-      else if (num > max) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Attention'; }
-      return { status, flag, legacyStatus, refRange: ref || `${min} - ${max} Cells/cu.mm`, refMin: min, refMax: max, explanation: `Absolute Neutrophil Count (${num} Cells/cu.mm) is ${status.toLowerCase()}.` };
-    }
-  },
-  {
-    name: 'Absolute Lymphocyte Count',
-    category: 'Hematology',
-    unit: 'Cells/cu.mm',
-    defaultRef: '1.0 - 3.0 Cells/cu.mm',
-    pattern: makeTabularOrLinePattern(['absolute\\s*lymphocytes?\\s*count'], ['cells?\\/cu\\.mm', '\\/cumm']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(val);
-      const parsed = parseReferenceRange(ref);
-      const min = parsed?.min ?? 1.0;
-      const max = parsed?.max ?? 3.0;
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = 'Normal';
-      if (num < min) { status = 'Below Range'; flag = 'LOW'; legacyStatus = 'Abnormal'; }
-      else if (num > max) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Attention'; }
-      return { status, flag, legacyStatus, refRange: ref || `${min} - ${max} Cells/cu.mm`, refMin: min, refMax: max, explanation: `Absolute Lymphocyte Count (${num} Cells/cu.mm) is ${status.toLowerCase()}.` };
-    }
-  },
-  {
-    name: 'Absolute Eosinophil Count',
-    category: 'Hematology',
-    unit: 'Cells/cu.mm',
-    defaultRef: '0.02 - 0.5 Cells/cu.mm',
-    pattern: makeTabularOrLinePattern(['absolute\\s*eosinophil\\s*count'], ['cells?\\/cu\\.mm', '\\/cumm']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(val);
-      const parsed = parseReferenceRange(ref);
-      const min = parsed?.min ?? 0.02;
-      const max = parsed?.max ?? 0.5;
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = 'Normal';
-      if (num < min) { status = 'Below Range'; flag = 'LOW'; legacyStatus = 'Abnormal'; }
-      else if (num > max) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Attention'; }
-      return { status, flag, legacyStatus, refRange: ref || `${min} - ${max} Cells/cu.mm`, refMin: min, refMax: max, explanation: `Absolute Eosinophil Count (${num} Cells/cu.mm) is ${status.toLowerCase()}.` };
-    }
-  },
+/**
+ * Shared dynamic statistics calculator for Dashboard KPIs and Report Vault cards.
+ */
+export const computeReportStatistics = (
+  input?: AIReportAnalysisResult | ReportParameter[] | null
+): ComputedReportStatistics => {
+  let params: ReportParameter[] = [];
+  if (Array.isArray(input)) {
+    params = input;
+  } else if (input) {
+    params =
+      input.parameters && input.parameters.length > 0
+        ? input.parameters
+        : [
+            ...(input.normalFindings || []),
+            ...(input.abnormalFindings || []),
+            ...(input.attentionParameters || []),
+            ...(input.needsReview || [])
+          ];
+  }
 
-  // --- 2. MICROBIOLOGY & RAPID TESTS ---
-  {
-    name: 'Malaria Parasite (MP)',
-    category: 'Microbiology',
-    unit: '',
-    defaultRef: 'Negative',
-    pattern: makeTabularOrLinePattern(['malaria\\s*parasite(?:\\s*\\(mp\\))?'], []),
-    evaluate: (val) => {
-      const isNeg = String(val).toLowerCase().includes('neg');
-      return {
-        status: isNeg ? 'Within Reference Range' : 'Above Range',
-        flag: isNeg ? 'NORMAL' : 'HIGH',
-        legacyStatus: isNeg ? 'Normal' : 'Abnormal',
-        refRange: 'Negative',
-        refMin: null,
-        refMax: null,
-        explanation: `Malaria Parasite test result is ${val}.`
-      };
-    }
-  },
-  {
-    name: 'Typhoid (Widal) Test',
-    category: 'Microbiology',
-    unit: '',
-    defaultRef: 'Negative',
-    pattern: makeTabularOrLinePattern(['typhoid\\s*\\(widal\\)\\s*test', 'widal\\s*test'], []),
-    evaluate: (val) => {
-      const isNeg = String(val).toLowerCase().includes('neg');
-      return {
-        status: isNeg ? 'Within Reference Range' : 'Above Range',
-        flag: isNeg ? 'NORMAL' : 'HIGH',
-        legacyStatus: isNeg ? 'Normal' : 'Abnormal',
-        refRange: 'Negative',
-        refMin: null,
-        refMax: null,
-        explanation: `Typhoid Widal test result is ${val}.`
-      };
-    }
-  },
-  {
-    name: 'Dengue Rapid Card (NS1 / IgG / IgM)',
-    category: 'Microbiology',
-    unit: '',
-    defaultRef: 'Negative',
-    pattern: makeTabularOrLinePattern(['dengue\\s*(?:ns1|igg|igm|rapid\\s*card)'], []),
-    evaluate: (val) => {
-      const isNeg = String(val).toLowerCase().includes('neg');
-      return {
-        status: isNeg ? 'Within Reference Range' : 'Above Range',
-        flag: isNeg ? 'NORMAL' : 'HIGH',
-        legacyStatus: isNeg ? 'Normal' : 'Abnormal',
-        refRange: 'Negative',
-        refMin: null,
-        refMax: null,
-        explanation: `Dengue screen result is ${val}.`
-      };
-    }
-  },
+  const withinRange: ReportParameter[] = [];
+  const aboveRange: ReportParameter[] = [];
+  const belowRange: ReportParameter[] = [];
+  const needsReview: ReportParameter[] = [];
+  const verifiedResults: ReportParameter[] = [];
 
-  // --- 3. LIPID PROFILE ---
-  {
-    name: 'Total Cholesterol',
-    category: 'Lipid Profile',
-    unit: 'mg/dL',
-    defaultRef: '< 200 mg/dL',
-    pattern: makeTabularOrLinePattern(['total\\s*cholesterol'], ['mg\\/dl']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(val);
-      const parsed = parseReferenceRange(ref);
-      const max = parsed?.max ?? 200;
-      const activeRange = ref || '< 200 mg/dL';
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = 'Normal';
-      if (num >= 240) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Abnormal'; }
-      else if (num >= max) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Attention'; }
-      return {
-        status, flag, legacyStatus, refRange: activeRange, refMin: 0, refMax: max,
-        explanation: status !== 'Within Reference Range' ? `Total cholesterol (${num} mg/dL) is higher than recommended (${activeRange}).` : `Total cholesterol is optimal.`
-      };
-    }
-  },
-  {
-    name: 'Triglycerides',
-    category: 'Lipid Profile',
-    unit: 'mg/dL',
-    defaultRef: '< 150 mg/dL',
-    pattern: makeTabularOrLinePattern(['triglycerides?', 'tg'], ['mg\\/dl']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(val);
-      const parsed = parseReferenceRange(ref);
-      const max = parsed?.max ?? 150;
-      const activeRange = ref || '< 150 mg/dL';
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = 'Normal';
-      if (num >= 200) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Abnormal'; }
-      else if (num >= max) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Attention'; }
-      return {
-        status, flag, legacyStatus, refRange: activeRange, refMin: 0, refMax: max,
-        explanation: status !== 'Within Reference Range' ? `Triglycerides (${num} mg/dL) are elevated (${activeRange}).` : `Triglycerides are normal.`
-      };
-    }
-  },
-  {
-    name: 'HDL Cholesterol',
-    category: 'Lipid Profile',
-    unit: 'mg/dL',
-    defaultRef: '> 40 mg/dL',
-    pattern: makeTabularOrLinePattern(['\\bhdl\\b', 'high\\s*density'], ['mg\\/dl']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(val);
-      const parsed = parseReferenceRange(ref);
-      const min = parsed?.min ?? 40;
-      const activeRange = ref || '> 40 mg/dL';
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = 'Normal';
-      if (num < min) { status = 'Below Range'; flag = 'LOW'; legacyStatus = 'Attention'; }
-      return {
-        status, flag, legacyStatus, refRange: activeRange, refMin: min, refMax: null,
-        explanation: status === 'Below Range' ? `HDL (${num} mg/dL) is below optimal (${activeRange}). Regular exercise helps boost protective HDL.` : `HDL cholesterol is protective and healthy.`
-      };
-    }
-  },
-  {
-    name: 'LDL Cholesterol',
-    category: 'Lipid Profile',
-    unit: 'mg/dL',
-    defaultRef: '< 100 mg/dL',
-    pattern: makeTabularOrLinePattern(['\\bldl\\b', 'low\\s*density'], ['mg\\/dl']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(val);
-      const parsed = parseReferenceRange(ref);
-      const max = parsed?.max ?? 100;
-      const activeRange = ref || '< 100 mg/dL';
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = 'Normal';
-      if (num >= 130) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Abnormal'; }
-      else if (num >= max) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Attention'; }
-      return {
-        status, flag, legacyStatus, refRange: activeRange, refMin: 0, refMax: max,
-        explanation: status !== 'Within Reference Range' ? `LDL (${num} mg/dL) exceeds optimal target (${activeRange}).` : `LDL cholesterol is optimal.`
-      };
-    }
-  },
-
-  // --- 4. METABOLIC & DIABETES ---
-  {
-    name: 'Fasting Blood Sugar',
-    category: 'Metabolic & Diabetes',
-    unit: 'mg/dL',
-    defaultRef: '70 - 99 mg/dL',
-    pattern: makeTabularOrLinePattern(['fasting\\s*(?:blood\\s*)?sugar', 'glucose\\s*fasting', '\\bfbs\\b'], ['mg\\/dl']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(val);
-      const parsed = parseReferenceRange(ref);
-      const min = parsed?.min ?? 70;
-      const max = parsed?.max ?? 99;
-      const activeRange = ref || '70 - 99 mg/dL';
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = 'Normal';
-      if (num >= 126) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Abnormal'; }
-      else if (num > max) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Attention'; }
-      else if (num < min) { status = 'Below Range'; flag = 'LOW'; legacyStatus = 'Attention'; }
-      return {
-        status, flag, legacyStatus, refRange: activeRange, refMin: min, refMax: max,
-        explanation: num >= 126 ? `Fasting blood sugar (${num} mg/dL) indicates hyperglycemia (≥ 126 mg/dL).` : status === 'Above Range' ? `Fasting sugar (${num} mg/dL) is in the impaired/prediabetic range (${activeRange}).` : `Fasting blood sugar is in the normal target range.`
-      };
-    }
-  },
-  {
-    name: 'HbA1c',
-    category: 'Metabolic & Diabetes',
-    unit: '%',
-    defaultRef: '< 5.7 %',
-    pattern: makeTabularOrLinePattern(['\\bhba1c\\b', 'glycated'], ['%']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(val);
-      const parsed = parseReferenceRange(ref);
-      const max = parsed?.max ?? 5.7;
-      const activeRange = ref || '< 5.7 %';
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = 'Normal';
-      if (num >= 6.5) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Abnormal'; }
-      else if (num >= 5.7) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Attention'; }
-      return {
-        status, flag, legacyStatus, refRange: activeRange, refMin: 0, refMax: max,
-        explanation: num >= 6.5 ? `HbA1c (${num}%) indicates diabetic range (≥ 6.5%). Consult your doctor.` : status === 'Above Range' ? `HbA1c (${num}%) indicates prediabetes range (5.7 - 6.4%).` : `HbA1c (${num}%) is normal.`
-      };
-    }
-  },
-
-  // --- 5. THYROID, RENAL, MINERALS & VITAMINS ---
-  {
-    name: 'TSH',
-    category: 'Thyroid',
-    unit: 'uIU/mL',
-    defaultRef: '0.4 - 4.5 uIU/mL',
-    pattern: makeTabularOrLinePattern(['\\btsh\\b', 'thyroid\\s*stimulating'], ['uiu\\/ml', 'mIU\\/L']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(val);
-      const parsed = parseReferenceRange(ref);
-      const min = parsed?.min ?? 0.4;
-      const max = parsed?.max ?? 4.5;
-      const activeRange = ref || '0.4 - 4.5 uIU/mL';
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = 'Normal';
-      if (num > max) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Attention'; }
-      else if (num < min) { status = 'Below Range'; flag = 'LOW'; legacyStatus = 'Attention'; }
-      return {
-        status, flag, legacyStatus, refRange: activeRange, refMin: min, refMax: max,
-        explanation: status !== 'Within Reference Range' ? `TSH (${num} uIU/mL) is outside typical reference targets (${activeRange}); discuss thyroid function with your physician.` : `Thyroid stimulating hormone (${num} uIU/mL) is within target range.`
-      };
-    }
-  },
-  {
-    name: 'Serum Creatinine',
-    category: 'Kidney Function',
-    unit: 'mg/dL',
-    defaultRef: '0.6 - 1.2 mg/dL',
-    pattern: makeTabularOrLinePattern(['creatinine', 'serum\\s*creatinine'], ['mg\\/dl']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(val);
-      const parsed = parseReferenceRange(ref);
-      const min = parsed?.min ?? 0.6;
-      const max = parsed?.max ?? 1.2;
-      const activeRange = ref || '0.6 - 1.2 mg/dL';
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = 'Normal';
-      if (num > 1.3) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Abnormal'; }
-      else if (num > max) { status = 'Above Range'; flag = 'HIGH'; legacyStatus = 'Attention'; }
-      else if (num < min) { status = 'Below Range'; flag = 'LOW'; legacyStatus = 'Attention'; }
-      return {
-        status, flag, legacyStatus, refRange: activeRange, refMin: min, refMax: max,
-        explanation: status === 'Above Range' ? `Creatinine (${num} mg/dL) is elevated above standard reference (${activeRange}); kidney evaluation advised.` : `Serum creatinine (${num} mg/dL) is within normal kidney targets.`
-      };
-    }
-  },
-  {
-    name: 'Serum Calcium',
-    category: 'Electrolytes & Minerals',
-    unit: 'mg/dL',
-    defaultRef: '8.5 - 10.5 mg/dL',
-    pattern: makeTabularOrLinePattern(['calcium', 'serum\\s*calcium'], ['mg\\/dl']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(val);
-      const parsed = parseReferenceRange(ref);
-      const min = parsed?.min ?? 8.5;
-      const max = parsed?.max ?? 10.5;
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = num > max ? 'Above Range' : num < min ? 'Below Range' : 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = num > max ? 'HIGH' : num < min ? 'LOW' : 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = status === 'Within Reference Range' ? 'Normal' : 'Attention';
-      return { status, flag, legacyStatus, refRange: ref || '8.5 - 10.5 mg/dL', refMin: min, refMax: max, explanation: `Serum calcium (${num} mg/dL) is ${status.toLowerCase()}.` };
-    }
-  },
-  {
-    name: 'Erythrocyte Sedimentation Rate (ESR)',
-    category: 'Hematology',
-    unit: 'mm/hr',
-    defaultRef: '0 - 20 mm/hr',
-    pattern: makeTabularOrLinePattern(['\\besr\\b', 'erythrocyte\\s*sedimentation'], ['mm\\/hr']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(val);
-      const parsed = parseReferenceRange(ref);
-      const max = parsed?.max ?? 20;
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = num > max ? 'Above Range' : 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = num > max ? 'HIGH' : 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = num > max ? 'Attention' : 'Normal';
-      return { status, flag, legacyStatus, refRange: ref || '0 - 20 mm/hr', refMin: 0, refMax: max, explanation: `ESR (${num} mm/hr) is ${status === 'Above Range' ? 'elevated, indicating potential inflammation' : 'normal'}.` };
-    }
-  },
-  {
-    name: 'Vitamin D (25-OH)',
-    category: 'Micronutrients',
-    unit: 'ng/mL',
-    defaultRef: '30 - 100 ng/mL',
-    pattern: makeTabularOrLinePattern(['vitamin\\s*d', '25\\s*hydroxy'], ['ng\\/ml']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(val);
-      const parsed = parseReferenceRange(ref);
-      const min = parsed?.min ?? 30;
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = num < min ? 'Below Range' : 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = num < min ? 'LOW' : 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = num < 20 ? 'Abnormal' : num < min ? 'Attention' : 'Normal';
-      return { status, flag, legacyStatus, refRange: ref || '30 - 100 ng/mL', refMin: min, refMax: 100, explanation: `Vitamin D (${num} ng/mL) indicates ${status === 'Below Range' ? 'deficiency/insufficiency' : 'adequate levels'}.` };
-    }
-  },
-  {
-    name: 'Vitamin B12',
-    category: 'Micronutrients',
-    unit: 'pg/mL',
-    defaultRef: '211 - 911 pg/mL',
-    pattern: makeTabularOrLinePattern(['vitamin\\s*b12', 'b12'], ['pg\\/ml']),
-    evaluate: (val, ref) => {
-      const num = parseFloat(val);
-      const parsed = parseReferenceRange(ref);
-      const min = parsed?.min ?? 211;
-      let status: 'Within Reference Range' | 'Above Range' | 'Below Range' = num < min ? 'Below Range' : 'Within Reference Range';
-      let flag: 'NORMAL' | 'HIGH' | 'LOW' = num < min ? 'LOW' : 'NORMAL';
-      let legacyStatus: 'Normal' | 'Abnormal' | 'Attention' = num < min ? 'Attention' : 'Normal';
-      return { status, flag, legacyStatus, refRange: ref || '211 - 911 pg/mL', refMin: min, refMax: 911, explanation: `Vitamin B12 (${num} pg/mL) is ${status === 'Below Range' ? 'lower than standard target' : 'normal'}.` };
+  for (const p of params) {
+    const bucket = classifyParameterBucket(p);
+    if (bucket === 'review') {
+      needsReview.push(p);
+    } else if (bucket === 'above') {
+      aboveRange.push(p);
+      verifiedResults.push(p);
+    } else if (bucket === 'below') {
+      belowRange.push(p);
+      verifiedResults.push(p);
+    } else {
+      withinRange.push(p);
+      verifiedResults.push(p);
     }
   }
-];
+
+  const total = params.length;
+  const verifiedCount = verifiedResults.length;
+
+  return {
+    withinRange,
+    aboveRange,
+    belowRange,
+    needsReview,
+    verifiedResults,
+    summaryCounts: {
+      total,
+      verifiedCount,
+      inRange: withinRange.length,
+      inRangePercent: verifiedCount > 0 ? Math.round((withinRange.length / verifiedCount) * 100) : 0,
+      aboveRange: aboveRange.length,
+      aboveRangePercent: verifiedCount > 0 ? Math.round((aboveRange.length / verifiedCount) * 100) : 0,
+      belowRange: belowRange.length,
+      belowRangePercent: verifiedCount > 0 ? Math.round((belowRange.length / verifiedCount) * 100) : 0,
+      needsReview: needsReview.length,
+      needsReviewPercent: total > 0 ? Math.round((needsReview.length / total) * 100) : 0
+    }
+  };
+};
 
 /**
- * Recomputes summary counts and deterministic health score based on user verification or parameter updates
+ * Recomputes summary counts and deterministic health score after manual parameter review.
  */
 export const recomputeReportScores = (parameters: ReportParameter[]) => {
-  const total = parameters.length;
-  const verified = parameters.filter(p => p.isVerified !== false && p.status !== 'Needs Review');
-  const verifiedCount = verified.length;
-
-  const inRange = verified.filter(p => p.status === 'Within Reference Range' || p.flag === 'NORMAL');
-  const aboveRange = verified.filter(p => p.status === 'Above Range' || p.flag === 'HIGH');
-  const belowRange = verified.filter(p => p.status === 'Below Range' || p.flag === 'LOW');
-  const needsReview = parameters.filter(p => p.status === 'Needs Review' || p.flag === 'NEEDS_REVIEW' || p.isVerified === false);
-
-  const expectedPanelBreadth = Math.max(8, total);
-  const completenessPercent = Math.min(100, Math.round((verifiedCount / expectedPanelBreadth) * 100));
+  const stats = computeReportStatistics(parameters);
+  const { summaryCounts, aboveRange, belowRange, needsReview, withinRange } = stats;
+  const expectedPanelBreadth = Math.max(8, summaryCounts.total);
+  const completenessPercent = Math.min(100, Math.round((summaryCounts.verifiedCount / expectedPanelBreadth) * 100));
 
   const dataCompleteness = {
-    analyzed: verifiedCount,
+    analyzed: summaryCounts.verifiedCount,
     expected: expectedPanelBreadth,
     percentage: completenessPercent,
-    statusText: `${completenessPercent}% Data Completeness (${verifiedCount} of ${expectedPanelBreadth} panel biomarkers verified)`
+    statusText: `${completenessPercent}% Data Completeness (${summaryCounts.verifiedCount} of ${expectedPanelBreadth} panel biomarkers verified)`
   };
 
-  const summaryCounts = {
-    total,
-    verifiedCount,
-    inRange: inRange.length,
-    inRangePercent: verifiedCount > 0 ? Math.round((inRange.length / verifiedCount) * 100) : 0,
-    aboveRange: aboveRange.length,
-    aboveRangePercent: verifiedCount > 0 ? Math.round((aboveRange.length / verifiedCount) * 100) : 0,
-    belowRange: belowRange.length,
-    belowRangePercent: verifiedCount > 0 ? Math.round((belowRange.length / verifiedCount) * 100) : 0,
-    needsReview: needsReview.length,
-    needsReviewPercent: total > 0 ? Math.round((needsReview.length / total) * 100) : 0
-  };
-
-  if (verifiedCount < 3) {
+  if (summaryCounts.verifiedCount < 3) {
     return {
       healthScore: null,
       scoreStatus: 'Score Unavailable — More Verified Data Needed',
       scoreFormula: 'Calculation requires at least 3 verified clinical parameters to establish a reliable baseline.',
-      scoreMethodology: 'To prevent clinical misinterpretation, Jivexa Health OS requires a minimum of 3 verified laboratory parameters before computing an informational index.',
+      scoreMethodology:
+        'To prevent clinical misinterpretation, Jivexa Health OS requires a minimum of 3 verified laboratory parameters before computing an informational index.',
       dataCompleteness,
       summaryCounts
     };
   }
 
   const outOfRangeCount = aboveRange.length + belowRange.length;
-  const deductions = (outOfRangeCount * 14) + (needsReview.length * 4);
+  const deductions = outOfRangeCount * 14 + needsReview.length * 4;
   const healthScore = Math.max(40, Math.min(100, 100 - deductions));
 
   let scoreStatus = 'Optimal';
@@ -820,7 +252,7 @@ export const recomputeReportScores = (parameters: ReportParameter[]) => {
   else if (healthScore < 85) scoreStatus = 'Requires Attention';
 
   const scoreFormula = `Base (100) - (${outOfRangeCount} Deviations × 14) - (${needsReview.length} Uncertain × 4) = ${healthScore}/100`;
-  const scoreMethodology = `Informational Biomarker Index: Computed deterministically from ${verifiedCount} verified laboratory parameters evaluated directly against laboratory reference intervals. ${inRange.length} of ${verifiedCount} parameters are within target range (${summaryCounts.inRangePercent}%).`;
+  const scoreMethodology = `Informational Biomarker Index: Computed deterministically from ${summaryCounts.verifiedCount} verified laboratory parameters evaluated against laboratory reference intervals. ${withinRange.length} of ${summaryCounts.verifiedCount} parameters are within target range (${summaryCounts.inRangePercent}%).`;
 
   return {
     healthScore,
@@ -832,257 +264,329 @@ export const recomputeReportScores = (parameters: ReportParameter[]) => {
   };
 };
 
-/**
- * Deep Clinical Document Analyzer with Real-Time LLM & Local Deterministic Extraction
- */
-export const processAndAnalyzeReport = async (
+const normalizeBackendResult = (
+  data: any,
   fileName: string,
-  rawContentText: string
-): Promise<AIReportAnalysisResult> => {
-  const textToAnalyze = (rawContentText || '').trim();
-  const detectedDate = extractDateFromText(textToAnalyze);
+  detectedDate: string
+): AIReportAnalysisResult => {
+  const parameters: ReportParameter[] = Array.isArray(data.parameters) ? data.parameters : [];
+  const stats = computeReportStatistics(parameters);
 
-  // 1. Try Backend LLM Document Analyzer API
-  try {
-    const backendBase = getBackendUrl();
-    const token = typeof localStorage !== 'undefined' ? localStorage.getItem('jivexa_node_jwt_token') : null;
-    const res = await fetch(`${backendBase}/api/ai/analyze-report`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-      },
-      credentials: 'include',
-      body: JSON.stringify({ fileName, documentText: textToAnalyze })
-    });
-
-    if (res.status === 429) {
-      const errData = await res.json().catch(() => ({}));
-      const limitMsg = errData.error || 'Daily report analysis limit reached. Your allowance resets at 12:00 AM IST.';
-      return {
-        id: `rep_${Date.now()}`,
-        reportId: `rep_${Date.now()}`,
-        reportTitle: fileName,
-        reportDate: detectedDate,
-        healthScore: null,
-        scoreStatus: 'Daily Limit Reached',
-        extractionStatus: 'DAILY_LIMIT_EXCEEDED',
-        aiStatus: 'AI_TEMPORARILY_UNAVAILABLE',
-        summary: `⏳ ${limitMsg}`,
-        parameters: [],
-        normalFindings: [],
-        abnormalFindings: [],
-        attentionParameters: [],
-        withinRange: [],
-        aboveRange: [],
-        belowRange: [],
-        needsReview: [],
-        possibleFactors: ['Daily free report analysis limit reached.'],
-        questionsForDoctor: ['You can review previous reports in your Report Vault while waiting for reset.'],
-        lifestyleSuggestions: ['Allowance resets automatically at 12:00 AM IST.'],
-        disclaimer: 'JIVEXA AI daily usage management.',
-        analyzedAt: new Date().toLocaleDateString()
-      };
-    }
-
-    if (res.ok) {
-      const data = await res.json();
-      
-      // Fake / Non-Clinical Document Warning Guardrail
-      if (data.isValidReport === false) {
-        return {
-          id: `rep_${Date.now()}`,
-          reportId: `rep_${Date.now()}`,
-          reportTitle: fileName,
-          reportDate: detectedDate,
-          healthScore: null,
-          scoreStatus: 'Needs Review',
-          summary: `⚠️ Fake / Non-Clinical Document Warning: ${data.invalidReason || 'The uploaded file does not contain valid clinical lab parameters. Please upload an authentic medical lab report (PDF/Image) to receive 100% accurate health analysis.'}`,
-          normalFindings: [],
-          abnormalFindings: [],
-          attentionParameters: [],
-          withinRange: [],
-          aboveRange: [],
-          belowRange: [],
-          needsReview: [],
-          possibleFactors: ['Document is non-medical, blurry, or downloaded from an unverified source.'],
-          questionsForDoctor: ['Obtain an official clinical lab report from a certified lab.'],
-          lifestyleSuggestions: ['Upload a valid clinical PDF or high-res image report.'],
-          disclaimer: 'JIVEXA AI invalid document detection guardrail.',
-          analyzedAt: new Date().toLocaleDateString()
-        };
-      }
-
-      return {
-        id: data.reportId || `rep_${Date.now()}`,
-        reportId: data.reportId || `rep_${Date.now()}`,
-        reportTitle: data.reportTitle || fileName,
-        reportDate: data.reportDate || detectedDate,
-        healthScore: typeof data.healthScore === 'number' ? data.healthScore : null,
-        scoreStatus: data.scoreStatus || (data.aiStatus === 'AI_NOT_CONFIGURED' ? 'Pending AI Configuration' : 'Unanalyzed'),
-        scoreFormula: data.scoreFormula || '',
-        scoreMethodology: data.scoreMethodology || '',
-        dataCompleteness: data.dataCompleteness,
-        summaryCounts: data.summaryCounts,
-        aiStatus: data.aiStatus || 'AI_NOT_CONFIGURED',
-        extractionStatus: data.extractionStatus || 'REPORT_EXTRACTION_COMPLETE',
-        summary: data.summary || '',
-        parameters: data.parameters || [],
-        normalFindings: data.normalFindings || [],
-        abnormalFindings: data.abnormalFindings || [],
-        attentionParameters: data.attentionParameters || [],
-        withinRange: data.withinRange || [],
-        aboveRange: data.aboveRange || [],
-        belowRange: data.belowRange || [],
-        needsReview: data.needsReview || [],
-        possibleFactors: Array.isArray(data.possibleFactors) ? data.possibleFactors : [],
-        questionsForDoctor: Array.isArray(data.questionsForDoctor) ? data.questionsForDoctor : [],
-        lifestyleSuggestions: Array.isArray(data.lifestyleRecommendations) ? data.lifestyleRecommendations : [],
-        disclaimer: data.disclaimer || 'Educational healthcare information only.',
-        analyzedAt: new Date().toLocaleDateString()
-      };
-    }
-  } catch (e) {
-    console.warn('[Report Analyzer] Backend AI endpoint unavailable, using local deterministic engine:', e);
-  }
-
-  // 2. Local Deterministic Extraction Fallback
-  const reportId = `rep_analysis_${Date.now()}`;
-  const analyzedAt = new Date().toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric'
-  });
-
-  const disclaimer =
-    'AI-generated information is for educational purposes and should be reviewed with a qualified healthcare professional. This analysis is not a formal medical diagnosis or prescription.';
-
-  const parameters: ReportParameter[] = [];
-  const normalFindings: ReportParameter[] = [];
-  const abnormalFindings: ReportParameter[] = [];
-  const attentionParameters: ReportParameter[] = [];
-  const withinRange: ReportParameter[] = [];
-  const aboveRange: ReportParameter[] = [];
-  const belowRange: ReportParameter[] = [];
-  const needsReview: ReportParameter[] = [];
-
-  let normalizedText = textToAnalyze;
-  normalizedText = normalizedText.replace(/\bT\s+est\b/gi, 'Test');
-  normalizedText = normalizedText.replace(/\bT\s+otal\b/gi, 'Total');
-  normalizedText = normalizedText.replace(/\bL\s+ymphocytes?\b/gi, 'Lymphocytes');
-  normalizedText = normalizedText.replace(/\bV\s+olume\b/gi, 'Volume');
-  normalizedText = normalizedText.replace(/\bW\s+idal\b/gi, 'Widal');
-  normalizedText = normalizedText.replace(/\bHAEMA\s+T\s+OLOGY\b/gi, 'HAEMATOLOGY');
-  normalizedText = normalizedText.replace(/(\d)[ \t]+(\d(?:\.\d+)?)/g, '$1$2');
-
-  if (normalizedText.length > 20) {
-    for (const rule of PARAMETER_RULES) {
-      const match = normalizedText.match(rule.pattern);
-      if (match && match[1]) {
-        const rawVal = match[1].trim();
-        const rawRef = (match[2] && /[0-9\-–—<>]|negative|normal/i.test(match[2])) ? match[2].trim() : (match[4] ? match[4].trim() : '');
-        const evalResult = rule.evaluate(rawVal, rawRef);
-        const numericVal = parseFloat(rawVal.replace(/,/g, ''));
-        const isQualitative = /negative|positive|non-reactive|reactive/i.test(rawVal);
-        const isVerified = (isQualitative || !isNaN(numericVal)) && evalResult.status !== 'Needs Review';
-
-        const paramObj: ReportParameter = {
-          name: rule.name,
-          value: rule.unit ? `${rawVal} ${rule.unit}` : rawVal,
-          numericValue: isNaN(numericVal) ? null : numericVal,
-          unit: rule.unit,
-          referenceRange: evalResult.refRange || rawRef || rule.defaultRef,
-          refMin: evalResult.refMin,
-          refMax: evalResult.refMax,
-          status: evalResult.status,
-          flag: evalResult.flag,
-          category: rule.category,
-          isVerified,
-          sourcePage: 1,
-          reportDate: detectedDate,
-          simpleExplanation: evalResult.explanation
-        };
-
-        parameters.push(paramObj);
-
-        if (evalResult.legacyStatus === 'Abnormal') abnormalFindings.push(paramObj);
-        else if (evalResult.legacyStatus === 'Attention') attentionParameters.push(paramObj);
-        else normalFindings.push(paramObj);
-
-        if (evalResult.status === 'Within Reference Range') withinRange.push(paramObj);
-        else if (evalResult.status === 'Above Range') aboveRange.push(paramObj);
-        else if (evalResult.status === 'Below Range') belowRange.push(paramObj);
-        else needsReview.push(paramObj);
-      }
-    }
-  }
-
-  const totalDetected = parameters.length;
-
-  if (totalDetected === 0) {
-    return {
-      id: reportId,
-      reportId: `rep_${Date.now()}`,
-      reportTitle: fileName,
-      reportDate: detectedDate,
-      healthScore: null,
-      scoreStatus: 'Needs Review',
-      extractionStatus: 'EXTRACTION_FAILED',
-      aiStatus: 'AI_TEMPORARILY_UNAVAILABLE',
-      summary:
-        '⚠️ OCR Confidence Low / Unreadable Document: No valid laboratory test parameters were detected in the uploaded file text. Please upload a clearer digital PDF or high-resolution image report to ensure accurate medical parsing.',
-      parameters: [],
-      normalFindings: [],
-      abnormalFindings: [],
-      attentionParameters: [],
-      withinRange: [],
-      aboveRange: [],
-      belowRange: [],
-      needsReview: [],
-      possibleFactors: [
-        'OCR text confidence is too low to extract laboratory values.',
-        'The document may be blurred, low-resolution, or non-medical.'
-      ],
-      questionsForDoctor: [
-        'Can I obtain a digital PDF copy of my lab results directly from the laboratory portal?'
-      ],
-      lifestyleSuggestions: [
-        'Re-upload a clear high-resolution digital PDF or uncompressed photo of your medical report.'
-      ],
-      disclaimer,
-      analyzedAt
-    };
-  }
-
-  const scores = recomputeReportScores(parameters);
-  const extractionStatus = totalDetected >= 3 ? 'EXTRACTION_SUCCESSFUL' : 'EXTRACTION_PARTIALLY_SUCCESSFUL';
+  const failed =
+    data.isValidReport === false ||
+    data.processingStatus === 'ANALYSIS_FAILED' ||
+    data.aiStatus === 'AI_TEMPORARILY_UNAVAILABLE' ||
+    data.aiStatus === 'AI_ERROR';
 
   return {
-    id: reportId,
-    reportId: `rep_${Date.now()}`,
-    reportTitle: fileName,
-    reportDate: detectedDate,
-    healthScore: scores.healthScore,
-    scoreStatus: scores.scoreStatus,
-    scoreFormula: scores.scoreFormula,
-    scoreMethodology: scores.scoreMethodology,
-    dataCompleteness: scores.dataCompleteness,
-    summaryCounts: scores.summaryCounts,
-    aiStatus: 'AI_TEMPORARILY_UNAVAILABLE',
-    extractionStatus,
-    summary: `Verified ${scores.summaryCounts.verifiedCount} of ${totalDetected} laboratory parameters from document text. ${scores.summaryCounts.inRange} within target range (${scores.summaryCounts.inRangePercent}%). AI clinical interpretation is unavailable because the backend service could not be reached.`,
+    id: data.reportId || data.id || `rep_${Date.now()}`,
+    reportId: data.reportId || data.id || `rep_${Date.now()}`,
+    reportTitle: data.reportTitle || fileName,
+    reportDate: data.reportDate || detectedDate,
+    isValidReport: data.isValidReport !== false && !failed,
+    invalidReason: data.invalidReason || '',
+    processingStatus: failed ? 'ANALYSIS_FAILED' : (data.processingStatus || 'ANALYSIS_COMPLETED'),
+    uploadedAt: data.uploadedAt,
+    completedAt: data.completedAt,
+    fileHash: data.fileHash,
+    savedToVault: Boolean(data.savedToVault),
+    error: failed ? (data.error || data.invalidReason || data.summary || 'Analysis failed') : undefined,
+    errorCode: data.errorCode,
+    retryable: Boolean(data.retryable),
+    healthScore: typeof data.healthScore === 'number' ? data.healthScore : null,
+    scoreStatus: data.scoreStatus || (failed ? 'Analysis Failed' : 'Analysis Complete'),
+    scoreFormula: data.scoreFormula || '',
+    scoreMethodology: data.scoreMethodology || '',
+    dataCompleteness: data.dataCompleteness,
+    summaryCounts: data.summaryCounts || stats.summaryCounts,
+    aiStatus: data.aiStatus || 'AI_NOT_CONFIGURED',
+    extractionStatus: data.extractionStatus || (failed ? 'REPORT_EXTRACTION_FAILED' : 'REPORT_EXTRACTION_COMPLETE'),
+    summary: data.summary || '',
     parameters,
-    normalFindings,
-    abnormalFindings,
-    attentionParameters,
-    withinRange,
-    aboveRange,
-    belowRange,
-    needsReview,
-    possibleFactors: [],
-    questionsForDoctor: [],
-    lifestyleSuggestions: [],
-    disclaimer: 'Extracted raw laboratory parameters only. AI clinical interpretation is unavailable.',
-    analyzedAt
+    normalFindings: Array.isArray(data.normalFindings) ? data.normalFindings : stats.withinRange,
+    abnormalFindings: Array.isArray(data.abnormalFindings)
+      ? data.abnormalFindings
+      : [...stats.aboveRange, ...stats.belowRange],
+    attentionParameters: Array.isArray(data.attentionParameters) ? data.attentionParameters : stats.needsReview,
+    withinRange: Array.isArray(data.withinRange) ? data.withinRange : stats.withinRange,
+    aboveRange: Array.isArray(data.aboveRange) ? data.aboveRange : stats.aboveRange,
+    belowRange: Array.isArray(data.belowRange) ? data.belowRange : stats.belowRange,
+    needsReview: Array.isArray(data.needsReview) ? data.needsReview : stats.needsReview,
+    verifiedResults: Array.isArray(data.verifiedResults) ? data.verifiedResults : stats.verifiedResults,
+    possibleFactors: Array.isArray(data.possibleFactors) ? data.possibleFactors : [],
+    questionsForDoctor: Array.isArray(data.questionsForDoctor) ? data.questionsForDoctor : [],
+    lifestyleSuggestions: Array.isArray(data.lifestyleRecommendations)
+      ? data.lifestyleRecommendations
+      : Array.isArray(data.lifestyleSuggestions)
+      ? data.lifestyleSuggestions
+      : [],
+    disclaimer:
+      data.disclaimer ||
+      'Extracted laboratory parameters reflect values detected from your document. AI explanations are educational only and not a medical diagnosis.',
+    analyzedAt: data.analyzedAt || new Date().toISOString(),
+    dailyUsage: data.dailyUsage,
+    metadata: data.metadata
   };
+};
+
+const buildFailureResult = ({
+  fileName,
+  detectedDate,
+  message,
+  errorCode,
+  retryable = true,
+  dailyUsage
+}: {
+  fileName: string;
+  detectedDate: string;
+  message: string;
+  errorCode: string;
+  retryable?: boolean;
+  dailyUsage?: any;
+}): AIReportAnalysisResult => ({
+  id: `rep_err_${Date.now()}`,
+  reportId: `rep_err_${Date.now()}`,
+  reportTitle: fileName,
+  reportDate: detectedDate,
+  isValidReport: false,
+  invalidReason: message,
+  processingStatus: 'ANALYSIS_FAILED',
+  error: message,
+  errorCode,
+  retryable,
+  savedToVault: false,
+  healthScore: null,
+  scoreStatus: errorCode === 'DAILY_REPORT_LIMIT_EXCEEDED' ? 'Daily Limit Reached' : 'Analysis Failed',
+  extractionStatus: 'REPORT_EXTRACTION_FAILED',
+  aiStatus: 'AI_TEMPORARILY_UNAVAILABLE',
+  summary: message,
+  parameters: [],
+  normalFindings: [],
+  abnormalFindings: [],
+  attentionParameters: [],
+  withinRange: [],
+  aboveRange: [],
+  belowRange: [],
+  needsReview: [],
+  verifiedResults: [],
+  possibleFactors: [],
+  questionsForDoctor: [],
+  lifestyleSuggestions: [],
+  disclaimer: 'No fabricated values generated. Please retry with a clear medical report.',
+  analyzedAt: new Date().toISOString(),
+  dailyUsage
+});
+
+const readSseReportStream = async (
+  res: Response,
+  fileName: string,
+  detectedDate: string,
+  onProgress?: ReportProgressCallback
+): Promise<AIReportAnalysisResult> => {
+  const reader = res.body?.getReader();
+  if (!reader) {
+    throw new Error('Streaming response body unavailable');
+  }
+
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let finalResult: AIReportAnalysisResult | null = null;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    const lines = buffer.split('\n');
+    buffer = lines.pop() || '';
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line.startsWith('data:')) continue;
+      const payloadStr = line.slice(5).trim();
+      if (!payloadStr) continue;
+      try {
+        const evt = JSON.parse(payloadStr);
+        if (evt.type === 'progress' && evt.stage) {
+          onProgress?.(evt.stage as ReportProcessingStage, Number(evt.progress || 50), evt.message || '');
+        } else if (evt.type === 'complete' && evt.result) {
+          finalResult = normalizeBackendResult(evt.result, fileName, detectedDate);
+        } else if (evt.type === 'error') {
+          if (evt.result) {
+            finalResult = normalizeBackendResult(
+              {
+                ...evt.result,
+                isValidReport: false,
+                processingStatus: 'ANALYSIS_FAILED',
+                error: evt.error || evt.result.invalidReason || evt.result.error,
+                errorCode: evt.errorCode || evt.result.errorCode,
+                retryable: evt.retryable ?? evt.result.retryable ?? true
+              },
+              fileName,
+              detectedDate
+            );
+          } else {
+            finalResult = buildFailureResult({
+              fileName,
+              detectedDate,
+              message: evt.error || 'Report analysis failed.',
+              errorCode: evt.errorCode || 'ANALYSIS_FAILED',
+              retryable: evt.retryable !== false
+            });
+          }
+        }
+      } catch {
+        // Ignore malformed partial frame lines
+      }
+    }
+  }
+
+  if (!finalResult) {
+    return buildFailureResult({
+      fileName,
+      detectedDate,
+      message: 'Connection interrupted before analysis finished. Please retry.',
+      errorCode: 'NETWORK_INTERRUPTED',
+      retryable: true
+    });
+  }
+
+  return finalResult;
+};
+
+/**
+ * Real-Time Backend Medical Report Analyzer with SSE streaming & cold-start retry.
+ * Never fabricates or falls back to fake local results in production.
+ */
+export const processAndAnalyzeReport = async (
+  inputOrFileName: string | AnalyzeReportInput,
+  rawContentText?: string
+): Promise<AIReportAnalysisResult> => {
+  const opts: AnalyzeReportInput =
+    typeof inputOrFileName === 'string'
+      ? { fileName: inputOrFileName, documentText: rawContentText || '' }
+      : inputOrFileName;
+
+  const fileName = opts.fileName || 'Medical_Report.pdf';
+  const textToAnalyze = (opts.documentText || '').trim();
+  const detectedDate = extractDateFromText(textToAnalyze);
+  const onProgress = opts.onProgress;
+
+  const candidateUrls = getBackendUrls();
+  const token = typeof localStorage !== 'undefined' ? localStorage.getItem('jivexa_node_jwt_token') : null;
+
+  let lastErrorMsg = 'Unable to connect to the analysis server. Please check your internet connection and try again.';
+  let lastErrorCode = 'NETWORK_ERROR';
+
+  for (const baseUrl of candidateUrls) {
+    const cleanBase = baseUrl ? baseUrl.replace(/\/$/, '') : '';
+    const url = cleanBase ? `${cleanBase}/api/ai/analyze-report` : '/api/ai/analyze-report';
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 75000);
+
+      try {
+        if (attempt > 0) {
+          onProgress?.('UPLOADING_REPORT', 18, 'Waking cloud AI analysis engine and retrying...');
+          await new Promise((r) => setTimeout(r, 1200));
+        } else {
+          onProgress?.('UPLOADING_REPORT', 15, 'Sending document securely to JIVEXA AI engine...');
+        }
+
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'text/event-stream, application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {})
+          },
+          credentials: 'include',
+          signal: controller.signal,
+          body: JSON.stringify({
+            fileName,
+            fileType: opts.fileType || opts.mimeType || '',
+            fileSize: opts.fileSize || '',
+            documentText: textToAnalyze,
+            fileBase64: opts.fileBase64 || '',
+            mimeType: opts.mimeType || '',
+            patientName: opts.patientName,
+            stream: true
+          })
+        });
+
+        clearTimeout(timeoutId);
+
+        // Cold-start gateway responses (502/503/504): retry once before giving up
+        if (res.status === 502 || res.status === 503 || res.status === 504) {
+          lastErrorMsg = `Analysis server temporarily unavailable (HTTP ${res.status}).`;
+          lastErrorCode = 'BACKEND_UNAVAILABLE';
+          continue;
+        }
+
+        if (res.status === 429) {
+          const errData = await res.json().catch(() => ({}));
+          onProgress?.('ANALYSIS_FAILED', 100, 'Daily limit reached.');
+          return buildFailureResult({
+            fileName,
+            detectedDate,
+            message: errData.error || 'Daily report analysis limit reached (3/3). Your allowance resets at 12:00 AM IST.',
+            errorCode: 'DAILY_REPORT_LIMIT_EXCEEDED',
+            retryable: false,
+            dailyUsage: errData.dailyUsage
+          });
+        }
+
+        const contentType = res.headers.get('content-type') || '';
+        if (contentType.includes('text/event-stream')) {
+          const streamResult = await readSseReportStream(res, fileName, detectedDate, onProgress);
+          if (streamResult.processingStatus === 'ANALYSIS_FAILED' || streamResult.isValidReport === false) {
+            onProgress?.('ANALYSIS_FAILED', 100, streamResult.error || 'Analysis failed.');
+          } else {
+            onProgress?.('ANALYSIS_COMPLETED', 100, 'Analysis complete.');
+          }
+          return streamResult;
+        }
+
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data) {
+          onProgress?.('ANALYSIS_FAILED', 100, data?.error || 'Analysis request failed.');
+          return buildFailureResult({
+            fileName,
+            detectedDate,
+            message: data?.error || `Server error (${res.status}) while analyzing medical report.`,
+            errorCode: data?.errorCode || 'SERVER_ERROR',
+            retryable: res.status >= 500,
+            dailyUsage: data?.dailyUsage
+          });
+        }
+
+        const normalized = normalizeBackendResult(data, fileName, detectedDate);
+        if (normalized.processingStatus === 'ANALYSIS_FAILED' || normalized.isValidReport === false) {
+          onProgress?.('ANALYSIS_FAILED', 100, normalized.error || normalized.invalidReason || 'Analysis failed.');
+        } else {
+          onProgress?.('ANALYSIS_COMPLETED', 100, 'Analysis complete.');
+        }
+        return normalized;
+      } catch (err: any) {
+        clearTimeout(timeoutId);
+        if (err?.name === 'AbortError') {
+          lastErrorMsg = 'Medical report analysis timed out waiting for the server. Please retry.';
+          lastErrorCode = 'AI_TIMEOUT';
+          break;
+        }
+        lastErrorMsg = err?.message || 'Network interruption during report analysis.';
+        lastErrorCode = 'NETWORK_INTERRUPTED';
+      }
+    }
+  }
+
+  onProgress?.('ANALYSIS_FAILED', 100, lastErrorMsg);
+  return buildFailureResult({
+    fileName,
+    detectedDate,
+    message: lastErrorMsg,
+    errorCode: lastErrorCode,
+    retryable: true
+  });
 };

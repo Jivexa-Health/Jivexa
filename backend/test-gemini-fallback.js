@@ -29,6 +29,7 @@ const {
   analyzeReportWithAI,
   streamReportChatbot
 } = require('./src/services/aiService');
+const { setReportGenAiClientOverride } = require('./src/services/medicalAi/reportBiomarkerEngine');
 
 const makeStream = (chunks) => ({
   stream: {
@@ -260,61 +261,96 @@ const runSuite = async () => {
       HbA1c: 6.8 % (Ref: 4.0 - 5.6 %)
     `;
 
-    await asyncTest('AI Report Analyzer falls back silently to gemini-3.5-flash-lite on 429 and preserves JSON schema', async () => {
+    await asyncTest('AI Report Analyzer falls back silently to gemini-3.1-flash-lite on 429 and preserves JSON schema', async () => {
       const invokedModels = [];
-      GoogleGenerativeAI.prototype.getGenerativeModel = function ({ model }) {
-        invokedModels.push(model);
-        return {
-          generateContent: async () => {
-            if (model === 'gemini-2.5-flash') {
+      setReportGenAiClientOverride(() => ({
+        models: {
+          generateContent: async ({ model }) => {
+            invokedModels.push(model);
+            if (model === 'gemini-3.5-flash-lite') {
               const err = new Error('[429] Quota exceeded');
               err.status = 429;
               throw err;
             }
             return {
-              response: {
-                text: () =>
-                  JSON.stringify({
-                    summary: 'Hemoglobin is slightly low and LDL cholesterol is elevated.',
-                    possibleFactors: ['Dietary iron intake', 'Saturated fat consumption'],
-                    questionsForDoctor: ['Should I recheck lipid levels in 3 months?'],
-                    lifestyleRecommendations: ['Eat iron-rich vegetables and soluble fiber.']
-                  })
-              }
+              text: JSON.stringify({
+                isMedicalReport: true,
+                reportTitle: 'CBC & Glycemic Screening',
+                reportDate: '',
+                summary: 'Hemoglobin is slightly low and HbA1c is elevated.',
+                parameters: [
+                  {
+                    name: 'Hemoglobin',
+                    category: 'Hematology',
+                    measuredValue: '11.2',
+                    unit: 'g/dL',
+                    referenceRange: '12.0 - 15.5',
+                    status: 'LOW',
+                    confidence: 0.96,
+                    evidence: 'Hemoglobin (Hb): 11.2 g/dL (Ref: 12.0 - 15.5 g/dL)',
+                    sourcePage: 1,
+                    simpleExplanation: 'Hemoglobin is below reference range.'
+                  },
+                  {
+                    name: 'HbA1c',
+                    category: 'Glycemic Profile',
+                    measuredValue: '6.8',
+                    unit: '%',
+                    referenceRange: '4.0 - 5.6',
+                    status: 'HIGH',
+                    confidence: 0.95,
+                    evidence: 'HbA1c: 6.8 % (Ref: 4.0 - 5.6 %)',
+                    sourcePage: 1,
+                    simpleExplanation: 'HbA1c is above reference range.'
+                  }
+                ],
+                possibleFactors: ['Dietary iron intake', 'Glycemic management'],
+                questionsForDoctor: ['Should I recheck HbA1c in 3 months?'],
+                lifestyleRecommendations: ['Eat iron-rich vegetables and balanced meals.']
+              }),
+              usageMetadata: { promptTokenCount: 150, candidatesTokenCount: 220 }
             };
           }
-        };
-      };
+        }
+      }));
 
-      const rep = await analyzeReportWithAI(sampleReportText, 'sample.txt', 'Test Patient');
-      assert.deepStrictEqual(invokedModels, ['gemini-2.5-flash', 'gemini-3.5-flash-lite']);
-      assert.strictEqual(rep.aiStatus, 'AI_SUCCESS');
-      assert.strictEqual(rep.extractionStatus, 'REPORT_INTERPRETATION_COMPLETE');
-      assert.strictEqual(rep.metadata.modelUsed, 'gemini-3.5-flash-lite');
-      assert.strictEqual(rep.metadata.fallbackUsed, true);
-      assert(typeof rep.healthScore === 'number');
-      assert(rep.parameters.length >= 2);
-      assert(rep.summary.includes('Hemoglobin'));
+      try {
+        const rep = await analyzeReportWithAI(sampleReportText, 'sample.txt', 'Test Patient');
+        assert.deepStrictEqual(invokedModels, ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']);
+        assert.strictEqual(rep.aiStatus, 'AI_SUCCESS');
+        assert.strictEqual(rep.extractionStatus, 'REPORT_INTERPRETATION_COMPLETE');
+        assert.strictEqual(rep.metadata.modelUsed, 'gemini-3.1-flash-lite');
+        assert.strictEqual(rep.metadata.fallbackUsed, true);
+        assert(typeof rep.healthScore === 'number');
+        assert(rep.parameters.length >= 2);
+        assert(rep.summary.includes('Hemoglobin'));
+      } finally {
+        setReportGenAiClientOverride(null);
+      }
     });
 
     await asyncTest('AI Report Analyzer handles both models exhausting quota with friendly summary and preserved parameters', async () => {
-      GoogleGenerativeAI.prototype.getGenerativeModel = function () {
-        return {
+      setReportGenAiClientOverride(() => ({
+        models: {
           generateContent: async () => {
             const err = new Error('[429] RESOURCE_EXHAUSTED');
             err.status = 429;
             throw err;
           }
-        };
-      };
+        }
+      }));
 
-      const rep = await analyzeReportWithAI(sampleReportText, 'sample.txt', 'Test Patient');
-      assert.strictEqual(rep.aiStatus, 'AI_TEMPORARILY_UNAVAILABLE');
-      assert.strictEqual(rep.errorCode, 'AI_QUOTA_EXCEEDED');
-      assert.strictEqual(rep.healthScore, null);
-      assert(rep.parameters.length >= 2);
-      assert(rep.summary.includes(FRIENDLY_AI_UNAVAILABLE_MESSAGE));
-      assert(!rep.summary.includes('429') && !rep.summary.includes('RESOURCE_EXHAUSTED'));
+      try {
+        const rep = await analyzeReportWithAI(sampleReportText, 'sample.txt', 'Test Patient');
+        assert.strictEqual(rep.aiStatus, 'AI_TEMPORARILY_UNAVAILABLE');
+        assert.strictEqual(rep.errorCode, 'AI_QUOTA_EXCEEDED');
+        assert.strictEqual(rep.healthScore, null);
+        assert(rep.parameters.length >= 2);
+        assert(rep.summary.includes('quota') || rep.summary.includes('rate limit') || rep.summary.includes(FRIENDLY_AI_UNAVAILABLE_MESSAGE));
+        assert(!rep.summary.includes('429') && !rep.summary.includes('RESOURCE_EXHAUSTED'));
+      } finally {
+        setReportGenAiClientOverride(null);
+      }
     });
 
     await asyncTest('Report Chatbot B (/api/ai/report-chat) streams seamlessly via fallback on primary 429', async () => {

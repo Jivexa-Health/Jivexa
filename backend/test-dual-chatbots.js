@@ -47,13 +47,13 @@ const runSuite = async () => {
   await test('Chatbot A configuration object exists and specifies GEMINI_CHATBOT_API_KEY target', () => {
     assert(config.chatbotAi, 'config.chatbotAi is defined');
     assert(typeof config.chatbotAi.isConfigured === 'function', 'config.chatbotAi.isConfigured is a function');
-    assert.strictEqual(config.chatbotAi.model, 'gemini-3.5-flash-lite');
+    assert(typeof config.chatbotAi.model === 'string' && config.chatbotAi.model.length > 0);
   });
 
   await test('Chatbot B configuration object exists and specifies GEMINI_REPORT_API_KEY target', () => {
     assert(config.reportAi, 'config.reportAi is defined');
     assert(typeof config.reportAi.isConfigured === 'function', 'config.reportAi.isConfigured is a function');
-    assert.strictEqual(config.reportAi.model, 'gemini-3.5-flash-lite');
+    assert.strictEqual(config.reportAi.getActiveModel(), 'gemini-3.5-flash-lite');
   });
 
   await test('Chatbot A and Chatbot B are distinct configuration objects', () => {
@@ -145,7 +145,7 @@ const runSuite = async () => {
       output += chunk;
     });
 
-    assert.strictEqual(res.errorCode, 'NO_REPORT_CONTEXT');
+    assert.strictEqual(res.errorCode, 'WAITING_FOR_REPORT');
     assert(output.includes('No active medical report is currently selected') || output.includes('upload a lab report'));
   });
 

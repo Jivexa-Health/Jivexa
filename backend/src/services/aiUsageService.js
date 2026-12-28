@@ -4,8 +4,17 @@ const AiDailyUsage = require('../models/AiDailyUsage');
 const { MongoDb } = require('./mongoDbService');
 const { isDatabaseConnected } = require('../config/db');
 
+const isStrictProductionDb = () => process.env.NODE_ENV === 'production';
+
+const createDbUnavailableError = (operation = 'AI usage query', cause = null) => {
+  const err = new Error(`MongoDB Atlas unavailable during ${operation}${cause?.message ? `: ${cause.message}` : ''}. In-memory fallback is disabled in production.`);
+  err.code = 'DATABASE_UNAVAILABLE';
+  err.statusCode = 503;
+  return err;
+};
+
 /**
- * In-memory fallback cache for environments without DB or network disconnects
+ * In-memory fallback cache for local development / offline unit tests ONLY (disabled when NODE_ENV=production)
  * Map<`${userId}:${dateKey}`, UsageDoc>
  */
 const memoryDailyUsageStore = new Map();
@@ -102,6 +111,10 @@ const getUserDailyUsage = async (userId, customDateKey = null) => {
   const id = userId ? String(userId) : 'anonymous_user';
   const dateKey = customDateKey || getIstDateKey();
 
+  if (isStrictProductionDb() && !isDatabaseConnected()) {
+    throw createDbUnavailableError('getUserDailyUsage');
+  }
+
   if (isDatabaseConnected()) {
     try {
       let doc = await AiDailyUsage.findOne({ userId: id, dateKey }).lean();
@@ -129,6 +142,9 @@ const getUserDailyUsage = async (userId, customDateKey = null) => {
       }
       return doc;
     } catch (e) {
+      if (isStrictProductionDb()) {
+        throw createDbUnavailableError('getUserDailyUsage', e);
+      }
       console.warn('[AI Usage Service] DB lookup failed, using memory store:', e.message);
     }
   }
@@ -148,6 +164,10 @@ const checkAndReserveReportAnalysis = async (userId, reportText) => {
   const limit = limits.dailyReportAnalysisLimit;
   const hash = computeReportHash(reportText);
   const resetInfo = getIstNextReset();
+
+  if (isStrictProductionDb() && !isDatabaseConnected()) {
+    throw createDbUnavailableError('checkAndIncrementChatbot');
+  }
 
   if (isDatabaseConnected()) {
     try {
@@ -233,6 +253,9 @@ const checkAndReserveReportAnalysis = async (userId, reportText) => {
         formattedReset: resetInfo.formattedRemaining
       };
     } catch (e) {
+      if (isStrictProductionDb()) {
+        throw createDbUnavailableError('checkAndReserveReportAnalysis', e);
+      }
       console.warn('[AI Usage Service] DB check failed, using memory store:', e.message);
     }
   }
@@ -290,6 +313,10 @@ const releaseReportAnalysisReservation = async (userId, hash) => {
   const id = userId ? String(userId) : 'anonymous_user';
   const dateKey = getIstDateKey();
 
+  if (isStrictProductionDb() && !isDatabaseConnected()) {
+    throw createDbUnavailableError('releaseReportAnalysisReservation');
+  }
+
   if (isDatabaseConnected()) {
     try {
       await AiDailyUsage.findOneAndUpdate(
@@ -302,6 +329,9 @@ const releaseReportAnalysisReservation = async (userId, hash) => {
       );
       return;
     } catch (e) {
+      if (isStrictProductionDb()) {
+        throw createDbUnavailableError('releaseReportAnalysisReservation', e);
+      }
       console.warn('[AI Usage Service] DB release error:', e.message);
     }
   }
@@ -325,6 +355,10 @@ const checkAndIncrementChatbot = async (userId) => {
   const limits = getDailyLimits();
   const limit = limits.dailyChatbotLimit;
   const resetInfo = getIstNextReset();
+
+  if (isStrictProductionDb() && !isDatabaseConnected()) {
+    throw createDbUnavailableError('checkAndIncrementChatbot');
+  }
 
   if (isDatabaseConnected()) {
     try {
@@ -382,6 +416,9 @@ const checkAndIncrementChatbot = async (userId) => {
         formattedReset: resetInfo.formattedRemaining
       };
     } catch (e) {
+      if (isStrictProductionDb()) {
+        throw createDbUnavailableError('checkAndIncrementChatbot', e);
+      }
       console.warn('[AI Usage Service] DB chatbot check failed:', e.message);
     }
   }
@@ -421,6 +458,10 @@ const checkAndIncrementReportChat = async (userId) => {
   const limits = getDailyLimits();
   const limit = limits.dailyReportChatLimit;
   const resetInfo = getIstNextReset();
+
+  if (isStrictProductionDb() && !isDatabaseConnected()) {
+    throw createDbUnavailableError('checkAndIncrementChatbot');
+  }
 
   if (isDatabaseConnected()) {
     try {
@@ -478,6 +519,9 @@ const checkAndIncrementReportChat = async (userId) => {
         formattedReset: resetInfo.formattedRemaining
       };
     } catch (e) {
+      if (isStrictProductionDb()) {
+        throw createDbUnavailableError('checkAndIncrementReportChat', e);
+      }
       console.warn('[AI Usage Service] DB report chat check failed:', e.message);
     }
   }
@@ -521,6 +565,10 @@ const recordServiceMetrics = async (userId, serviceType, metadata = {}) => {
   const exactRecorded = Boolean(metadata.exactRecorded);
   const modelName = metadata.modelUsed || metadata.model || 'gemini-2.5-flash';
 
+  if (isStrictProductionDb() && !isDatabaseConnected()) {
+    throw createDbUnavailableError('recordServiceMetrics');
+  }
+
   if (isDatabaseConnected()) {
     try {
       const incPayload = {
@@ -545,6 +593,9 @@ const recordServiceMetrics = async (userId, serviceType, metadata = {}) => {
       );
       return;
     } catch (e) {
+      if (isStrictProductionDb()) {
+        throw createDbUnavailableError('recordServiceMetrics', e);
+      }
       console.warn('[AI Usage Service] DB record metric failed:', e.message);
     }
   }

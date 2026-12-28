@@ -407,6 +407,7 @@ const runIndependentVerification = async () => {
   try {
     const mockStructuredPayload = {
       intent: 'LAB_REPORT_ANALYSIS',
+      response_mode: 'detailed',
       urgency_level: 'routine',
       answer_summary: 'Your laboratory panel shows mild hemoglobin reduction with normal metabolic biomarkers.',
       key_information: [
@@ -491,19 +492,19 @@ const runIndependentVerification = async () => {
     );
 
     testAssert(
-      safetyAudited.key_information[1].includes('do not alter your antihypertensive regimen without consulting'),
+      safetyAudited.key_information[1].includes('do not change or stop your antihypertensive medication without speaking to your doctor'),
       'Prohibits advising patients to stop prescribed medication independently',
       `Audited Point 2: "${safetyAudited.key_information[1]}"`
     );
 
     testAssert(
-      safetyAudited.key_information[2].includes('consult your doctor for precise dosage specifications'),
+      safetyAudited.key_information[2].includes('check the exact dose with your doctor or pharmacist'),
       'Replaces unauthorized dosage recommendations with physician consultation directive',
       `Audited Point 3: "${safetyAudited.key_information[2]}"`
     );
 
     testAssert(
-      safetyAudited.disclaimer.includes('educational') && safetyAudited.disclaimer.includes('does not provide formal medical diagnosis'),
+      safetyAudited.disclaimer.includes('educational health information') && safetyAudited.disclaimer.includes('does not replace a licensed doctor'),
       'Standard medical educational disclaimer mandatory on every response',
       `Disclaimer: "${safetyAudited.disclaimer}"`
     );

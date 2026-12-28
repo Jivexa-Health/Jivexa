@@ -7,10 +7,17 @@ import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { Modal } from '../../components/ui/Modal';
 import { Toast } from '../../components/ui/Toast';
-import { processAndAnalyzeReport, SAMPLE_LAB_REPORTS, recomputeReportScores } from '../../services/ai/reportAnalyzer';
+import {
+  processAndAnalyzeReport,
+  SAMPLE_LAB_REPORTS,
+  recomputeReportScores,
+  computeReportStatistics,
+  classifyParameterBucket,
+  ReportProcessingStage
+} from '../../services/ai/reportAnalyzer';
 import { sendReportChatMessage, ReportChatMessage } from '../../services/ai/reportChatService';
 import { extractTextFromPDFOrImage } from '../../services/ai/pdfParser';
-import { checkPdfAnalyzerRateLimit, incrementPdfAnalyzerRateLimit, fetchAiDailyUsage, AIDailyUsageSummary } from '../../services/ai';
+import { fetchAiDailyUsage, AIDailyUsageSummary } from '../../services/ai';
 import { AIReportAnalysisResult, MedicalReportRecord, ReportParameter } from '../../types';
 import { 
   FileText, Upload, Sparkles, AlertTriangle, CheckCircle2, 
@@ -23,7 +30,7 @@ import {
 
 export const AIReportAnalyzer: React.FC = () => {
   const { user } = useAuth();
-  const { doctors, medicalReports, saveAnalyzedReport, shareReportWithDoctor, deleteMedicalReport } = useHealthData();
+  const { doctors, medicalReports, saveAnalyzedReport, shareReportWithDoctor, deleteMedicalReport, refreshMedicalReports } = useHealthData();
 
   // Active View Tab: 'Analyzer' | 'History'
   const [activeTab, setActiveTab] = useState<'Analyzer' | 'History'>('Analyzer');
@@ -57,9 +64,12 @@ export const AIReportAnalyzer: React.FC = () => {
   // Upload & Drag-and-Drop State
   const [isDragging, setIsDragging] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [processingStage, setProcessingStage] = useState<ReportProcessingStage>('UPLOADING_REPORT');
   const [uploadProgress, setUploadProgress] = useState<number>(0);
   const [statusMessage, setStatusMessage] = useState<string>('');
   const [uploadError, setUploadError] = useState<string>('');
+  const [canRetryAnalysis, setCanRetryAnalysis] = useState<boolean>(false);
+  const [lastSelectedFile, setLastSelectedFile] = useState<File | null>(null);
   const [secureFileUrl, setSecureFileUrl] = useState<string>('');
 
   const [currentAnalysis, setCurrentAnalysis] = useState<AIReportAnalysisResult | null>(null);
@@ -145,59 +155,137 @@ export const AIReportAnalyzer: React.FC = () => {
     }
   }, [currentAnalysis, user?.name]);
 
-  // Execute PDF Extraction & AI Analysis
+  // Execute PDF / Image Extraction & Real-Time AI Analysis
   const handleFileSelected = async (file: File) => {
-    const rateLimit = checkPdfAnalyzerRateLimit(user?.id);
-    if (!rateLimit.allowed) {
-      setToastMsg(`⏳ Daily PDF Limit Reached (5/5 PDFs). Your PDF Analyzer quota will reset after ${rateLimit.remainingHours} hours.`);
-      setUploadError(`Daily PDF Upload Limit Reached (5/5 PDFs). Your quota will reset after ${rateLimit.remainingHours} hours.`);
+    if (dailyUsage?.reportAnalysis?.limitReached) {
+      const limitMsg = `Daily report analysis limit reached (${dailyUsage.reportAnalysis.used}/${dailyUsage.reportAnalysis.limit} reports used today). Your allowance resets at 12:00 AM IST.`;
+      setToastMsg(limitMsg);
+      setUploadError(limitMsg);
+      setCanRetryAnalysis(false);
       return;
     }
 
+    setLastSelectedFile(file);
     setUploadError('');
+    setCanRetryAnalysis(false);
+    setCurrentAnalysis(null);
     setUploadedFile({
       name: file.name,
-      size: `${(file.size / (1024 * 1024)).toFixed(2)} MB`,
+      size: `${Math.max(0.01, file.size / (1024 * 1024)).toFixed(2)} MB`,
       type: file.type || 'application/pdf'
     });
 
     setIsProcessing(true);
-    setUploadProgress(10);
-    setStatusMessage('Reading PDF stream and initializing OCR engine...');
+    setProcessingStage('UPLOADING_REPORT');
+    setUploadProgress(8);
+    setStatusMessage('Uploading and validating medical report...');
 
     const extractRes = await extractTextFromPDFOrImage(file, (percent, msg) => {
-      setUploadProgress(percent);
+      setProcessingStage('EXTRACTING_TEXT');
+      setUploadProgress(Math.min(40, Math.max(12, Math.round(percent * 0.4))));
       setStatusMessage(msg);
     });
 
     if (!extractRes.success) {
       setIsProcessing(false);
+      setProcessingStage('ANALYSIS_FAILED');
       setUploadError(extractRes.error || 'Failed to parse medical report file.');
+      setCanRetryAnalysis(
+        extractRes.errorCode !== 'UNSUPPORTED_FILE_FORMAT' &&
+          extractRes.errorCode !== 'CORRUPTED_PDF' &&
+          extractRes.errorCode !== 'CORRUPTED_IMAGE' &&
+          extractRes.errorCode !== 'EMPTY_FILE' &&
+          extractRes.errorCode !== 'FILE_TOO_LARGE'
+      );
       return;
     }
 
     setSecureFileUrl(extractRes.secureFileUrl);
+    setProcessingStage('DETECTING_PARAMETERS');
+    setUploadProgress(42);
+    setStatusMessage('Detecting laboratory panels and biomarkers...');
 
-    setStatusMessage('Extracting laboratory parameters & evaluating reference ranges...');
-    const result = await processAndAnalyzeReport(file.name, extractRes.rawText);
+    const formattedSize =
+      file.size < 1024 * 1024
+        ? `${Math.max(1, Math.round(file.size / 1024))} KB`
+        : `${(file.size / (1024 * 1024)).toFixed(2)} MB`;
 
-    setCurrentAnalysis(result);
-    setIsProcessing(false);
+    const result = await processAndAnalyzeReport({
+      fileName: file.name,
+      fileType: extractRes.mimeType || file.type || 'application/pdf',
+      fileSize: formattedSize,
+      documentText: extractRes.rawText,
+      fileBase64: extractRes.fileBase64,
+      mimeType: extractRes.mimeType,
+      patientName: user?.name,
+      onProgress: (stage, pct, msg) => {
+        setProcessingStage(stage);
+        setUploadProgress(pct);
+        if (msg) setStatusMessage(msg);
+      }
+    });
+
+    if (result.dailyUsage && result.dailyUsage.reportAnalysis) {
+      setDailyUsage(result.dailyUsage);
+    } else {
+      refreshUsage();
+    }
+
+    const extractedCount = (result.parameters || []).length;
+    const isFailed =
+      result.processingStatus === 'ANALYSIS_FAILED' ||
+      result.isValidReport === false ||
+      extractedCount === 0;
+
+    if (isFailed) {
+      setIsProcessing(false);
+      setProcessingStage('ANALYSIS_FAILED');
+      setCurrentAnalysis(null);
+      setUploadError(
+        result.error ||
+          result.invalidReason ||
+          result.summary ||
+          'Unable to extract laboratory parameters from this document. Please check file quality and retry.'
+      );
+      setCanRetryAnalysis(result.retryable !== false);
+      return;
+    }
 
     const reportRecord: MedicalReportRecord = {
       id: result.reportId,
       patientId: user?.id || 'patient_001',
       fileName: file.name,
-      fileType: file.type || 'application/pdf',
-      fileSize: `${(file.size / (1024 * 1024)).toFixed(2)} MB`,
+      fileType: extractRes.mimeType || file.type || 'application/pdf',
+      fileSize: formattedSize,
       fileUrl: extractRes.secureFileUrl,
-      uploadedAt: result.analyzedAt,
+      documentReference: file.name,
+      fileHash: result.fileHash,
+      processingStatus: 'ANALYSIS_COMPLETED',
+      uploadedAt: result.uploadedAt || result.analyzedAt,
+      completedAt: result.completedAt || new Date().toISOString(),
       analysis: result
     };
-    saveAnalyzedReport(reportRecord);
-    incrementPdfAnalyzerRateLimit(user?.id);
-    refreshUsage();
-    setToastMsg('Medical report extracted and analyzed successfully.');
+
+    const saveRes = await saveAnalyzedReport(reportRecord, {
+      skipBackendPersist: Boolean(result.savedToVault)
+    });
+
+    setProcessingStage('ANALYSIS_COMPLETED');
+    setUploadProgress(100);
+    setCurrentAnalysis(result);
+    setIsProcessing(false);
+
+    if (!saveRes.success) {
+      setToastMsg(`Analysis ready, but cloud Report Vault sync hit an issue: ${saveRes.error || 'Database error'}`);
+    } else {
+      setToastMsg(`Analyzed ${extractedCount} biomarkers and synced to your Report Vault.`);
+    }
+  };
+
+  const handleRetryAnalysis = () => {
+    if (lastSelectedFile && !isProcessing) {
+      handleFileSelected(lastSelectedFile);
+    }
   };
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -238,9 +326,33 @@ export const AIReportAnalyzer: React.FC = () => {
     setUploadProgress(70);
     setStatusMessage('Extracting sample clinical parameters & reference intervals...');
 
-    const result = await processAndAnalyzeReport(sample.fileName, sample.rawText);
-    setUploadProgress(100);
+    const result = await processAndAnalyzeReport({
+      fileName: sample.fileName,
+      fileType: sample.fileType,
+      fileSize: sample.fileSize,
+      documentText: sample.rawText,
+      patientName: user?.name,
+      onProgress: (stage, pct, msg) => {
+        setProcessingStage(stage);
+        setUploadProgress(pct);
+        if (msg) setStatusMessage(msg);
+      }
+    });
 
+    if (result.dailyUsage && result.dailyUsage.reportAnalysis) {
+      setDailyUsage(result.dailyUsage);
+    }
+
+    if (result.processingStatus === 'ANALYSIS_FAILED' || result.isValidReport === false || (result.parameters || []).length === 0) {
+      setIsProcessing(false);
+      setProcessingStage('ANALYSIS_FAILED');
+      setCurrentAnalysis(null);
+      setUploadError(result.error || result.invalidReason || 'Sample analysis failed.');
+      return;
+    }
+
+    setUploadProgress(100);
+    setProcessingStage('ANALYSIS_COMPLETED');
     setCurrentAnalysis(result);
     setIsProcessing(false);
 
@@ -251,10 +363,14 @@ export const AIReportAnalyzer: React.FC = () => {
       fileType: sample.fileType,
       fileSize: sample.fileSize,
       fileUrl: '/assets/sample_report_preview.pdf',
-      uploadedAt: result.analyzedAt,
+      documentReference: sample.fileName,
+      fileHash: result.fileHash,
+      processingStatus: 'ANALYSIS_COMPLETED',
+      uploadedAt: result.uploadedAt || result.analyzedAt,
+      completedAt: result.completedAt || new Date().toISOString(),
       analysis: result
     };
-    saveAnalyzedReport(reportRecord);
+    await saveAnalyzedReport(reportRecord, { skipBackendPersist: Boolean(result.savedToVault) });
     setToastMsg('Sample medical report analyzed.');
   };
 
@@ -283,8 +399,8 @@ export const AIReportAnalyzer: React.FC = () => {
     setIsEditModalOpen(true);
   };
 
-  // Save adjusted/verified parameter and recalculate scores immediately
-  const handleSaveParamEdit = () => {
+  // Save adjusted/verified parameter, recalculate scores, and persist to Vault + MongoDB
+  const handleSaveParamEdit = async () => {
     if (!currentAnalysis || !paramToEdit) return;
 
     const allParams = currentAnalysis.parameters && currentAnalysis.parameters.length > 0
@@ -301,6 +417,7 @@ export const AIReportAnalyzer: React.FC = () => {
           status: editStatus,
           flag,
           isVerified,
+          confidence: isVerified ? Math.max(p.confidence ?? 0.9, 0.95) : (p.confidence ?? 0.5),
           simpleExplanation: editStatus === 'Within Reference Range'
             ? `${p.name} (${editValue}) is verified within laboratory reference limits.`
             : editStatus === 'Above Range'
@@ -314,22 +431,35 @@ export const AIReportAnalyzer: React.FC = () => {
     });
 
     const newScores = recomputeReportScores(updatedParams);
+    const stats = computeReportStatistics(updatedParams);
     const updatedAnalysis: AIReportAnalysisResult = {
       ...currentAnalysis,
       parameters: updatedParams,
-      normalFindings: updatedParams.filter(p => p.status === 'Within Reference Range' || p.status === 'Normal'),
-      abnormalFindings: updatedParams.filter(p => p.status === 'Above Range' || p.status === 'Below Range' || p.status === 'Abnormal'),
-      attentionParameters: updatedParams.filter(p => p.status === 'Needs Review' || p.status === 'Attention'),
-      withinRange: updatedParams.filter(p => p.status === 'Within Reference Range'),
-      aboveRange: updatedParams.filter(p => p.status === 'Above Range'),
-      belowRange: updatedParams.filter(p => p.status === 'Below Range'),
-      needsReview: updatedParams.filter(p => p.status === 'Needs Review'),
+      normalFindings: stats.withinRange,
+      abnormalFindings: [...stats.aboveRange, ...stats.belowRange],
+      attentionParameters: stats.needsReview,
+      withinRange: stats.withinRange,
+      aboveRange: stats.aboveRange,
+      belowRange: stats.belowRange,
+      needsReview: stats.needsReview,
+      verifiedResults: stats.verifiedResults,
       ...newScores
     };
 
     setCurrentAnalysis(updatedAnalysis);
     setIsEditModalOpen(false);
-    setToastMsg(`Parameter ${paramToEdit.name} verified and report score recalculated.`);
+
+    const existingRec = medicalReports.find(
+      (r) => r.id === updatedAnalysis.reportId || r.id === updatedAnalysis.id
+    );
+    if (existingRec) {
+      await saveAnalyzedReport({
+        ...existingRec,
+        analysis: updatedAnalysis
+      });
+    }
+
+    setToastMsg(`Parameter ${paramToEdit.name} verified, score recalculated, and Report Vault updated.`);
   };
 
   const handleSendChatMessage = async (presetText?: string) => {
@@ -477,21 +607,23 @@ export const AIReportAnalyzer: React.FC = () => {
     : [];
 
   const filteredParameters = activeParameterList.filter((p) => {
-    if (parameterFilter === 'ABNORMAL') return p.status === 'Above Range' || p.status === 'Below Range' || p.status === 'Abnormal';
-    if (parameterFilter === 'NORMAL') return p.status === 'Within Reference Range' || p.status === 'Normal';
-    if (parameterFilter === 'REVIEW') return p.status === 'Needs Review' || p.flag === 'NEEDS_REVIEW' || p.isVerified === false;
+    const bucket = classifyParameterBucket(p);
+    if (parameterFilter === 'ABNORMAL') return bucket === 'above' || bucket === 'below';
+    if (parameterFilter === 'NORMAL') return bucket === 'within';
+    if (parameterFilter === 'REVIEW') return bucket === 'review';
     return true;
   });
 
-  // Calculate summary counts from active parameters
-  const totalTests = activeParameterList.length;
-  const verifiedTests = activeParameterList.filter(p => p.isVerified !== false && p.status !== 'Needs Review').length;
-  const inRangeCount = activeParameterList.filter(p => p.status === 'Within Reference Range' || p.status === 'Normal').length;
-  const aboveRangeCount = activeParameterList.filter(p => p.status === 'Above Range' || (p.status === 'Abnormal' && !p.status.toLowerCase().includes('below'))).length;
-  const belowRangeCount = activeParameterList.filter(p => p.status === 'Below Range').length;
-  const needsReviewCount = activeParameterList.filter(p => p.status === 'Needs Review' || p.flag === 'NEEDS_REVIEW' || p.isVerified === false).length;
+  // Calculate summary counts dynamically from actual analysis parameters
+  const activeStats = computeReportStatistics(activeParameterList);
+  const totalTests = activeStats.summaryCounts.total;
+  const verifiedTests = activeStats.summaryCounts.verifiedCount;
+  const inRangeCount = activeStats.summaryCounts.inRange;
+  const aboveRangeCount = activeStats.summaryCounts.aboveRange;
+  const belowRangeCount = activeStats.summaryCounts.belowRange;
+  const needsReviewCount = activeStats.summaryCounts.needsReview;
 
-  const inRangePercent = verifiedTests > 0 ? Math.round((inRangeCount / verifiedTests) * 100) : 0;
+  const inRangePercent = activeStats.summaryCounts.inRangePercent;
   const completenessPercent = currentAnalysis?.dataCompleteness?.percentage ?? Math.min(100, Math.round((verifiedTests / Math.max(8, totalTests)) * 100));
 
   // --- LONGITUDINAL SCORECARD COMPUTATION FOR REPORT VAULT (TAB 2) ---
@@ -513,11 +645,12 @@ export const AIReportAnalyzer: React.FC = () => {
     });
   });
 
-  const vaultVerifiedCount = vaultAllParameters.filter(item => item.param.isVerified !== false && item.param.status !== 'Needs Review').length;
-  const vaultInRangeCount = vaultAllParameters.filter(item => item.param.status === 'Within Reference Range' || item.param.status === 'Normal').length;
-  const vaultAboveCount = vaultAllParameters.filter(item => item.param.status === 'Above Range' || item.param.status === 'Abnormal').length;
-  const vaultBelowCount = vaultAllParameters.filter(item => item.param.status === 'Below Range').length;
-  const vaultReviewCount = vaultAllParameters.filter(item => item.param.status === 'Needs Review' || item.param.flag === 'NEEDS_REVIEW').length;
+  const vaultStats = computeReportStatistics(vaultAllParameters.map((item) => item.param));
+  const vaultVerifiedCount = vaultStats.summaryCounts.verifiedCount;
+  const vaultInRangeCount = vaultStats.summaryCounts.inRange;
+  const vaultAboveCount = vaultStats.summaryCounts.aboveRange;
+  const vaultBelowCount = vaultStats.summaryCounts.belowRange;
+  const vaultReviewCount = vaultStats.summaryCounts.needsReview;
 
   // Longitudinal biomarker trends: group by common test name & compatible unit
   const trackedBiomarkers = ['Hemoglobin', 'Fasting Blood Sugar', 'Total Cholesterol', 'HbA1c', 'Serum Creatinine', 'Platelet Count'];
@@ -589,7 +722,10 @@ export const AIReportAnalyzer: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('History')}
+            onClick={() => {
+              setActiveTab('History');
+              refreshMedicalReports();
+            }}
             className={`tab-pill-btn ${activeTab === 'History' ? 'active' : ''}`}
             style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}
           >
@@ -678,11 +814,27 @@ export const AIReportAnalyzer: React.FC = () => {
             <Card style={{ borderRadius: '24px', padding: '32px' }} title={<div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}><Upload size={22} style={{ color: 'var(--primary)' }} /><span style={{ fontWeight: 800, fontSize: '1.15rem' }}>Upload Medical Report (Digital PDF, Scans & Photos)</span></div>}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
                 
-                {/* Upload Error Banner */}
+                {/* Upload / Analysis Failure Banner with Retry */}
                 {uploadError && (
-                  <div style={{ backgroundColor: 'var(--error-light)', border: '1px solid var(--error)', borderRadius: '16px', padding: '16px', color: 'var(--error)', display: 'flex', alignItems: 'center', gap: '12px', fontSize: '0.88rem', fontWeight: 600 }}>
-                    <AlertCircle size={20} style={{ flexShrink: 0 }} />
-                    <span>{uploadError}</span>
+                  <div style={{ backgroundColor: 'var(--error-light)', border: '1px solid var(--error)', borderRadius: '16px', padding: '16px 20px', color: 'var(--error)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', fontSize: '0.88rem', fontWeight: 600 }}>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', flex: 1, minWidth: '240px' }}>
+                      <AlertCircle size={20} style={{ flexShrink: 0, marginTop: '2px' }} />
+                      <div>
+                        <div style={{ fontWeight: 800, fontSize: '0.92rem' }}>Analysis Failed</div>
+                        <div style={{ fontWeight: 500, marginTop: '2px', lineHeight: '1.45' }}>{uploadError}</div>
+                      </div>
+                    </div>
+                    {canRetryAnalysis && lastSelectedFile && (
+                      <Button
+                        type="button"
+                        onClick={handleRetryAnalysis}
+                        variant="outline"
+                        style={{ borderRadius: '10px', borderColor: 'var(--error)', color: 'var(--error)', backgroundColor: 'white', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                      >
+                        <RefreshCw size={14} />
+                        Retry Analysis
+                      </Button>
+                    )}
                   </div>
                 )}
 
@@ -712,7 +864,7 @@ export const AIReportAnalyzer: React.FC = () => {
                   <div>
                     <h3 style={{ fontSize: '1.15rem', fontWeight: 800 }}>Drag & Drop PDF or Lab Photo Here</h3>
                     <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-                      Supports digital PDFs, scanned lab reports, CBC, Lipid panels, Metabolic panels (PDF, PNG, JPG up to 25MB)
+                      Supports digital PDFs, scanned lab reports, CBC, LFT, KFT, Thyroid, Lipid, Iron, Electrolytes, Urine (PDF, PNG, JPG up to 15MB)
                     </p>
                   </div>
                   <input 
@@ -738,80 +890,84 @@ export const AIReportAnalyzer: React.FC = () => {
                   </Button>
                 </label>
 
-                {/* Isolated Developer Testing Sandbox (Hidden by default from real patients) */}
-                <div style={{ marginTop: '16px', display: 'flex', justifyContent: 'center' }}>
-                  <button
-                    type="button"
-                    onClick={() => setIsDemoMode(!isDemoMode)}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      color: 'var(--text-light)',
-                      fontSize: '0.76rem',
-                      cursor: 'pointer',
-                      textDecoration: 'underline',
-                      padding: '4px 8px'
-                    }}
-                  >
-                    {isDemoMode ? 'Hide Developer Demo Samples' : 'Developer Sandbox: Test Synthetic Reports'}
-                  </button>
-                </div>
+                {/* Isolated Developer Testing Sandbox (Only available in local dev builds, hidden in production) */}
+                {import.meta.env.DEV && (
+                  <>
+                    <div style={{ marginTop: '16px', display: 'flex', justifyContent: 'center' }}>
+                      <button
+                        type="button"
+                        onClick={() => setIsDemoMode(!isDemoMode)}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: 'var(--text-light)',
+                          fontSize: '0.76rem',
+                          cursor: 'pointer',
+                          textDecoration: 'underline',
+                          padding: '4px 8px'
+                        }}
+                      >
+                        {isDemoMode ? 'Hide Developer Demo Samples' : 'Developer Sandbox: Test Synthetic Reports'}
+                      </button>
+                    </div>
 
-                {isDemoMode && (
-                  <div style={{ borderTop: '1px dashed var(--border)', paddingTop: '16px', marginTop: '12px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
-                      <AlertTriangle size={14} style={{ color: 'var(--warning)' }} />
-                      <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--warning-dark)', textTransform: 'uppercase' }}>
-                        Developer Testing Mode Only (Synthetic Clinical Mock Data)
-                      </span>
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }} className="grid-2-mobile">
-                      {SAMPLE_LAB_REPORTS.map((sample) => (
-                        <div 
-                          key={sample.id}
-                          onClick={() => handleSelectSample(sample)}
-                          style={{
-                            border: '1px solid var(--border)',
-                            borderRadius: '12px',
-                            padding: '12px 14px',
-                            backgroundColor: '#fafafa',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            transition: 'all 0.2s ease'
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                            <FileText size={18} style={{ color: 'var(--text-muted)' }} />
-                            <div>
-                              <h4 style={{ fontSize: '0.85rem', fontWeight: 700, margin: 0 }}>{sample.title}</h4>
-                              <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>[Synthetic Mock] {sample.fileSize}</span>
-                            </div>
-                          </div>
-                          <ArrowRight size={14} style={{ color: 'var(--primary)' }} />
+                    {isDemoMode && (
+                      <div style={{ borderTop: '1px dashed var(--border)', paddingTop: '16px', marginTop: '12px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
+                          <AlertTriangle size={14} style={{ color: 'var(--warning)' }} />
+                          <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--warning-dark)', textTransform: 'uppercase' }}>
+                            Developer Testing Mode Only (Synthetic Clinical Samples)
+                          </span>
                         </div>
-                      ))}
-                    </div>
-                  </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }} className="grid-2-mobile">
+                          {SAMPLE_LAB_REPORTS.map((sample) => (
+                            <div 
+                              key={sample.id}
+                              onClick={() => handleSelectSample(sample)}
+                              style={{
+                                border: '1px solid var(--border)',
+                                borderRadius: '12px',
+                                padding: '12px 14px',
+                                backgroundColor: '#fafafa',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                transition: 'all 0.2s ease'
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                <FileText size={18} style={{ color: 'var(--text-muted)' }} />
+                                <div>
+                                  <h4 style={{ fontSize: '0.85rem', fontWeight: 700, margin: 0 }}>{sample.title}</h4>
+                                  <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>[Synthetic Dev Sample] {sample.fileSize}</span>
+                                </div>
+                              </div>
+                              <ArrowRight size={14} style={{ color: 'var(--primary)' }} />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </>
                 )}
 
               </div>
             </Card>
           )}
 
-          {/* STEPPER & UPLOAD PROGRESS ANIMATION */}
+          {/* REAL-TIME PROCESSING STEPPER & PROGRESS INDICATOR */}
           {isProcessing && (
-            <Card style={{ textAlign: 'center', padding: '54px 24px', borderRadius: '24px' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '20px', maxWidth: '520px', margin: '0 auto' }}>
+            <Card style={{ padding: '40px 28px', borderRadius: '24px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '22px', maxWidth: '640px', margin: '0 auto' }}>
                 <div style={{ position: 'relative' }}>
-                  <div style={{ width: '80px', height: '80px', borderRadius: '50%', border: '4px solid var(--primary-light)', borderTopColor: 'var(--primary)', animation: 'spin 1s linear infinite' }} />
-                  <Sparkles size={28} style={{ position: 'absolute', top: '26px', left: '26px', color: 'var(--primary)' }} />
+                  <div style={{ width: '76px', height: '76px', borderRadius: '50%', border: '4px solid var(--primary-light)', borderTopColor: 'var(--primary)', animation: 'spin 1s linear infinite' }} />
+                  <Sparkles size={26} style={{ position: 'absolute', top: '25px', left: '25px', color: 'var(--primary)' }} />
                 </div>
 
-                <div>
-                  <h3 style={{ fontSize: '1.25rem', fontWeight: 800 }}>Processing {uploadedFile?.name}...</h3>
-                  <p style={{ fontSize: '0.9rem', color: 'var(--primary)', fontWeight: 700, marginTop: '4px' }}>
+                <div style={{ textAlign: 'center' }}>
+                  <h3 style={{ fontSize: '1.22rem', fontWeight: 800, margin: 0 }}>Analyzing {uploadedFile?.name}...</h3>
+                  <p style={{ fontSize: '0.92rem', color: 'var(--primary)', fontWeight: 700, marginTop: '6px', marginBottom: 0 }}>
                     {statusMessage}
                   </p>
                 </div>
@@ -820,7 +976,53 @@ export const AIReportAnalyzer: React.FC = () => {
                 <div style={{ width: '100%', backgroundColor: '#e2e8f0', borderRadius: '10px', height: '10px', overflow: 'hidden' }}>
                   <div style={{ width: `${uploadProgress}%`, background: 'linear-gradient(90deg, #0f766e, #10b981)', height: '100%', transition: 'width 0.3s ease' }} />
                 </div>
-                <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-light)' }}>{uploadProgress}% Complete</span>
+
+                {/* Real-time Processing Steps Indicator */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', width: '100%' }} className="grid-2-mobile">
+                  {[
+                    { key: 'UPLOADING_REPORT', label: 'Uploading report' },
+                    { key: 'EXTRACTING_TEXT', label: 'Extracting document text' },
+                    { key: 'DETECTING_PARAMETERS', label: 'Detecting lab parameters' },
+                    { key: 'AI_ANALYSIS_IN_PROGRESS', label: 'AI analysis in progress' },
+                    { key: 'VALIDATING_REFERENCE_RANGES', label: 'Validating reference ranges' },
+                    { key: 'SAVING_REPORT', label: 'Saving report to Vault' }
+                  ].map((step, sIdx) => {
+                    const order = [
+                      'UPLOADING_REPORT',
+                      'EXTRACTING_TEXT',
+                      'DETECTING_PARAMETERS',
+                      'AI_ANALYSIS_IN_PROGRESS',
+                      'VALIDATING_REFERENCE_RANGES',
+                      'SAVING_REPORT',
+                      'ANALYSIS_COMPLETED'
+                    ];
+                    const activeIdx = order.indexOf(processingStage);
+                    const done = activeIdx > sIdx;
+                    const active = activeIdx === sIdx;
+                    return (
+                      <div
+                        key={step.key}
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: '12px',
+                          border: active ? '1.5px solid var(--primary)' : done ? '1px solid #bbf7d0' : '1px solid var(--border)',
+                          backgroundColor: active ? 'var(--primary-light)' : done ? '#f0fdf4' : '#f8fafc',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          fontSize: '0.76rem',
+                          fontWeight: active || done ? 700 : 500,
+                          color: active ? 'var(--primary)' : done ? '#166534' : 'var(--text-muted)'
+                        }}
+                      >
+                        <CheckCircle2 size={14} style={{ flexShrink: 0, opacity: done || active ? 1 : 0.35 }} />
+                        <span>{step.label}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-light)' }}>{uploadProgress}% Complete</span>
               </div>
             </Card>
           )}
@@ -1037,8 +1239,15 @@ export const AIReportAnalyzer: React.FC = () => {
                   </button>
                 </Card>
 
-                {/* Data Completeness & Executive Summary Card */}
-                <Card style={{ borderRadius: '20px', padding: '28px' }} title="Executive Summary & Data Completeness">
+                {/* Data Completeness & AI Educational Explanation Card */}
+                <Card style={{ borderRadius: '20px', padding: '28px' }} title={
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                    <span>AI Educational Summary &amp; Data Completeness</span>
+                    <span style={{ fontSize: '0.7rem', fontWeight: 800, padding: '3px 10px', borderRadius: '9999px', backgroundColor: '#f0fdfa', border: '1px solid #99f6e4', color: '#0f766e' }}>
+                      AI-Generated Educational Context (Non-Diagnostic)
+                    </span>
+                  </div>
+                }>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                     
                     {/* Completeness Bar */}
@@ -1056,7 +1265,7 @@ export const AIReportAnalyzer: React.FC = () => {
                         <div style={{ width: `${completenessPercent}%`, height: '100%', background: 'linear-gradient(90deg, #0f766e, #10b981)', borderRadius: '6px' }} />
                       </div>
                       <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'block', marginTop: '6px' }}>
-                        * Data completeness measures panel coverage, not patient health. An incomplete report is not an unhealthy patient.
+                        * Extracted laboratory measurements are separated from AI educational interpretation below.
                       </span>
                     </div>
 
@@ -1113,12 +1322,15 @@ export const AIReportAnalyzer: React.FC = () => {
                 </div>
               }>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(330px, 1fr))', gap: '16px' }}>
-                  {filteredParameters.map((param, idx) => (
+                  {filteredParameters.map((param, idx) => {
+                    const bucket = classifyParameterBucket(param);
+                    const confidencePct = typeof param.confidence === 'number' ? Math.round(param.confidence * 100) : null;
+                    return (
                     <div 
                       key={idx}
                       style={{
                         border: '1px solid',
-                        borderColor: param.status === 'Above Range' ? 'var(--danger)' : param.status === 'Below Range' ? 'var(--warning)' : param.status === 'Needs Review' ? 'var(--border)' : 'var(--border-brand)',
+                        borderColor: bucket === 'above' ? 'var(--danger)' : bucket === 'below' ? 'var(--warning)' : bucket === 'review' ? 'var(--border)' : 'var(--border-brand)',
                         borderRadius: '16px',
                         padding: '18px 20px',
                         backgroundColor: 'var(--surface)',
@@ -1134,11 +1346,16 @@ export const AIReportAnalyzer: React.FC = () => {
                                 {param.category}
                               </span>
                             )}
+                            {confidencePct !== null && (
+                              <span style={{ fontSize: '0.66rem', fontWeight: 700, padding: '2px 8px', borderRadius: '9999px', backgroundColor: confidencePct >= 80 ? '#ecfdf5' : '#fef3c7', color: confidencePct >= 80 ? '#047857' : '#92400e' }}>
+                                Confidence {confidencePct}%
+                              </span>
+                            )}
                           </div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '6px', fontSize: '0.82rem', color: 'var(--text-muted)', flexWrap: 'wrap' }}>
                             <span>Measured: <strong className="tabular-nums" style={{ color: 'var(--text-main)', fontSize: '0.94rem' }}>{param.value}</strong></span>
                             <span>•</span>
-                            <span className="tabular-nums">Ref: <strong>{param.referenceRange}</strong></span>
+                            <span className="tabular-nums">Lab Ref: <strong>{param.referenceRange || 'Not specified in report'}</strong></span>
                             {param.reportDate && (
                               <>
                                 <span>•</span>
@@ -1164,18 +1381,26 @@ export const AIReportAnalyzer: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* Explanation */}
-                      <div style={{ borderTop: '1px solid var(--border)', paddingTop: '10px', marginTop: '12px' }}>
-                        <span style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.04em', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                          <Lightbulb size={13} />
-                          <span>Clinical Meaning</span>
-                        </span>
-                        <p style={{ fontSize: '0.86rem', color: 'var(--text-muted)', lineHeight: '1.58', margin: '4px 0 0 0' }}>
-                          {param.simpleExplanation}
-                        </p>
+                      {/* Original Report Evidence & AI Educational Explanation */}
+                      <div style={{ borderTop: '1px solid var(--border)', paddingTop: '10px', marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        {param.evidence && (
+                          <div style={{ fontSize: '0.74rem', color: 'var(--text-light)', backgroundColor: 'var(--surface-raised)', padding: '6px 10px', borderRadius: '8px', fontFamily: 'monospace' }}>
+                            Report evidence: &ldquo;{param.evidence}&rdquo;
+                          </div>
+                        )}
+                        <div>
+                          <span style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.04em', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                            <Lightbulb size={13} />
+                            <span>AI Educational Note</span>
+                          </span>
+                          <p style={{ fontSize: '0.86rem', color: 'var(--text-muted)', lineHeight: '1.58', margin: '4px 0 0 0' }}>
+                            {param.simpleExplanation}
+                          </p>
+                        </div>
                       </div>
                     </div>
-                  ))}
+                  );
+                  })}
                 </div>
               </Card>
 
@@ -1213,6 +1438,15 @@ export const AIReportAnalyzer: React.FC = () => {
 
                 </div>
               )}
+
+              {/* Medical Safety Disclaimer */}
+              <div style={{ backgroundColor: '#f8fafc', border: '1px solid var(--border)', borderRadius: '16px', padding: '14px 18px', display: 'flex', alignItems: 'flex-start', gap: '12px', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                <ShieldCheck size={18} style={{ color: 'var(--primary)', flexShrink: 0, marginTop: '2px' }} />
+                <div>
+                  <strong style={{ color: 'var(--text-main)' }}>Medical Disclaimer &amp; Data Integrity: </strong>
+                  {currentAnalysis.disclaimer || 'Extracted laboratory parameters are shown exactly as detected from your uploaded report. AI explanations are educational only, are not a formal medical diagnosis, and should always be reviewed with a qualified licensed physician.'}
+                </div>
+              </div>
 
               {/* ========================================================================= */}
               {/* --- REPORT CHAT ASSISTANT (CHATBOT B) --- */}
@@ -1558,8 +1792,7 @@ export const AIReportAnalyzer: React.FC = () => {
                 {medicalReports.map((rep) => {
                   const repScore = rep.analysis?.healthScore;
                   const repParams = rep.analysis?.parameters || [];
-                  const inRange = repParams.filter(p => p.status === 'Within Reference Range' || p.status === 'Normal').length;
-                  const abnormal = repParams.filter(p => p.status === 'Above Range' || p.status === 'Below Range' || p.status === 'Abnormal').length;
+                  const repStats = computeReportStatistics(rep.analysis || repParams).summaryCounts;
 
                   return (
                     <div 
@@ -1582,8 +1815,8 @@ export const AIReportAnalyzer: React.FC = () => {
                         <div>
                           <h4 style={{ fontSize: '0.98rem', fontWeight: 800, margin: 0 }}>{rep.fileName}</h4>
                           <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                            Date: {rep.analysis?.reportDate || rep.uploadedAt} • Size: {rep.fileSize || 'Standard'}
-                            {repParams.length > 0 && ` • ${repParams.length} tests (${inRange} in-range, ${abnormal} abnormal)`}
+                            Date: {rep.analysis?.reportDate || new Date(rep.uploadedAt).toLocaleDateString()} • Size: {rep.fileSize || 'Standard'}
+                            {repStats.total > 0 && ` • ${repStats.total} tests (${repStats.inRange} within range, ${repStats.aboveRange} high, ${repStats.belowRange} low${repStats.needsReview > 0 ? `, ${repStats.needsReview} review` : ''})`}
                           </span>
                         </div>
                       </div>

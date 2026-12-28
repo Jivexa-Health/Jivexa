@@ -54,7 +54,7 @@ export interface AIResponse {
   structuredData?: StructuredMedicalData;
 }
 
-import { getBackendUrl, getBackendUrls } from './nodeAuthService';
+import { getBackendUrl, getBackendUrls, safeFetchWithFallback } from './nodeAuthService';
 
 const getApiBaseUrl = () => {
   return `${getBackendUrl()}/api/ai`;
@@ -958,18 +958,17 @@ export const clearAllBackendConversations = async () => {
  */
 export const fetchAiDailyUsage = async (): Promise<AIDailyUsageSummary | null> => {
   try {
-    const apiBase = getApiBaseUrl();
     const token = typeof localStorage !== 'undefined' ? localStorage.getItem('jivexa_node_jwt_token') : null;
-
-    const res = await fetch(`${apiBase}/usage`, {
+    const res = await safeFetchWithFallback('/api/ai/usage', {
+      method: 'GET',
       headers: {
         ...(token ? { 'Authorization': `Bearer ${token}` } : {})
       },
       credentials: 'include'
     });
 
-    if (!res.ok) return null;
-    return await res.json();
+    if (!res.ok || !res.data || typeof res.data !== 'object') return null;
+    return res.data as AIDailyUsageSummary;
   } catch (err) {
     console.warn('[AI Client] Failed to fetch AI usage statistics:', err);
     return null;

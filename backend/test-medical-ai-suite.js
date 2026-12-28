@@ -130,13 +130,13 @@ Triglycerides: 145 mg/dL (Reference: < 150 mg/dL)
     assert(result.parameters.length === 6, `Extracted 6 parameters (Found: ${result.parameters.length})`);
 
     const hb = result.parameters.find(p => p.name === 'Hemoglobin');
-    assert(hb && hb.value === '11.8 g/dL' && hb.status === 'Abnormal', 'Correctly flagged Hemoglobin 11.8 g/dL as Abnormal');
+    assert(hb && hb.value === '11.8 g/dL' && (hb.status === 'Below Range' || hb.status === 'Abnormal'), 'Correctly flagged Hemoglobin 11.8 g/dL as Below Range / Abnormal');
 
     const chol = result.parameters.find(p => p.name === 'Total Cholesterol');
-    assert(chol && chol.value === '215 mg/dL' && chol.status === 'Attention', 'Correctly flagged Total Cholesterol 215 mg/dL as Attention');
+    assert(chol && chol.value === '215 mg/dL' && (chol.status === 'Above Range' || chol.status === 'Attention'), 'Correctly flagged Total Cholesterol 215 mg/dL as Above Range / Attention');
 
     const wbc = result.parameters.find(p => p.name.includes('WBC'));
-    assert(wbc && wbc.status === 'Normal', 'Correctly flagged WBC 7,200 /cumm as Normal');
+    assert(wbc && (wbc.status === 'Within Reference Range' || wbc.status === 'Normal'), 'Correctly flagged WBC 7,200 /cumm as Within Reference Range / Normal');
   }
 
   // --------------------------------------------------------------------------
@@ -156,13 +156,13 @@ Serum Creatinine: 0.9 mg/dL (0.6 - 1.2 mg/dL)
     assert(result.parameters.length === 4, `Extracted 4 metabolic parameters (Found: ${result.parameters.length})`);
 
     const fbs = result.parameters.find(p => p.name.includes('Fasting Blood Sugar'));
-    assert(fbs && fbs.value === '142 mg/dL' && fbs.status === 'Abnormal', 'Fasting Blood Sugar 142 mg/dL correctly extracted and flagged Abnormal');
+    assert(fbs && fbs.value === '142 mg/dL' && (fbs.status === 'Above Range' || fbs.status === 'Abnormal'), 'Fasting Blood Sugar 142 mg/dL correctly extracted and flagged Above Range / Abnormal');
 
     const hba1c = result.parameters.find(p => p.name === 'HbA1c (Glycated Hemoglobin)');
-    assert(hba1c && hba1c.value === '7.2 %' && hba1c.status === 'Abnormal', 'HbA1c 7.2% correctly extracted and flagged Abnormal');
+    assert(hba1c && hba1c.value === '7.2 %' && (hba1c.status === 'Above Range' || hba1c.status === 'Abnormal'), 'HbA1c 7.2% correctly extracted and flagged Above Range / Abnormal');
 
     const tsh = result.parameters.find(p => p.name.includes('TSH'));
-    assert(tsh && tsh.status === 'Normal', 'TSH 2.8 uIU/mL correctly evaluated as Normal');
+    assert(tsh && (tsh.status === 'Within Reference Range' || tsh.status === 'Normal'), 'TSH 2.8 uIU/mL correctly evaluated as Within Reference Range / Normal');
   }
 
   // --------------------------------------------------------------------------
@@ -306,7 +306,7 @@ Fasting Blood Sugar: 95 mg/dL (70 - 99 mg/dL)
 
       const result = await analyzeReportWithAI(validReportText, 'Aarav_Health_Screen.pdf', 'Aarav Sharma');
       assert(result.isValidReport === true, 'Report verified as authentic clinical document');
-      assert(result.extractionStatus === 'REPORT_EXTRACTION_COMPLETE', 'extractionStatus is REPORT_EXTRACTION_COMPLETE');
+      assert(result.extractionStatus === 'EXTRACTION_SUCCESSFUL' || result.extractionStatus === 'REPORT_EXTRACTION_COMPLETE', 'extractionStatus reports valid deterministic extraction');
       assert(result.aiStatus === 'AI_NOT_CONFIGURED', 'aiStatus is truthfully reported as AI_NOT_CONFIGURED');
       assert(result.normalFindings.length === 1, '1 Normal parameter extracted (FBS: 95 mg/dL)');
       assert(result.abnormalFindings.length === 1, '1 Abnormal parameter extracted (Hemoglobin: 12.2 g/dL)');

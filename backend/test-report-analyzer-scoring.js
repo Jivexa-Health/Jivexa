@@ -233,7 +233,7 @@ const runSuite = async () => {
       (chunk) => { output += chunk; }
     );
 
-    assert.strictEqual(res.errorCode, 'NO_REPORT_CONTEXT');
+    assert.strictEqual(res.errorCode, 'WAITING_FOR_REPORT');
     assert(output.includes('No active medical report is currently selected'));
   });
 

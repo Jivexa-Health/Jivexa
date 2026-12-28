@@ -48,9 +48,9 @@ const cleanPdfExtractedText = (text) => {
   cleaned = cleaned.replace(/\bM\s+alaria\b/gi, 'Malaria');
   cleaned = cleaned.replace(/\bT\s+yphi\b/gi, 'Typhi');
 
-  // Fix spaced numbers like "1 3 . 9" -> "13.9" and "7 500" -> "7500"
-  cleaned = cleaned.replace(/(\d)\s+(\.)\s+(\d)/g, '$1$2$3');
-  cleaned = cleaned.replace(/(\d)\s+(\d)/g, '$1$2');
+  // Fix spaced decimals like "1 3 . 9" -> "13.9" on the SAME line without merging columns across newlines or multi-space gaps
+  cleaned = cleaned.replace(/(\d)[ ](\.)[ ](\d)/g, '$1$2$3');
+  cleaned = cleaned.replace(/(^|[^\d.])(\d)[ ](\d(?:\.\d+)?)(?=\s|$)/gm, '$1$2$3');
 
   return cleaned;
 };
@@ -90,7 +90,7 @@ const extractAllTextFromPdfBuffer = (buffer) => {
 
     if (streamIdx !== -1) {
       dict = objBlock.substring(0, streamIdx);
-      isFlate = /Filter\s*\/\s*FlateDecode/i.test(dict);
+      isFlate = /\/Filter\s*(?:\[\s*)?\/FlateDecode\b/i.test(dict);
       let dStart = cur.index + streamIdx + 6;
       while (dStart < latinStr.length && (bytes[dStart] === 10 || bytes[dStart] === 13)) dStart++;
       streamStart = dStart;

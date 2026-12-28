@@ -129,10 +129,25 @@ export interface ReportParameter {
   numericValue?: number | null;
   refMin?: number | null;
   refMax?: number | null;
-  status: 'Normal' | 'Abnormal' | 'Attention' | 'Within Reference Range' | 'Above Range' | 'Below Range' | 'Needs Review';
-  flag?: 'NORMAL' | 'HIGH' | 'LOW' | 'NEEDS_REVIEW';
+  status:
+    | 'Normal'
+    | 'Abnormal'
+    | 'Attention'
+    | 'Within Reference Range'
+    | 'Above Range'
+    | 'Below Range'
+    | 'Needs Review'
+    | 'Critical Low'
+    | 'Critical High'
+    | 'NORMAL'
+    | 'HIGH'
+    | 'LOW'
+    | 'REVIEW';
+  flag?: 'NORMAL' | 'HIGH' | 'LOW' | 'NEEDS_REVIEW' | 'REVIEW';
   category?: string;
   isVerified?: boolean;
+  confidence?: number;
+  evidence?: string;
   sourcePage?: number;
   reportDate?: string;
   simpleExplanation: string;
@@ -143,6 +158,16 @@ export interface AIReportAnalysisResult {
   reportId: string;
   reportTitle: string;
   reportDate?: string;
+  isValidReport?: boolean;
+  invalidReason?: string;
+  processingStatus?: string;
+  uploadedAt?: string;
+  completedAt?: string;
+  fileHash?: string;
+  savedToVault?: boolean;
+  error?: string;
+  errorCode?: string;
+  retryable?: boolean;
   healthScore: number | null; // 0 - 100 or null when unanalyzed or insufficient data
   scoreStatus: string;
   scoreFormula?: string;
@@ -176,11 +201,14 @@ export interface AIReportAnalysisResult {
   aboveRange?: ReportParameter[];
   belowRange?: ReportParameter[];
   needsReview?: ReportParameter[];
+  verifiedResults?: ReportParameter[];
   possibleFactors: string[];
   questionsForDoctor: string[];
   lifestyleSuggestions: string[];
   disclaimer: string;
   analyzedAt: string;
+  dailyUsage?: any;
+  metadata?: any;
 }
 
 export interface MedicalReportRecord {
@@ -190,7 +218,11 @@ export interface MedicalReportRecord {
   fileType: string;
   fileSize: string;
   fileUrl: string;
+  documentReference?: string;
+  fileHash?: string;
+  processingStatus?: string;
   uploadedAt: string;
+  completedAt?: string;
   analysis?: AIReportAnalysisResult;
 }
 
