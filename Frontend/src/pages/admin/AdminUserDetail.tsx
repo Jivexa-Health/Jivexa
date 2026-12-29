@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { getAdminUserDetailApi, manageAdminUserRoleApi } from '../../services/adminService';
+import { getAdminUserDetailApi, manageAdminUserRoleApi, deleteAdminUserApi } from '../../services/adminService';
 import { useAuth } from '../../context/AuthContext';
 import { AdminErrorBanner } from '../../components/admin/AdminErrorBanner';
+import { DeleteUserModal, DeleteUserTarget } from '../../components/admin/DeleteUserModal';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { Toast } from '../../components/ui/Toast';
-import { ArrowLeft, ShieldCheck, User, Stethoscope, Calendar, FileLock2, RefreshCw } from 'lucide-react';
+import { ArrowLeft, ShieldCheck, User, Stethoscope, Calendar, FileLock2, RefreshCw, Trash2 } from 'lucide-react';
 
 export const AdminUserDetail: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -19,6 +20,9 @@ export const AdminUserDetail: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState('');
   const [errorStatus, setErrorStatus] = useState<number | undefined>(undefined);
   const [toastMsg, setToastMsg] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<DeleteUserTarget | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
   const isSuperAdmin = !currentAdmin?.adminRole || currentAdmin?.adminRole === 'SUPER_ADMIN';
 
@@ -57,9 +61,29 @@ export const AdminUserDetail: React.FC = () => {
     }
   };
 
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setIsDeleting(true);
+    setDeleteError('');
+    const res = await deleteAdminUserApi(deleteTarget.id);
+    setIsDeleting(false);
+    if (res.ok && res.data?.success) {
+      setDeleteTarget(null);
+      navigate('/admin/users', {
+        replace: true,
+        state: { toastMsg: res.data?.message || 'User deleted successfully.' }
+      });
+    } else {
+      const msg = res.data?.error || res.data?.message || 'Failed to delete user.';
+      setDeleteError(msg);
+      setToastMsg(`Error: ${msg}`);
+    }
+  };
+
   const u = detail?.user;
   const pat = detail?.linkedProfiles?.patientProfile;
   const doc = detail?.linkedProfiles?.doctorProfile;
+  const isProtectedAdmin = !u || u.role === 'ADMIN' || (u.roles || []).includes('ADMIN') || u.id === currentAdmin?.id;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }} className="animate-fade-in">
@@ -84,9 +108,28 @@ export const AdminUserDetail: React.FC = () => {
             <h1 style={{ margin: '2px 0 0 0', fontSize: '1.4rem', fontWeight: 800, color: 'var(--text-main)' }}>{u?.fullName || 'User Detail'}</h1>
           </div>
         </div>
-        <Button variant="outline" onClick={loadDetail} isLoading={isLoading}>
-          <RefreshCw size={15} /> Refresh
-        </Button>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+          <Button variant="outline" onClick={loadDetail} isLoading={isLoading}>
+            <RefreshCw size={15} /> Refresh
+          </Button>
+          {isSuperAdmin && u && !isProtectedAdmin && (
+            <Button
+              variant="outline"
+              style={{ color: '#dc2626', borderColor: '#fca5a5', backgroundColor: '#fef2f2' }}
+              onClick={() => {
+                setDeleteError('');
+                setDeleteTarget({
+                  id: u.id,
+                  name: u.fullName || u.email,
+                  email: u.email,
+                  roleLabel: (u.roles || [u.role]).filter(Boolean).join(', ')
+                });
+              }}
+            >
+              <Trash2 size={15} style={{ color: '#dc2626' }} /> Delete User
+            </Button>
+          )}
+        </div>
       </div>
 
       <AdminErrorBanner error={errorMsg} statusCode={errorStatus} onRetry={loadDetail} />
@@ -215,6 +258,19 @@ export const AdminUserDetail: React.FC = () => {
           </div>
         </>
       )}
+
+      <DeleteUserModal
+        target={deleteTarget}
+        isDeleting={isDeleting}
+        errorMsg={deleteError}
+        onCancel={() => {
+          if (!isDeleting) {
+            setDeleteTarget(null);
+            setDeleteError('');
+          }
+        }}
+        onConfirm={handleConfirmDelete}
+      />
 
       {toastMsg && <Toast message={toastMsg} onClose={() => setToastMsg('')} />}
     </div>

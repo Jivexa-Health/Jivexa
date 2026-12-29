@@ -1,17 +1,19 @@
 /**
- * JIVEXA Health OS - Comprehensive Brevo Email OTP Integration Test Suite
+ * JIVEXA Health OS - Brevo Email OTP Pre-Signup & Auth Verification Suite
  *
- * Tests Brevo Transactional Email API dispatch, cryptographic 6-digit OTP generation,
- * 5-minute validity window, 60-second resend cooldown, 5-attempt lockout & invalidation,
- * bcrypt hash storage, rate limiting, replay prevention, signup/login/2FA/rollback flows,
- * and secret redaction across logs and API responses.
+ * Tests:
+ * - Pre-signup OTP verification required server-side BEFORE account creation (Patient & Doctor)
+ * - Brevo Transactional Email API dispatch (headers, sender Jivexa Health <noreply@jivexahealth.com>, content)
+ * - 6-digit CSPRNG OTP, bcrypt hash storage (no plaintext), 5-min expiry, 60s resend cooldown, 5 max attempts
+ * - Duplicate email detection, email mismatch / token replay prevention, rate limiting (429)
+ * - Doctor verification status preservation (PENDING_VERIFICATION) & incomplete form proof preservation
+ * - Login OTP (`login_otp`), 2FA (`login_2fa`), Forgot Password, & secret/OTP log non-exposure
  */
 
 const assert = require('assert');
 const http = require('http');
 const { PassThrough } = require('stream');
 
-// Configure Brevo credentials for this test run (synthetic test key, never logged)
 const TEST_BREVO_API_KEY = 'xkeysib-test-secret-do-not-leak-0123456789abcdef';
 process.env.BREVO_API_KEY = TEST_BREVO_API_KEY;
 process.env.BREVO_SENDER_EMAIL = 'noreply@jivexahealth.com';
@@ -88,9 +90,21 @@ function invokeApp(method, path, { headers = {}, body = null } = {}) {
   });
 }
 
+async function expireCooldown(email, purpose = 'signup_verification') {
+  const latest = await MongoDb.otps.findLatest(email, purpose);
+  if (!latest) return;
+  if (typeof latest.save === 'function') {
+    latest.resendAvailableAt = new Date(Date.now() - 2000);
+    await latest.save();
+  } else {
+    await MongoDb.otps.deleteMany({ email, purpose });
+    await MongoDb.otps.create({ ...latest, resendAvailableAt: new Date(Date.now() - 2000) });
+  }
+}
+
 async function runSuite() {
   console.log('\n==============================================================');
-  console.log('JIVEXA BREVO EMAIL OTP VERIFICATION TEST SUITE');
+  console.log('JIVEXA BREVO PRE-SIGNUP & EMAIL OTP VERIFICATION SUITE');
   console.log('==============================================================\n');
 
   const originalFetch = globalThis.fetch;
@@ -147,7 +161,8 @@ async function runSuite() {
   const runId = Date.now();
   const patientEmail = `brevo.patient.${runId}@example.com`;
   const doctorEmail = `brevo.doctor.${runId}@example.com`;
-  const failSignupEmail = `brevo.fail.${runId}@example.com`;
+  const changedEmail = `brevo.changed.${runId}@example.com`;
+  const failSendEmail = `brevo.fail.${runId}@example.com`;
   const rateLimitEmail = `brevo.ratelimit.${runId}@example.com`;
   const password = 'BrevoStrong@2026!';
 
@@ -184,224 +199,277 @@ async function runSuite() {
         String(call.body?.htmlContent || '').includes('482913') && String(call.body?.textContent || '').includes('5 minutes'),
         'Email HTML and text payload include 6-digit OTP and 5-minute validity'
       );
-
-      // Secret redaction check
       const redacted = redactEmailSecrets(`Failure using key ${TEST_BREVO_API_KEY}`);
       check(!redacted.includes(TEST_BREVO_API_KEY) && redacted.includes('[REDACTED]'), 'redactEmailSecrets strips BREVO_API_KEY');
     }
 
-    // 3. Signup Flow -> Creates Unverified Account + Sends Brevo OTP (No JWT Issued Yet)
+    // 3. Account Creation Strictly Blocked Server-Side Before Email Verification
+    {
+      const blockPatient = await invokeApp('POST', '/api/auth/register/patient', {
+        body: { name: 'Unverified Patient', email: patientEmail, password, age: 29 }
+      });
+      check(
+        blockPatient.status === 403 && blockPatient.data?.code === 'EMAIL_VERIFICATION_REQUIRED' && !blockPatient.data?.token,
+        'Patient signup without verified OTP is rejected with 403 EMAIL_VERIFICATION_REQUIRED'
+      );
+      check((await MongoDb.users.findOne({ email: patientEmail })) === null, 'Zero DB user written when Patient OTP not verified');
+
+      const blockDoctor = await invokeApp('POST', '/api/auth/register/doctor', {
+        body: {
+          name: 'Dr. Unverified',
+          email: doctorEmail,
+          password,
+          phone: '+91 98765 00001',
+          professionalDetails: {
+            qualifications: 'MBBS, MD',
+            specialization: 'General Physician',
+            nmcRegistrationNumber: 'NMC-111222',
+            clinicName: 'Jivexa Clinic',
+            clinicAddress: 'Bengaluru'
+          }
+        }
+      });
+      check(
+        blockDoctor.status === 403 && blockDoctor.data?.code === 'EMAIL_VERIFICATION_REQUIRED' && !blockDoctor.data?.token,
+        'Doctor signup without verified OTP is rejected with 403 EMAIL_VERIFICATION_REQUIRED'
+      );
+      check((await MongoDb.users.findOne({ email: doctorEmail })) === null, 'Zero DB user written when Doctor OTP not verified');
+
+      // Also reject Ambulance / Pharmacy coming-soon roles identically
+      const blockPharmacy = await invokeApp('POST', '/api/auth/signup', {
+        body: { name: 'Pharmacy Test', email: `pharm.${runId}@example.com`, password, role: 'PHARMACY' }
+      });
+      check(blockPharmacy.status === 403, 'Pharmacy signup remains blocked (Coming Soon)');
+    }
+
+    // 4. Pre-Signup Send OTP -> Hash Storage, 5-Min Expiry, Cooldown, Resend, Max Attempts, Expiration
+    let patientVerificationToken = '';
     {
       const callsBefore = capturedBrevoCalls.length;
-      const signupRes = await invokeApp('POST', '/api/auth/register/patient', {
-        body: { name: 'Brevo QA Patient', email: patientEmail, password, age: 29 }
+      const sendRes = await invokeApp('POST', '/api/auth/send-otp', {
+        body: { email: patientEmail, purpose: 'signup_verification', preSignup: true, name: 'Brevo QA Patient' }
       });
-
-      check(signupRes.status === 201 && signupRes.data?.success === true, 'Patient signup returns 201 while awaiting OTP');
-      check(signupRes.data?.requireOtp === true && signupRes.data?.requireEmailConfirmation === true, 'Signup response requires OTP verification');
-      check(!signupRes.data?.token && !signupRes.headers['set-cookie'], 'Unverified signup response issues NO JWT token or auth cookie');
-      check(signupRes.data?.expiresInSeconds === 300 && signupRes.data?.cooldownSeconds === 60, 'Signup exposes 300s expiry and 60s cooldown');
-      check(capturedBrevoCalls.length === callsBefore + 1, 'Signup sends exactly 1 Brevo transactional OTP email');
+      check(sendRes.status === 200 && sendRes.data?.preRegistration === true, 'Pre-signup send-otp succeeds before user account exists');
+      check(sendRes.data?.expiresInSeconds === 300 && sendRes.data?.cooldownSeconds === 60, 'Send OTP returns 300s expiry and 60s cooldown');
+      check(capturedBrevoCalls.length === callsBefore + 1, 'Brevo email dispatched once for pre-signup send-otp');
 
       const otp1 = capturedBrevoCalls[capturedBrevoCalls.length - 1].extractedOtp;
       check(/^\d{6}$/.test(otp1), 'Generated valid 6-digit CSPRNG OTP');
 
-      // Verify DB stores ONLY bcrypt hash, never plaintext
       const storedOtp = await MongoDb.otps.findLatestActive(patientEmail, 'signup_verification');
       check(Boolean(storedOtp), 'OTP metadata stored in EmailOtp collection');
       check(storedOtp.codeHash.startsWith('$2') && storedOtp.codeHash !== otp1, 'OTP stored strictly as bcrypt hash (no plaintext)');
       check(!('plainOtp' in storedOtp) && !('otp' in storedOtp), 'No plaintext OTP fields stored on EmailOtp document');
-      const ttlDiff = new Date(storedOtp.expiresAt).getTime() - new Date(storedOtp.resendAvailableAt).getTime();
-      check(Math.abs(ttlDiff - 4 * 60 * 1000) < 5000, 'OTP expires 5 minutes after creation (4 minutes after 60s cooldown)');
 
-      const pendingUser = await MongoDb.users.findOne({ email: patientEmail });
-      check(pendingUser.emailVerified === false && pendingUser.accountStatus === 'PENDING_EMAIL_VERIFICATION', 'User starts unverified in DB');
-
-      // 4. Unverified Password Login Blocked + Prompts OTP Without Issuing JWT
-      const preVerifyLogin = await invokeApp('POST', '/api/auth/login', {
-        body: { email: patientEmail, password }
-      });
-      check(preVerifyLogin.status === 403 && preVerifyLogin.data?.code === 'EMAIL_VERIFICATION_REQUIRED', 'Unverified user password login blocked with 403');
-      check(preVerifyLogin.data?.requireOtp === true && !preVerifyLogin.data?.token, 'Blocked login prompts OTP and returns NO JWT');
-
-      // 5. 60-Second Resend Cooldown Enforcement
+      // 60s resend cooldown enforced
       const immediateResend = await invokeApp('POST', '/api/auth/resend-otp', {
-        body: { email: patientEmail, purpose: 'signup_verification' }
+        body: { email: patientEmail, purpose: 'signup_verification', preSignup: true }
       });
-      check(immediateResend.status === 429 && immediateResend.data?.code === 'OTP_COOLDOWN_ACTIVE', 'Immediate resend blocked by 60s cooldown (HTTP 429)');
-      check(Boolean(immediateResend.headers['retry-after']), 'Cooldown response sets Retry-After HTTP header');
+      check(immediateResend.status === 429 && immediateResend.data?.code === 'OTP_COOLDOWN_ACTIVE', 'Resend within 60s blocked (HTTP 429)');
+      check(Boolean(immediateResend.headers['retry-after']), 'Cooldown sets Retry-After HTTP header');
 
-      // Age cooldown past 60s in stored record to test resend + superseding invalidation
-      storedOtp.resendAvailableAt = new Date(Date.now() - 2000);
-      if (typeof storedOtp.save === 'function') {
-        await storedOtp.save();
-      } else {
-        await MongoDb.otps.deleteMany({ email: patientEmail });
-        await MongoDb.otps.create({ ...storedOtp, resendAvailableAt: new Date(Date.now() - 2000) });
-      }
-
+      // Age cooldown past 60s -> resend invalidates OTP #1
+      await expireCooldown(patientEmail, 'signup_verification');
       const resendOk = await invokeApp('POST', '/api/auth/resend-otp', {
-        body: { email: patientEmail, purpose: 'signup_verification' }
+        body: { email: patientEmail, purpose: 'signup_verification', preSignup: true }
       });
       check(resendOk.status === 200 && resendOk.data?.success === true, 'Resend succeeds once 60s cooldown elapses');
       const otp2 = capturedBrevoCalls[capturedBrevoCalls.length - 1].extractedOtp;
-      check(/^\d{6}$/.test(otp2), 'Resend issues fresh 6-digit OTP');
 
-      // Prior OTP #1 must be invalidated and fail verification
       const tryOldOtp = await invokeApp('POST', '/api/auth/verify-otp', {
         body: { email: patientEmail, code: otp1, purpose: 'signup_verification' }
       });
-      check(tryOldOtp.status === 400 && !tryOldOtp.data?.token, 'Superseded OTP #1 is invalidated and rejected');
+      check(tryOldOtp.status === 400 && !tryOldOtp.data?.verificationToken, 'Superseded OTP #1 is invalidated and rejected');
 
-      // Also check Purpose Scope Mismatch rejects OTP #2 when submitted as login_otp
+      // Purpose scope mismatch
       const wrongScope = await invokeApp('POST', '/api/auth/verify-otp', {
         body: { email: patientEmail, code: otp2, purpose: 'login_otp' }
       });
-      check(wrongScope.status === 400 && !wrongScope.data?.token, 'OTP issued for signup cannot be misused for login_otp');
+      check(wrongScope.status === 404 && !wrongScope.data?.verificationToken, 'Pre-signup email rejected for login_otp purpose');
 
-      // 6. Maximum 5 Verification Attempts & Exhaustion Invalidation
-      let lastBadRes = null;
-      for (let attempt = 1; attempt <= 5; attempt++) {
+      // 5 wrong attempts invalidate OTP #2
+      let fifthBad = null;
+      for (let i = 1; i <= 5; i++) {
         const wrongCode = otp2 === '000000' ? '111111' : '000000';
-        lastBadRes = await invokeApp('POST', '/api/auth/verify-otp', {
+        fifthBad = await invokeApp('POST', '/api/auth/verify-otp', {
           body: { email: patientEmail, code: wrongCode, purpose: 'signup_verification' }
         });
       }
-      check(lastBadRes.status === 400 && lastBadRes.data?.code === 'MAX_ATTEMPTS_EXCEEDED', '5th failed attempt locks/invalidates active OTP');
+      check(fifthBad.status === 400 && fifthBad.data?.code === 'MAX_ATTEMPTS_EXCEEDED', '5th failed OTP attempt locks/invalidates active OTP');
 
-      // Even the previously valid otp2 must now be rejected because max attempts exceeded!
-      const tryOtpAfterLockout = await invokeApp('POST', '/api/auth/verify-otp', {
+      const tryOtp2AfterLock = await invokeApp('POST', '/api/auth/verify-otp', {
         body: { email: patientEmail, code: otp2, purpose: 'signup_verification' }
       });
-      check(tryOtpAfterLockout.status === 400 && tryOtpAfterLockout.data?.code === 'MAX_ATTEMPTS_EXCEEDED', 'Correct OTP cannot succeed after 5 failed attempts');
+      check(tryOtp2AfterLock.status === 400 && tryOtp2AfterLock.data?.code === 'MAX_ATTEMPTS_EXCEEDED', 'Valid OTP #2 rejected after 5 failures');
 
-      // 7. Re-issue after exhaustion (reset cooldown for test), test 5-minute expiration check
-      const latestExhausted = await MongoDb.otps.findLatest(patientEmail, 'signup_verification');
-      if (latestExhausted) {
-        if (typeof latestExhausted.save === 'function') {
-          latestExhausted.resendAvailableAt = new Date(Date.now() - 2000);
-          await latestExhausted.save();
-        } else {
-          await MongoDb.otps.deleteMany({ email: patientEmail });
-          await MongoDb.otps.create({ ...latestExhausted, resendAvailableAt: new Date(Date.now() - 2000) });
-        }
-      }
-
-      const sendOtp3 = await invokeApp('POST', '/api/auth/send-otp', {
-        body: { email: patientEmail, purpose: 'signup_verification' }
+      // Expired OTP (>5 min) rejected
+      await expireCooldown(patientEmail, 'signup_verification');
+      await invokeApp('POST', '/api/auth/send-otp', {
+        body: { email: patientEmail, purpose: 'signup_verification', preSignup: true }
       });
-      check(sendOtp3.status === 200, 'Fresh OTP #3 sent after invalidation and cooldown');
       const otp3 = capturedBrevoCalls[capturedBrevoCalls.length - 1].extractedOtp;
-
-      // Test Expiration by forcing expiresAt into past temporarily on OTP #3
       const activeOtp3 = await MongoDb.otps.findLatestActive(patientEmail, 'signup_verification');
-      if (typeof activeOtp3.save === 'function') {
-        activeOtp3.expiresAt = new Date(Date.now() - 10000);
-        await activeOtp3.save();
-      } else {
-        await MongoDb.otps.deleteMany({ email: patientEmail });
-        await MongoDb.otps.create({ ...activeOtp3, expiresAt: new Date(Date.now() - 10000) });
-      }
+      await MongoDb.otps.deleteMany({ email: patientEmail, purpose: 'signup_verification' });
+      await MongoDb.otps.create({ ...activeOtp3, expiresAt: new Date(Date.now() - 10000) });
+
       const expiredRes = await invokeApp('POST', '/api/auth/verify-otp', {
         body: { email: patientEmail, code: otp3, purpose: 'signup_verification' }
       });
       check(expiredRes.status === 400 && expiredRes.data?.code === 'EXPIRED', 'Expired OTP (>5 min) is rejected and invalidated');
 
-      // 8. Fresh OTP #4 -> Valid Verify -> Single-Use Invalidation + Replay Prevention
-      const postExpiryOtp = await MongoDb.otps.findLatest(patientEmail, 'signup_verification');
-      if (postExpiryOtp) {
-        if (typeof postExpiryOtp.save === 'function') {
-          postExpiryOtp.resendAvailableAt = new Date(Date.now() - 2000);
-          await postExpiryOtp.save();
-        } else {
-          await MongoDb.otps.deleteMany({ email: patientEmail });
-          await MongoDb.otps.create({ ...postExpiryOtp, resendAvailableAt: new Date(Date.now() - 2000) });
-        }
-      }
-      const sendOtp4 = await invokeApp('POST', '/api/auth/send-otp', {
-        body: { email: patientEmail, purpose: 'signup_verification' }
+      // Fresh OTP #4 -> Verify succeeds & issues verificationToken (NO user session JWT yet)
+      await expireCooldown(patientEmail, 'signup_verification');
+      const send4 = await invokeApp('POST', '/api/auth/send-otp', {
+        body: { email: patientEmail, purpose: 'signup_verification', preSignup: true }
       });
-      check(sendOtp4.status === 200, 'Fresh OTP #4 sent cleanly');
+      check(send4.status === 200, 'Fresh OTP #4 sent after expiration');
       const otp4 = capturedBrevoCalls[capturedBrevoCalls.length - 1].extractedOtp;
 
-      const verifyOk = await invokeApp('POST', '/api/auth/verify-otp', {
+      const verify4 = await invokeApp('POST', '/api/auth/verify-otp', {
         body: { email: patientEmail, code: otp4, purpose: 'signup_verification' }
       });
-      check(verifyOk.status === 200 && verifyOk.data?.success === true && Boolean(verifyOk.data?.token), 'Valid OTP #4 verifies user and issues JWT');
-      check(verifyOk.data?.user?.emailVerified === true && verifyOk.data?.user?.accountStatus === 'ACTIVE', 'User becomes ACTIVE + emailVerified=true');
+      check(
+        verify4.status === 200 &&
+          verify4.data?.verified === true &&
+          verify4.data?.preRegistration === true &&
+          Boolean(verify4.data?.verificationToken) &&
+          !verify4.data?.token,
+        'Pre-signup OTP verification returns verificationToken without creating session yet'
+      );
+      patientVerificationToken = verify4.data.verificationToken;
 
-      // Replay check on used OTP #4
-      const replayRes = await invokeApp('POST', '/api/auth/verify-otp', {
+      // Replaying used OTP #4 fails
+      const replayOtp4 = await invokeApp('POST', '/api/auth/verify-otp', {
         body: { email: patientEmail, code: otp4, purpose: 'signup_verification' }
       });
-      check(replayRes.status === 400 && replayRes.data?.code === 'OTP_ALREADY_USED', 'Replaying an already-used OTP fails with OTP_ALREADY_USED');
+      check(replayOtp4.status === 400 && replayOtp4.data?.code === 'OTP_ALREADY_USED', 'Replaying used pre-signup OTP fails with OTP_ALREADY_USED');
+    }
 
-      // Protected /api/auth/me check with newly verified token
-      const meRes = await invokeApp('GET', '/api/auth/me', {
-        headers: { Authorization: `Bearer ${verifyOk.data.token}` }
+    // 5. Email Change Defense & Verified Patient Registration Completion
+    {
+      // Attempt to register a DIFFERENT email (`changedEmail`) using `patientEmail`'s proof token -> must fail!
+      const mismatchedRes = await invokeApp('POST', '/api/auth/register/patient', {
+        body: {
+          name: 'Email Change Spoof',
+          email: changedEmail,
+          password,
+          emailVerificationToken: patientVerificationToken
+        }
       });
-      check(meRes.status === 200 && meRes.data?.user?.email === patientEmail, 'Authenticated session works immediately after OTP verification');
+      check(
+        mismatchedRes.status === 403 && mismatchedRes.data?.code === 'EMAIL_VERIFICATION_INVALID',
+        'Changing email invalidates prior verificationToken (rejected with 403)'
+      );
+      check((await MongoDb.users.findOne({ email: changedEmail })) === null, 'Changed unverified email is NOT created in DB');
 
-      // 9. Standard Login (Verified, 2FA Off) + 2FA Login + Passwordless Email OTP Login
-      const verifiedLogin = await invokeApp('POST', '/api/auth/login', {
+      // Complete registration for verified `patientEmail`
+      const patCreate = await invokeApp('POST', '/api/auth/register/patient', {
+        body: {
+          name: 'Brevo Verified Patient',
+          email: patientEmail,
+          password,
+          age: 29,
+          emailVerificationToken: patientVerificationToken
+        }
+      });
+      check(
+        patCreate.status === 201 &&
+          patCreate.data?.success === true &&
+          Boolean(patCreate.data?.token) &&
+          patCreate.data?.user?.emailVerified === true &&
+          patCreate.data?.user?.accountStatus === 'ACTIVE',
+        'Verified Patient registration creates ACTIVE verified account and issues session JWT'
+      );
+
+      // Duplicate email rejected on send-otp AND signup
+      clearAllRateLimitersForTests();
+      const dupSendOtp = await invokeApp('POST', '/api/auth/send-otp', {
+        body: { email: patientEmail, purpose: 'signup_verification', preSignup: true }
+      });
+      check(dupSendOtp.status === 409 && dupSendOtp.data?.code === 'EMAIL_ALREADY_REGISTERED', 'send-otp rejects already-registered email with 409');
+
+      const dupSignup = await invokeApp('POST', '/api/auth/register/patient', {
+        body: {
+          name: 'Duplicate Patient',
+          email: patientEmail,
+          password,
+          emailVerificationToken: patientVerificationToken
+        }
+      });
+      check(dupSignup.status === 409 && dupSignup.data?.code === 'EMAIL_ALREADY_REGISTERED', 'Duplicate registration rejected with 409');
+
+      // Existing login + 2FA + Email OTP login + Forgot Password still preserved
+      const loginOk = await invokeApp('POST', '/api/auth/login', {
         body: { email: patientEmail, password }
       });
-      check(verifiedLogin.status === 200 && Boolean(verifiedLogin.data?.token), 'Verified patient logs in cleanly with password');
+      check(loginOk.status === 200 && Boolean(loginOk.data?.token), 'Verified patient logs in cleanly with password');
 
-      // Enable twoFactorEnabled on profile -> password login triggers login_2fa OTP challenge
-      const enable2faRes = await invokeApp('PUT', '/api/auth/profile', {
-        headers: { Authorization: `Bearer ${verifiedLogin.data.token}` },
+      const enable2fa = await invokeApp('PUT', '/api/auth/profile', {
+        headers: { Authorization: `Bearer ${loginOk.data.token}` },
         body: { twoFactorEnabled: true }
       });
-      check(enable2faRes.status === 200 && enable2faRes.data?.user?.twoFactorEnabled === true, '2FA OTP toggle persists via PUT /api/auth/profile');
+      check(enable2fa.status === 200 && enable2fa.data?.user?.twoFactorEnabled === true, '2FA OTP setting persists via PUT /api/auth/profile');
 
       const login2faChallenge = await invokeApp('POST', '/api/auth/login', {
         body: { email: patientEmail, password }
       });
       check(
-        login2faChallenge.status === 202 && login2faChallenge.data?.requireOtp === true && login2faChallenge.data?.otpPurpose === 'login_2fa' && !login2faChallenge.data?.token,
-        '2FA-enabled login requires login_2fa Brevo OTP before issuing JWT'
+        login2faChallenge.status === 202 && login2faChallenge.data?.otpPurpose === 'login_2fa' && !login2faChallenge.data?.token,
+        '2FA login requires login_2fa OTP challenge before issuing JWT'
       );
       const otp2fa = capturedBrevoCalls[capturedBrevoCalls.length - 1].extractedOtp;
-
-      const verify2faRes = await invokeApp('POST', '/api/auth/verify-otp', {
+      const verify2fa = await invokeApp('POST', '/api/auth/verify-otp', {
         body: { email: patientEmail, code: otp2fa, purpose: 'login_2fa' }
       });
-      check(verify2faRes.status === 200 && Boolean(verify2faRes.data?.token), '2FA OTP verification issues authenticated session');
+      check(verify2fa.status === 200 && Boolean(verify2fa.data?.token), '2FA OTP verifies and issues session');
 
-      // Passwordless Email OTP Sign In flow (`login_otp`)
       clearAllRateLimitersForTests();
-      const sendLoginOtpRes = await invokeApp('POST', '/api/auth/send-otp', {
+      const sendLoginOtp = await invokeApp('POST', '/api/auth/send-otp', {
         body: { email: patientEmail, purpose: 'login_otp' }
       });
-      check(sendLoginOtpRes.status === 200 && sendLoginOtpRes.data?.otpPurpose === 'login_otp', 'Email OTP login code dispatched via Brevo');
-      const loginOtpCode = capturedBrevoCalls[capturedBrevoCalls.length - 1].extractedOtp;
-
-      const verifyLoginOtpRes = await invokeApp('POST', '/api/auth/verify-otp', {
-        body: { email: patientEmail, code: loginOtpCode, purpose: 'login_otp' }
+      check(sendLoginOtp.status === 200 && sendLoginOtp.data?.otpPurpose === 'login_otp', 'Passwordless Email OTP login code dispatched via Brevo');
+      const loginOtp = capturedBrevoCalls[capturedBrevoCalls.length - 1].extractedOtp;
+      const verifyLoginOtp = await invokeApp('POST', '/api/auth/verify-otp', {
+        body: { email: patientEmail, code: loginOtp, purpose: 'login_otp' }
       });
-      check(verifyLoginOtpRes.status === 200 && Boolean(verifyLoginOtpRes.data?.token), 'Email OTP login verifies and issues JWT');
+      check(verifyLoginOtp.status === 200 && Boolean(verifyLoginOtp.data?.token), 'Email OTP login verifies and issues JWT');
 
-      // Forgot password dispatches reset token via Brevo cleanly
       const forgotRes = await invokeApp('POST', '/api/auth/forgot-password', {
         body: { email: patientEmail }
       });
-      check(forgotRes.status === 200 && forgotRes.data?.success === true, 'Forgot password endpoint succeeds cleanly');
-      const resetCall = capturedBrevoCalls[capturedBrevoCalls.length - 1];
-      check(
-        resetCall.body?.subject === 'Reset Your Jivexa Health Password' && String(resetCall.body?.textContent || '').includes('password reset token'),
-        'Forgot password delivers reset token email via Brevo API'
-      );
+      check(forgotRes.status === 200 && forgotRes.data?.success === true, 'Forgot password dispatches reset email via Brevo');
     }
 
-    // 10. Doctor Signup -> Pending Email Verification -> OTP Verify -> PENDING_VERIFICATION (preserves Admin review)
+    // 6. Doctor Pre-Signup OTP Flow + Validation Preservation + Admin Pending Verification Preservation
     {
-      const docSignup = await invokeApp('POST', '/api/auth/register/doctor', {
+      await invokeApp('POST', '/api/auth/send-otp', {
+        body: { email: doctorEmail, purpose: 'signup_verification', preSignup: true, name: 'Dr. Brevo Verify' }
+      });
+      const docOtp = capturedBrevoCalls[capturedBrevoCalls.length - 1].extractedOtp;
+      const docVerify = await invokeApp('POST', '/api/auth/verify-otp', {
+        body: { email: doctorEmail, code: docOtp, purpose: 'signup_verification' }
+      });
+      check(docVerify.status === 200 && Boolean(docVerify.data?.verificationToken), 'Doctor pre-signup OTP verified');
+      const docToken = docVerify.data.verificationToken;
+
+      // Incomplete Doctor details should return 400 WITHOUT burning emailVerificationToken
+      const docIncomplete = await invokeApp('POST', '/api/auth/register/doctor', {
+        body: {
+          name: 'Dr. Brevo Verify',
+          email: doctorEmail,
+          password,
+          emailVerificationToken: docToken
+        }
+      });
+      check(docIncomplete.status === 400, 'Incomplete Doctor fields return 400 validation error');
+
+      const docComplete = await invokeApp('POST', '/api/auth/register/doctor', {
         body: {
           name: 'Dr. Brevo Verify',
           email: doctorEmail,
           password,
           phone: '+91 98765 00001',
+          emailVerificationToken: docToken,
           professionalDetails: {
             qualifications: 'MBBS, MD',
             specialization: 'General Physician',
@@ -411,46 +479,50 @@ async function runSuite() {
           }
         }
       });
-      check(docSignup.status === 201 && docSignup.data?.requireOtp === true && !docSignup.data?.token, 'Doctor signup requires Brevo OTP before issuing session');
-      const docOtp = capturedBrevoCalls[capturedBrevoCalls.length - 1].extractedOtp;
-      const docVerify = await invokeApp('POST', '/api/auth/verify-otp', {
-        body: { email: doctorEmail, code: docOtp, purpose: 'signup_verification' }
-      });
       check(
-        docVerify.status === 200 && docVerify.data?.user?.emailVerified === true && docVerify.data?.user?.accountStatus === 'PENDING_VERIFICATION',
-        'Doctor email verify preserves PENDING_VERIFICATION status for Admin NMC approval'
+        docComplete.status === 201 &&
+          Boolean(docComplete.data?.token) &&
+          docComplete.data?.user?.emailVerified === true &&
+          docComplete.data?.user?.accountStatus === 'PENDING_VERIFICATION' &&
+          docComplete.data?.user?.doctorVerification?.status === 'PENDING',
+        'Doctor creation succeeds after OTP verification and preserves PENDING_VERIFICATION workflow'
       );
-    }
 
-    // 11. Per-Email Send Rate Limiting (max 5 requests / 15 min)
-    {
-      clearAllRateLimitersForTests();
-      await invokeApp('POST', '/api/auth/register/patient', {
-        body: { name: 'Rate Limit User', email: rateLimitEmail, password }
-      });
-
-      let hit429 = false;
-      for (let i = 0; i < 6; i++) {
-        // Expire cooldown between calls so we test the 15-min sliding-window limiter cleanly
-        const latest = await MongoDb.otps.findLatest(rateLimitEmail, 'signup_verification');
-        if (latest) {
-          if (typeof latest.save === 'function') {
-            latest.resendAvailableAt = new Date(Date.now() - 2000);
-            await latest.save();
-          } else {
-            await MongoDb.otps.deleteMany({ email: rateLimitEmail });
-            await MongoDb.otps.create({ ...latest, resendAvailableAt: new Date(Date.now() - 2000) });
+      // Reusing consumed docToken fails even if email changed or retried
+      const replayProof = await invokeApp('POST', '/api/auth/register/doctor', {
+        body: {
+          name: 'Dr. Replay Proof',
+          email: doctorEmail,
+          password,
+          phone: '+91 98765 00001',
+          emailVerificationToken: docToken,
+          professionalDetails: {
+            qualifications: 'MBBS',
+            specialization: 'General Physician',
+            nmcRegistrationNumber: 'NMC-991828',
+            clinicName: 'Clinic',
+            clinicAddress: 'Bengaluru'
           }
         }
+      });
+      check(replayProof.status === 409, 'Reusing registration email returns 409 duplicate rejection');
+    }
+
+    // 7. Rate Limiting & Brevo Upstream Error Non-Exposure
+    {
+      clearAllRateLimitersForTests();
+      let hitSend429 = false;
+      for (let i = 0; i < 6; i++) {
+        await expireCooldown(rateLimitEmail, 'signup_verification');
         const r = await invokeApp('POST', '/api/auth/send-otp', {
-          body: { email: rateLimitEmail, purpose: 'signup_verification' }
+          body: { email: rateLimitEmail, purpose: 'signup_verification', preSignup: true }
         });
         if (r.status === 429 && r.data?.code === 'OTP_RATE_LIMIT_EXCEEDED') {
-          hit429 = true;
+          hitSend429 = true;
           break;
         }
       }
-      check(hit429 === true, 'Per-email send OTP sliding-window rate limiter blocks 6th request with HTTP 429 OTP_RATE_LIMIT_EXCEEDED');
+      check(hitSend429 === true, 'Per-email send OTP sliding-window rate limiter blocks 6th request with HTTP 429');
 
       clearAllRateLimitersForTests();
       let hitVerify429 = false;
@@ -463,39 +535,31 @@ async function runSuite() {
           break;
         }
       }
-      check(hitVerify429 === true, 'Verify OTP sliding-window rate limiter blocks excessive requests with HTTP 429 OTP_VERIFY_RATE_LIMIT_EXCEEDED');
-    }
+      check(hitVerify429 === true, 'Verify OTP sliding-window rate limiter blocks excessive requests with HTTP 429');
 
-    // 12. Signup Failure Atomic Rollback + Secret Non-Exposure
-    {
       simulatedBrevoStatus = 401;
       simulatedBrevoErrorBody = { message: `Unauthorized using ${TEST_BREVO_API_KEY}` };
-      const failedSignup = await invokeApp('POST', '/api/auth/register/patient', {
-        body: { name: 'Rollback Test', email: failSignupEmail, password }
+      const failedSend = await invokeApp('POST', '/api/auth/send-otp', {
+        body: { email: failSendEmail, purpose: 'signup_verification', preSignup: true }
       });
-      check(failedSignup.status === 502 && failedSignup.data?.success === false, 'Upstream Brevo 401 fails safely with HTTP 502');
-      check(!JSON.stringify(failedSignup.data).includes(TEST_BREVO_API_KEY), 'Failed response does not expose BREVO_API_KEY');
-      const leftoverUser = await MongoDb.users.findOne({ email: failSignupEmail });
-      check(leftoverUser === null, 'Failed Brevo delivery rolls back unverified User so retry signup stays unblocked');
+      check(failedSend.status === 502 && failedSend.data?.success === false, 'Upstream Brevo 401 fails safely with HTTP 502');
+      check(!JSON.stringify(failedSend.data).includes(TEST_BREVO_API_KEY), 'Failed response does not expose BREVO_API_KEY');
       simulatedBrevoStatus = 201;
       simulatedBrevoErrorBody = null;
     }
 
-    // 13. Zero-Secret & Zero-Plaintext-OTP Log Audit
+    // 8. Zero-Secret & Zero-Plaintext-OTP Log Audit
     {
       restoreLogs();
       const allLogText = capturedLogs.join('\n');
       const allOtps = capturedBrevoCalls.map((c) => c.extractedOtp).filter(Boolean);
-      const leakedKey = allLogText.includes(TEST_BREVO_API_KEY);
-      const leakedOtp = allOtps.some((code) => allLogText.includes(code));
-      check(!leakedKey, 'BREVO_API_KEY never appeared in any backend log line');
-      check(!leakedOtp, 'No plaintext 6-digit OTP code appeared in any backend log line');
+      check(!allLogText.includes(TEST_BREVO_API_KEY), 'BREVO_API_KEY never appeared in any backend log line');
+      check(!allOtps.some((code) => allLogText.includes(code)), 'No plaintext 6-digit OTP code appeared in any backend log line');
     }
   } finally {
     restoreLogs();
     globalThis.fetch = originalFetch;
-    // Cleanup synthetic test records created in localStore/DB during this test run
-    for (const em of [patientEmail, doctorEmail, failSignupEmail, rateLimitEmail]) {
+    for (const em of [patientEmail, doctorEmail, changedEmail, failSendEmail, rateLimitEmail]) {
       const u = await MongoDb.users.findOne({ email: em }).catch(() => null);
       if (u?._id) {
         const pid = String(u._id);

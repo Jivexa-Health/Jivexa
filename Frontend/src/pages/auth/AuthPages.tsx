@@ -5,6 +5,7 @@ import { Card } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { Button } from '../../components/ui/Button';
+import { Modal } from '../../components/ui/Modal';
 import { OtpVerificationPanel } from '../../components/auth/OtpVerificationPanel';
 import { BrandLogo } from '../../components/common/BrandLogo';
 import { RoleIllustrationGraphic } from '../../components/common/RoleIllustrations';
@@ -721,7 +722,7 @@ export const Login: React.FC = () => {
 
 // --- UNIFIED REGISTRATION VIEW (PATIENT & DOCTOR ACTIVE; AMBULANCE & PHARMACY COMING SOON) ---
 export const Signup: React.FC = () => {
-  const { signup } = useAuth();
+  const { signup, sendOTP } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -748,6 +749,19 @@ export const Signup: React.FC = () => {
   const [clinicName, setClinicName] = useState('');
   const [clinicAddress, setClinicAddress] = useState('');
 
+  // Inline Pre-Signup Email OTP Verification State
+  const [verifiedEmail, setVerifiedEmail] = useState('');
+  const [emailVerificationToken, setEmailVerificationToken] = useState('');
+  const [isSendingOtp, setIsSendingOtp] = useState(false);
+  const [isOtpModalOpen, setIsOtpModalOpen] = useState(false);
+  const [otpModalData, setOtpModalData] = useState<{
+    email: string;
+    maskedEmail?: string;
+    message?: string;
+    resendAvailableAtMs: number;
+    expiresAtMs: number;
+  } | null>(null);
+
   // Field Level Error States
   const [nameError, setNameError] = useState('');
   const [emailError, setEmailError] = useState('');
@@ -755,15 +769,12 @@ export const Signup: React.FC = () => {
   const [confirmError, setConfirmError] = useState('');
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [pendingOtp, setPendingOtp] = useState<{
-    email: string;
-    maskedEmail?: string;
-    purpose: string;
-    role: UserRole;
-    message?: string;
-    cooldownSeconds: number;
-    expiresInSeconds: number;
-  } | null>(null);
+
+  const normalizedEmail = email.trim().toLowerCase();
+  const isValidEmailFormat = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail);
+  const isEmailVerified = Boolean(
+    isValidEmailFormat && verifiedEmail === normalizedEmail && emailVerificationToken
+  );
 
   useEffect(() => {
     setRole(getInitialRole());
@@ -778,10 +789,75 @@ export const Signup: React.FC = () => {
     setConfirmError('');
   };
 
+  const handleEmailChange = (nextValue: string) => {
+    setEmail(nextValue);
+    const nextNormalized = nextValue.trim().toLowerCase();
+    if (verifiedEmail && nextNormalized !== verifiedEmail) {
+      setVerifiedEmail('');
+      setEmailVerificationToken('');
+    }
+    if (otpModalData && nextNormalized !== otpModalData.email) {
+      setOtpModalData(null);
+      setIsOtpModalOpen(false);
+    }
+    if (emailError) setEmailError('');
+    if (error) setError('');
+  };
+
+  const handleSendRegistrationOtp = async () => {
+    const cleanEmail = email.trim().toLowerCase();
+    setEmailError('');
+    setError('');
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setEmailError('Please enter a valid email address (e.g. user@domain.com).');
+      return;
+    }
+
+    // Reopen existing active modal cleanly if cooldown is still running for this email
+    if (
+      otpModalData &&
+      otpModalData.email === cleanEmail &&
+      Date.now() < otpModalData.expiresAtMs &&
+      Date.now() < otpModalData.resendAvailableAtMs
+    ) {
+      setIsOtpModalOpen(true);
+      return;
+    }
+
+    setIsSendingOtp(true);
+    try {
+      const res = await sendOTP(cleanEmail, 'signup_verification', {
+        preSignup: true,
+        name: name.trim() || undefined
+      });
+      if (res.success || res.code === 'OTP_COOLDOWN_ACTIVE') {
+        const cooldownSec = res.retryAfterSeconds || res.cooldownSeconds || 60;
+        const expiresSec = res.expiresInSeconds || 300;
+        setOtpModalData({
+          email: cleanEmail,
+          maskedEmail: res.maskedEmail,
+          message: res.success
+            ? res.message
+            : `A verification code was recently sent to ${res.maskedEmail || cleanEmail}. Please enter it below or wait ${cooldownSec}s to resend.`,
+          resendAvailableAtMs: Date.now() + cooldownSec * 1000,
+          expiresAtMs: Date.now() + expiresSec * 1000
+        });
+        setIsOtpModalOpen(true);
+      } else {
+        setEmailError(res.error || 'Could not send verification OTP. Please try again.');
+      }
+    } catch {
+      setEmailError('Unable to send OTP email right now. Please try again.');
+    } finally {
+      setIsSendingOtp(false);
+    }
+  };
+
   const handleSignupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedName = name.trim();
-    const trimmedEmail = email.trim();
+    const trimmedEmail = email.trim().toLowerCase();
     const trimmedPhone = phone.trim();
     const trimmedPassword = password.trim();
     const trimmedConfirm = confirmPassword.trim();
@@ -808,6 +884,9 @@ export const Signup: React.FC = () => {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       if (!emailRegex.test(trimmedEmail)) {
         setEmailError('Please enter a valid email address (e.g. user@domain.com).');
+        hasError = true;
+      } else if (!isEmailVerified) {
+        setEmailError('Please verify your email address with OTP before creating your account.');
         hasError = true;
       }
     }
@@ -864,9 +943,10 @@ export const Signup: React.FC = () => {
     setIsLoading(true);
 
     try {
-      const extraFields =
+      const extraFields: Record<string, any> =
         role === 'DOCTOR'
           ? {
+              emailVerificationToken,
               phone: trimmedPhone,
               professionalDetails: {
                 qualifications: qualification.trim(),
@@ -877,22 +957,13 @@ export const Signup: React.FC = () => {
                 consultationTypes: ['In-Person', 'Video']
               }
             }
-          : trimmedPhone
-          ? { phone: trimmedPhone }
-          : undefined;
+          : {
+              emailVerificationToken,
+              ...(trimmedPhone ? { phone: trimmedPhone } : {})
+            };
 
       const res = await signup(trimmedEmail, trimmedName, role, trimmedPassword, extraFields);
-      if (res.success && (res.requireOtp || res.requireEmailConfirmation)) {
-        setPendingOtp({
-          email: res.email || trimmedEmail,
-          maskedEmail: res.maskedEmail,
-          purpose: res.otpPurpose || 'signup_verification',
-          role: res.role || role,
-          message: res.message,
-          cooldownSeconds: res.retryAfterSeconds || res.cooldownSeconds || 60,
-          expiresInSeconds: res.expiresInSeconds || 300
-        });
-      } else if (res.success && res.role) {
+      if (res.success && res.role && !res.requireOtp) {
         const targetRoute =
           res.role === 'DOCTOR'
             ? '/doctor/dashboard'
@@ -900,29 +971,23 @@ export const Signup: React.FC = () => {
               ? '/admin/dashboard'
               : '/patient/dashboard';
         navigate(targetRoute, { replace: true });
-      } else if (res.requireOtp || res.requireEmailConfirmation) {
-        setPendingOtp({
-          email: res.email || trimmedEmail,
-          maskedEmail: res.maskedEmail,
-          purpose: res.otpPurpose || 'signup_verification',
-          role,
-          message: res.message || res.error,
-          cooldownSeconds: res.retryAfterSeconds || res.cooldownSeconds || 60,
-          expiresInSeconds: res.expiresInSeconds || 300
-        });
       } else {
         const errMsg = res.error || 'Registration failed.';
-        if (errMsg.toLowerCase().includes('password')) {
+        if (res.code === 'EMAIL_VERIFICATION_REQUIRED' || res.code === 'EMAIL_VERIFICATION_INVALID') {
+          setVerifiedEmail('');
+          setEmailVerificationToken('');
+          setEmailError(errMsg);
+        } else if (errMsg.toLowerCase().includes('password')) {
           setPasswordError(errMsg);
         } else if (errMsg.toLowerCase().includes('name')) {
           setNameError(errMsg);
-        } else if (errMsg.toLowerCase().includes('email') || errMsg.toLowerCase().includes('already exists')) {
+        } else if (errMsg.toLowerCase().includes('email') || errMsg.toLowerCase().includes('already exists') || errMsg.toLowerCase().includes('already registered')) {
           setEmailError(errMsg);
         } else {
           setError(errMsg);
         }
       }
-    } catch (err) {
+    } catch {
       setEmailError('An unexpected error occurred during registration.');
     } finally {
       setIsLoading(false);
@@ -960,44 +1025,16 @@ export const Signup: React.FC = () => {
                   <BrandLogo size="md" />
                 </div>
                 <h2 style={{ fontSize: '1.4rem', fontWeight: 900, color: 'var(--text-main)', letterSpacing: '-0.02em', margin: 0 }}>
-                  {pendingOtp ? 'Verify Your Email Address' : role === 'DOCTOR' ? 'Create Doctor Account' : 'Create Patient Account'}
+                  {role === 'DOCTOR' ? 'Create Doctor Account' : 'Create Patient Account'}
                 </h2>
                 <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-                  {pendingOtp
-                    ? 'Enter the 6-digit OTP emailed via Brevo to activate your Jivexa account.'
-                    : 'Select your account category below and enter your details to register.'}
+                  Select your account category below, verify your email with OTP, and register.
                 </span>
               </div>
             }
             className="mobile-p-16 gold-hairline-top"
             style={{ width: '100%', borderRadius: '20px', boxShadow: 'var(--shadow-xl)', padding: '32px' }}
           >
-            {pendingOtp ? (
-              <OtpVerificationPanel
-                email={pendingOtp.email}
-                maskedEmail={pendingOtp.maskedEmail}
-                purpose={pendingOtp.purpose}
-                initialMessage={pendingOtp.message}
-                initialCooldownSeconds={pendingOtp.cooldownSeconds}
-                initialExpiresInSeconds={pendingOtp.expiresInSeconds}
-                onVerified={(res) => {
-                  const finalRole = res.role || pendingOtp.role;
-                  const targetRoute =
-                    finalRole === 'DOCTOR'
-                      ? '/doctor/dashboard'
-                      : finalRole === 'ADMIN'
-                        ? '/admin/dashboard'
-                        : '/patient/dashboard';
-                  navigate(targetRoute, { replace: true });
-                }}
-                onBack={() => {
-                  setPendingOtp(null);
-                  setError('');
-                }}
-                backLabel="Back to Registration"
-              />
-            ) : (
-              <>
             {error && (
               <div
                 style={{
@@ -1036,48 +1073,103 @@ export const Signup: React.FC = () => {
                 required
               />
 
-              <div className={role === 'DOCTOR' ? 'grid-2-mobile' : undefined} style={role === 'DOCTOR' ? { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' } : undefined}>
-                <Input
-                  label="Email Address *"
-                  type="text"
-                  placeholder="name@domain.com"
-                  icon={<Mail size={16} />}
-                  value={email}
-                  onChange={(e) => {
-                    setEmail(e.target.value);
-                    if (emailError) setEmailError('');
-                    if (error) setError('');
-                  }}
-                  error={emailError}
-                  required
-                />
-
-                {role === 'DOCTOR' && (
-                  <Input
-                    label="Phone Number *"
-                    type="tel"
-                    placeholder="+91 98765 43210"
-                    icon={<Phone size={16} />}
-                    value={phone}
-                    onChange={(e) => {
-                      setPhone(e.target.value);
-                      if (error) setError('');
-                    }}
-                    required
-                  />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <label style={{ fontSize: '0.84rem', fontWeight: 650, color: 'var(--text-main)', letterSpacing: '-0.01em' }}>
+                  Email Address *
+                </label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', width: '100%' }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <Input
+                      type="text"
+                      placeholder="name@domain.com"
+                      icon={<Mail size={16} />}
+                      value={email}
+                      onChange={(e) => handleEmailChange(e.target.value)}
+                      error={emailError ? ' ' : undefined}
+                      required
+                    />
+                  </div>
+                  {isEmailVerified ? (
+                    <span
+                      role="status"
+                      aria-label="Email verified"
+                      style={{
+                        height: '42px',
+                        padding: '0 14px',
+                        borderRadius: '10px',
+                        backgroundColor: '#ecfdf5',
+                        border: '1.5px solid #10b981',
+                        color: '#047857',
+                        fontSize: '0.84rem',
+                        fontWeight: 800,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        flexShrink: 0,
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      <CheckCircle2 size={16} style={{ color: '#059669' }} />
+                      Verified
+                    </span>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={!isValidEmailFormat || isSendingOtp}
+                      isLoading={isSendingOtp}
+                      onClick={handleSendRegistrationOtp}
+                      style={{
+                        height: '42px',
+                        minWidth: '108px',
+                        flexShrink: 0,
+                        fontWeight: 800,
+                        borderRadius: '10px'
+                      }}
+                    >
+                      Send OTP
+                    </Button>
+                  )}
+                </div>
+                {emailError && (
+                  <span style={{ fontSize: '0.78rem', color: 'var(--error)', fontWeight: 600 }}>
+                    {emailError}
+                  </span>
+                )}
+                {otpModalData && !isEmailVerified && !isOtpModalOpen && otpModalData.email === normalizedEmail && (
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.78rem', color: 'var(--primary-dark)' }}>
+                    <span>OTP sent to {otpModalData.maskedEmail || otpModalData.email}.</span>
+                    <button
+                      type="button"
+                      onClick={() => setIsOtpModalOpen(true)}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        padding: 0,
+                        color: 'var(--primary)',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                        textDecoration: 'underline'
+                      }}
+                    >
+                      Enter OTP
+                    </button>
+                  </div>
                 )}
               </div>
 
-              {role === 'PATIENT' && (
-                <Input
-                  label="Phone Number (Optional)"
-                  type="tel"
-                  placeholder="+91 98765 43210"
-                  icon={<Phone size={16} />}
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                />
-              )}
+              <Input
+                label={role === 'DOCTOR' ? 'Phone Number *' : 'Phone Number (Optional)'}
+                type="tel"
+                placeholder="+91 98765 43210"
+                icon={<Phone size={16} />}
+                value={phone}
+                onChange={(e) => {
+                  setPhone(e.target.value);
+                  if (role === 'DOCTOR' && error) setError('');
+                }}
+                required={role === 'DOCTOR'}
+              />
 
               {role === 'DOCTOR' && (
                 <>
@@ -1175,7 +1267,19 @@ export const Signup: React.FC = () => {
                 />
               </div>
 
-              <Button type="submit" isLoading={isLoading} fullWidth style={{ height: '48px', fontSize: '1rem', fontWeight: 800, marginTop: '6px' }}>
+              {!isEmailVerified && (
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', textAlign: 'center', marginTop: '2px' }}>
+                  Please verify your email address with OTP above before creating your account.
+                </div>
+              )}
+
+              <Button
+                type="submit"
+                isLoading={isLoading}
+                disabled={!isEmailVerified || isLoading}
+                fullWidth
+                style={{ height: '48px', fontSize: '1rem', fontWeight: 800, marginTop: '6px' }}
+              >
                 {role === 'DOCTOR' ? 'Create Doctor Account' : 'Create Patient Account'}
               </Button>
 
@@ -1186,11 +1290,51 @@ export const Signup: React.FC = () => {
                 </Link>
               </div>
             </form>
-              </>
-            )}
           </Card>
         </div>
       </div>
+
+      <Modal
+        isOpen={Boolean(isOtpModalOpen && otpModalData)}
+        onClose={() => setIsOtpModalOpen(false)}
+        title="Verify Your Email Address"
+      >
+        {otpModalData && (
+          <OtpVerificationPanel
+            email={otpModalData.email}
+            maskedEmail={otpModalData.maskedEmail}
+            purpose="signup_verification"
+            initialMessage={otpModalData.message}
+            initialCooldownSeconds={Math.max(0, Math.ceil((otpModalData.resendAvailableAtMs - Date.now()) / 1000))}
+            initialExpiresInSeconds={Math.max(0, Math.ceil((otpModalData.expiresAtMs - Date.now()) / 1000))}
+            submitLabel="Verify OTP"
+            showBackButton={false}
+            sendOtpExtra={{ preSignup: true, name: name.trim() || undefined }}
+            onOtpSent={(res) => {
+              const nextCooldown = res.retryAfterSeconds || res.cooldownSeconds || 60;
+              const nextExpires = res.expiresInSeconds || 300;
+              setOtpModalData((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      resendAvailableAtMs: Date.now() + nextCooldown * 1000,
+                      ...(res.success ? { expiresAtMs: Date.now() + nextExpires * 1000 } : {})
+                    }
+                  : prev
+              );
+            }}
+            onVerified={(res) => {
+              if (res.verificationToken) {
+                setVerifiedEmail(otpModalData.email);
+                setEmailVerificationToken(res.verificationToken);
+                setIsOtpModalOpen(false);
+                setEmailError('');
+                setError('');
+              }
+            }}
+          />
+        )}
+      </Modal>
     </div>
   );
 };

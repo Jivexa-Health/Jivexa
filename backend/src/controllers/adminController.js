@@ -2028,6 +2028,145 @@ const manageUserRoleAdmin = async (req, res) => {
   }
 };
 
+/**
+ * Permanently deletes a Patient or Doctor user account, credentials, OTPs,
+ * active sessions, and linked identity profiles while protecting Admin/Super Admin
+ * accounts and preserving existing medical reports and appointment history.
+ */
+const deleteUserAdmin = async (req, res) => {
+  try {
+    const rawId = String(req.params?.id || '').trim();
+    if (!rawId || rawId.length > 128 || !/^[A-Za-z0-9_-]{3,128}$/.test(rawId)) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_USER_ID',
+        error: 'Valid user ID is required.'
+      });
+    }
+
+    let targetUser = await MongoDb.users.findById(rawId);
+    if (!targetUser) {
+      targetUser = await MongoDb.users.findOne({ userId: rawId });
+    }
+    if (!targetUser) {
+      return res.status(404).json({
+        success: false,
+        code: 'USER_NOT_FOUND',
+        error: 'User account not found.'
+      });
+    }
+
+    const uid = String(targetUser._id || targetUser.id);
+    const actorId = String(req.user?._id || req.user?.id || '');
+    if (actorId && uid === actorId) {
+      return res.status(403).json({
+        success: false,
+        code: 'CANNOT_DELETE_SELF',
+        error: 'You cannot delete your own active administrator account.'
+      });
+    }
+
+    const effectiveRoles =
+      Array.isArray(targetUser.roles) && targetUser.roles.length > 0
+        ? [...new Set(targetUser.roles.map((r) => String(r || '').toUpperCase()))]
+        : [String(targetUser.role || '').toUpperCase()];
+
+    const isProtectedAdmin =
+      effectiveRoles.includes('SUPER_ADMIN') ||
+      effectiveRoles.includes('ADMIN') ||
+      ['SUPER_ADMIN', 'ADMIN'].includes(String(targetUser.adminRole || '').toUpperCase());
+
+    if (isProtectedAdmin) {
+      return res.status(403).json({
+        success: false,
+        code: 'PROTECTED_ADMIN_ACCOUNT',
+        error: 'Super Admin and Administrator accounts cannot be deleted through this feature.'
+      });
+    }
+
+    const cleanEmail = String(targetUser.normalizedEmail || targetUser.email || '').trim().toLowerCase();
+
+    // Locate only profiles owned by this specific userId (never touch unrelated users or medical/appointment records)
+    const [matchedPatients, matchedDoctors, matchedHealthIds] = await Promise.all([
+      MongoDb.patients.find({ userId: uid }),
+      MongoDb.doctors.find({ userId: uid }),
+      MongoDb.healthIds.find ? MongoDb.healthIds.find({ userId: uid }) : Promise.resolve([])
+    ]);
+
+    const sessionsResult = await MongoDb.sessions.deleteMany({ userId: uid });
+    const otpFilter = cleanEmail ? { $or: [{ userId: uid }, { email: cleanEmail }] } : { userId: uid };
+    const otpsResult = await MongoDb.otps.deleteMany(otpFilter);
+
+    let patientProfilesRemoved = 0;
+    for (const pat of matchedPatients || []) {
+      const removed = await MongoDb.patients.deleteById(String(pat._id || pat.id));
+      if (removed) patientProfilesRemoved += 1;
+    }
+
+    let doctorProfilesRemoved = 0;
+    for (const doc of matchedDoctors || []) {
+      const removed = await MongoDb.doctors.deleteById(String(doc._id || doc.id));
+      if (removed) doctorProfilesRemoved += 1;
+    }
+
+    let healthIdsRemoved = 0;
+    for (const hid of matchedHealthIds || []) {
+      const removed = await MongoDb.healthIds.deleteById(String(hid._id || hid.id));
+      if (removed) healthIdsRemoved += 1;
+    }
+
+    const userDeleted = await MongoDb.users.deleteById(uid);
+    if (!userDeleted) {
+      return res.status(500).json({
+        success: false,
+        code: 'DELETE_FAILED',
+        error: 'Failed to permanently delete user record from database.'
+      });
+    }
+
+    // Record privacy-conscious audit log without storing unnecessary personal data
+    await recordAuditLog({
+      actorId,
+      actorRole: 'ADMIN',
+      action: 'ADMIN_USER_PERMANENTLY_DELETED',
+      targetType: 'User',
+      targetId: uid,
+      details: {
+        deletedRoles: effectiveRoles,
+        patientProfilesRemoved,
+        doctorProfilesRemoved,
+        healthIdsRemoved,
+        sessionsRemoved: Number(sessionsResult?.deletedCount || 0),
+        otpsRemoved: Number(otpsResult?.deletedCount || 0),
+        medicalReportsPreserved: true,
+        appointmentsPreserved: true
+      },
+      req
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: 'User deleted successfully.',
+      deletedUserId: uid,
+      deletedRoles: effectiveRoles,
+      cleanup: {
+        userDeleted: true,
+        sessionsRemoved: Number(sessionsResult?.deletedCount || 0),
+        otpsRemoved: Number(otpsResult?.deletedCount || 0),
+        patientProfilesRemoved,
+        doctorProfilesRemoved,
+        healthIdsRemoved
+      }
+    });
+  } catch (error) {
+    console.error('[Admin Delete User Error]:', error?.message || error);
+    return res.status(500).json({
+      success: false,
+      error: error?.statusCode === 503 ? error.message : 'Failed to permanently delete user.'
+    });
+  }
+};
+
 module.exports = {
   adminSetupSuperAdmin,
   adminLogin,
@@ -2066,6 +2205,7 @@ module.exports = {
   listUnifiedUsersAdmin,
   getUnifiedUserDetailAdmin,
   manageUserRoleAdmin,
+  deleteUserAdmin,
   getSystemSettingsAdmin,
   updateSystemSettingsAdmin
 };

@@ -11,6 +11,10 @@ export interface OtpVerificationPanelProps {
   initialMessage?: string;
   initialCooldownSeconds?: number;
   initialExpiresInSeconds?: number;
+  submitLabel?: string;
+  showBackButton?: boolean;
+  sendOtpExtra?: { preSignup?: boolean; name?: string };
+  onOtpSent?: (result: AuthActionResult) => void;
   onVerified: (result: AuthActionResult) => void;
   onBack?: () => void;
   backLabel?: string;
@@ -53,6 +57,10 @@ export const OtpVerificationPanel: React.FC<OtpVerificationPanelProps> = ({
   initialMessage = '',
   initialCooldownSeconds = 60,
   initialExpiresInSeconds = 300,
+  submitLabel = 'Verify & Continue',
+  showBackButton = true,
+  sendOtpExtra,
+  onOtpSent,
   onVerified,
   onBack,
   backLabel = 'Use a different email'
@@ -114,15 +122,17 @@ export const OtpVerificationPanel: React.FC<OtpVerificationPanelProps> = ({
     setErrorMsg('');
     setIsResending(true);
     try {
-      const res = await sendOTP(email, purpose);
+      const res = await sendOTP(email, purpose, sendOtpExtra);
       if (res.success) {
         setOtpCode('');
         setCooldownSeconds(res.cooldownSeconds || 60);
         setExpiresSeconds(res.expiresInSeconds || 300);
         setStatusMsg(res.message || `A fresh 6-digit code was sent to ${maskedEmail || email}.`);
+        onOtpSent?.(res);
       } else {
         if (res.retryAfterSeconds && res.retryAfterSeconds > 0) {
           setCooldownSeconds(res.retryAfterSeconds);
+          onOtpSent?.(res);
         }
         setErrorMsg(res.error || 'Unable to resend verification code.');
       }
@@ -271,7 +281,7 @@ export const OtpVerificationPanel: React.FC<OtpVerificationPanelProps> = ({
           fullWidth
           style={{ height: '46px', fontSize: '0.96rem', fontWeight: 800 }}
         >
-          Verify &amp; Continue
+          {submitLabel}
         </Button>
       </form>
 
@@ -296,10 +306,10 @@ export const OtpVerificationPanel: React.FC<OtpVerificationPanelProps> = ({
           style={{ fontSize: '0.82rem', fontWeight: 700 }}
         >
           <RefreshCw size={14} />
-          {cooldownSeconds > 0 ? `Resend OTP in ${cooldownSeconds}s` : 'Resend 6-digit OTP'}
+          {cooldownSeconds > 0 ? `Resend OTP in ${cooldownSeconds}s` : 'Resend OTP'}
         </Button>
 
-        {onBack && (
+        {showBackButton && onBack && (
           <Button
             type="button"
             variant="ghost"

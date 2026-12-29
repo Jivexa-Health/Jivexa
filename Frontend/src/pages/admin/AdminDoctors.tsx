@@ -2,17 +2,22 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   getAdminDoctorsApi,
   getAdminDoctorDetailApi,
-  updateDoctorStatusAdminApi
+  updateDoctorStatusAdminApi,
+  deleteAdminUserApi
 } from '../../services/adminService';
+import { useAuth } from '../../context/AuthContext';
 import { AdminErrorBanner } from '../../components/admin/AdminErrorBanner';
+import { DeleteUserModal, DeleteUserTarget } from '../../components/admin/DeleteUserModal';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
 import { Toast } from '../../components/ui/Toast';
-import { Search, RefreshCw, Stethoscope, Building2, Eye, Ban, CheckCircle2 } from 'lucide-react';
+import { Search, RefreshCw, Stethoscope, Building2, Eye, Ban, CheckCircle2, Trash2 } from 'lucide-react';
 
 export const AdminDoctors: React.FC = () => {
+  const { user: currentAdmin } = useAuth();
+  const isSuperAdmin = !currentAdmin?.adminRole || currentAdmin?.adminRole === 'SUPER_ADMIN';
   const [doctors, setDoctors] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -22,6 +27,9 @@ export const AdminDoctors: React.FC = () => {
   const [detailLoading, setDetailLoading] = useState(false);
   const [confirmDoc, setConfirmDoc] = useState<any>(null);
   const [confirmLoading, setConfirmLoading] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteUserTarget | null>(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
   const [toastMsg, setToastMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [errorStatus, setErrorStatus] = useState<number | undefined>(undefined);
@@ -68,6 +76,26 @@ export const AdminDoctors: React.FC = () => {
       loadDoctors();
     } else {
       setToastMsg(`Error: ${res.data?.error || 'Could not update status'}`);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    setDeleteLoading(true);
+    setDeleteError('');
+    const res = await deleteAdminUserApi(target.id);
+    setDeleteLoading(false);
+    if (res.ok && res.data?.success) {
+      setDeleteTarget(null);
+      if (selectedDoc?.id === target.id) {
+        setSelectedDoc(null);
+      }
+      setDoctors((prev) => prev.filter((item) => item.id !== target.id));
+      setToastMsg(res.data?.message || 'User deleted successfully.');
+      await loadDoctors();
+    } else {
+      setDeleteError(res.data?.error || res.data?.message || 'Failed to delete user.');
     }
   };
 
@@ -161,7 +189,7 @@ export const AdminDoctors: React.FC = () => {
                   <div>Account: <strong style={{ color: d.status === 'Active' ? 'var(--primary)' : 'var(--error)' }}>{d.status}</strong></div>
                 </div>
 
-                <div style={{ display: 'flex', gap: '8px', marginTop: 'auto', paddingTop: '10px', borderTop: '1px solid var(--border)' }}>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: 'auto', paddingTop: '10px', borderTop: '1px solid var(--border)' }}>
                   <Button size="sm" variant="outline" onClick={() => handleOpenDetail(d.id)}>
                     <Eye size={13} /> View Profile
                   </Button>
@@ -172,6 +200,24 @@ export const AdminDoctors: React.FC = () => {
                   >
                     {d.status === 'Active' ? <><Ban size={13} /> Suspend</> : <><CheckCircle2 size={13} /> Activate</>}
                   </Button>
+                  {isSuperAdmin && d.id !== currentAdmin?.id && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      style={{ color: '#dc2626', borderColor: '#fca5a5', backgroundColor: '#fef2f2' }}
+                      onClick={() => {
+                        setDeleteError('');
+                        setDeleteTarget({
+                          id: d.id,
+                          name: d.name || d.email,
+                          email: d.email,
+                          roleLabel: 'DOCTOR'
+                        });
+                      }}
+                    >
+                      <Trash2 size={13} style={{ color: '#dc2626' }} /> Delete User
+                    </Button>
+                  )}
                 </div>
               </Card>
             );
@@ -249,6 +295,19 @@ export const AdminDoctors: React.FC = () => {
           </div>
         )}
       </Modal>
+
+      <DeleteUserModal
+        target={deleteTarget}
+        isDeleting={deleteLoading}
+        errorMsg={deleteError}
+        onCancel={() => {
+          if (!deleteLoading) {
+            setDeleteTarget(null);
+            setDeleteError('');
+          }
+        }}
+        onConfirm={handleConfirmDelete}
+      />
 
       {toastMsg && <Toast message={toastMsg} onClose={() => setToastMsg('')} />}
     </div>

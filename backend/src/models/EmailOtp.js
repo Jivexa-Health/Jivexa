@@ -71,6 +71,10 @@ const emailOtpSchema = new mongoose.Schema(
       type: String,
       default: ''
     },
+    registrationConsumedAt: {
+      type: Date,
+      default: null
+    },
     requestIp: {
       type: String,
       default: ''

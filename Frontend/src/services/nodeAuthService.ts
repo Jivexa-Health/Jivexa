@@ -181,6 +181,9 @@ export interface NodeAuthResponse {
   user?: User;
   error?: string;
   code?: string;
+  verified?: boolean;
+  preRegistration?: boolean;
+  verificationToken?: string;
   previewUrl?: string;
   requireOtp?: boolean;
   requireEmailConfirmation?: boolean;
@@ -491,13 +494,17 @@ export const nodeAuthGetAuditLogs = async (): Promise<{ success: boolean; logs?:
   }
 };
 
-export const nodeAuthSendOTP = async (email: string, purpose: string = 'signup_verification'): Promise<NodeAuthResponse> => {
+export const nodeAuthSendOTP = async (
+  email: string,
+  purpose: string = 'signup_verification',
+  extra?: { preSignup?: boolean; name?: string }
+): Promise<NodeAuthResponse> => {
   try {
     const res = await safeFetchWithFallback('/api/auth/send-otp', {
       method: 'POST',
       headers: getStoredAuthHeaders(),
       credentials: 'include',
-      body: JSON.stringify({ email, purpose })
+      body: JSON.stringify({ email, purpose, ...(extra || {}) })
     });
 
     if (!res.ok) {
@@ -513,6 +520,7 @@ export const nodeAuthSendOTP = async (email: string, purpose: string = 'signup_v
 
     return {
       success: true,
+      preRegistration: Boolean(res.data?.preRegistration),
       message: res.data?.message,
       otpPurpose: res.data?.otpPurpose || purpose,
       email: res.data?.email || email,
@@ -551,13 +559,18 @@ export const nodeAuthVerifyOTP = async (
       };
     }
 
-    if (res.data?.token) {
+    if (res.data?.token && !res.data?.preRegistration) {
       localStorage.setItem('jivexa_node_jwt_token', res.data.token);
     }
 
     return {
       success: true,
+      verified: Boolean(res.data?.verified ?? true),
+      preRegistration: Boolean(res.data?.preRegistration),
+      verificationToken: res.data?.verificationToken,
+      expiresInSeconds: res.data?.expiresInSeconds,
       otpPurpose: res.data?.otpPurpose || purpose,
+      email: res.data?.email || email,
       message: res.data?.message,
       token: res.data?.token,
       user: res.data?.user

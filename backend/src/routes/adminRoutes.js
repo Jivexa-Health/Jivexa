@@ -36,6 +36,7 @@ const {
   listUnifiedUsersAdmin,
   getUnifiedUserDetailAdmin,
   manageUserRoleAdmin,
+  deleteUserAdmin,
   getSystemSettingsAdmin,
   updateSystemSettingsAdmin
 } = require('../controllers/adminController');
@@ -61,6 +62,7 @@ router.get('/metrics', authorizeAdminPermission('overview:read'), adminGetMetric
 router.get('/users', authorizeAdminPermission('overview:read'), listUnifiedUsersAdmin);
 router.get('/users/:id', authorizeAdminPermission('overview:read'), getUnifiedUserDetailAdmin);
 router.patch('/users/:id/roles', manageUserRoleAdmin);
+router.delete('/users/:id', authorizeAdminPermission('users:delete'), deleteUserAdmin);
 router.patch('/users/:id/status', authorizeAdminPermission('patients:status'), adminUpdateUserStatus);
 
 // Patients

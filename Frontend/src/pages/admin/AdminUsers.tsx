@@ -1,18 +1,30 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { getAdminUsersApi } from '../../services/adminService';
+import { useNavigate, useLocation } from 'react-router-dom';
+import { getAdminUsersApi, getAdminOverviewApi, deleteAdminUserApi } from '../../services/adminService';
+import { useAuth } from '../../context/AuthContext';
 import { AdminErrorBanner } from '../../components/admin/AdminErrorBanner';
+import { DeleteUserModal, DeleteUserTarget } from '../../components/admin/DeleteUserModal';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { Skeleton } from '../../components/ui/Skeleton';
-import { Search, RefreshCw, Users, ArrowRight, ShieldCheck } from 'lucide-react';
+import { Toast } from '../../components/ui/Toast';
+import { Search, RefreshCw, Users, ArrowRight, ShieldCheck, Trash2 } from 'lucide-react';
 
 export const AdminUsers: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { user: currentAdmin } = useAuth();
+  const isSuperAdmin = !currentAdmin?.adminRole || currentAdmin?.adminRole === 'SUPER_ADMIN';
+
   const [users, setUsers] = useState<any[]>([]);
   const [totalCount, setTotalCount] = useState(0);
+  const [overviewCounts, setOverviewCounts] = useState<{
+    totalUsers: number;
+    totalPatients: number;
+    totalDoctors: number;
+  } | null>(null);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -20,18 +32,41 @@ export const AdminUsers: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [errorStatus, setErrorStatus] = useState<number | undefined>(undefined);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteUserTarget | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const [toastMsg, setToastMsg] = useState('');
+
+  useEffect(() => {
+    const stateToast = (location.state as { toastMsg?: string } | null)?.toastMsg;
+    if (stateToast) {
+      setToastMsg(stateToast);
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [location.pathname, location.state, navigate]);
 
   const loadUsers = useCallback(async () => {
     setIsLoading(true);
     setErrorMsg('');
     setErrorStatus(undefined);
-    const res = await getAdminUsersApi({ search: search.trim(), role: roleFilter, status: statusFilter, page, limit: 25 });
+    const [res, overviewRes] = await Promise.all([
+      getAdminUsersApi({ search: search.trim(), role: roleFilter, status: statusFilter, page, limit: 25 }),
+      getAdminOverviewApi().catch(() => ({ ok: false, status: 0, data: null }))
+    ]);
     if (res.ok && Array.isArray(res.data?.users)) {
       setUsers(res.data.users);
-      setTotalCount(Number(res.data.count || res.data.users.length));
+      setTotalCount(Number(res.data.count ?? res.data.users.length));
     } else {
       setErrorStatus(res.status);
       setErrorMsg(res.data?.error || res.data?.message || 'Failed to load unified user directory.');
+    }
+    if (overviewRes.ok && overviewRes.data?.overview) {
+      const ov = overviewRes.data.overview;
+      setOverviewCounts({
+        totalUsers: Number(ov.totalUsers ?? 0),
+        totalPatients: Number(ov.totalPatients ?? 0),
+        totalDoctors: Number(ov.totalDoctors ?? 0)
+      });
     }
     setIsLoading(false);
   }, [search, roleFilter, statusFilter, page]);
@@ -39,6 +74,25 @@ export const AdminUsers: React.FC = () => {
   useEffect(() => {
     loadUsers();
   }, [loadUsers]);
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    setIsDeleting(true);
+    setDeleteError('');
+    const res = await deleteAdminUserApi(target.id);
+    setIsDeleting(false);
+    if (res.ok && res.data?.success) {
+      setDeleteTarget(null);
+      setUsers((prev) => prev.filter((item) => item.id !== target.id));
+      setTotalCount((prev) => Math.max(0, prev - 1));
+      setToastMsg(res.data?.message || 'User deleted successfully.');
+      await loadUsers();
+    } else {
+      const msg = res.data?.error || res.data?.message || 'Failed to delete user.';
+      setDeleteError(msg);
+    }
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }} className="animate-fade-in">
@@ -69,6 +123,32 @@ export const AdminUsers: React.FC = () => {
       </div>
 
       <AdminErrorBanner error={errorMsg} statusCode={errorStatus} onRetry={loadUsers} />
+
+      {overviewCounts && (
+        <div
+          data-testid="admin-users-counts"
+          style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}
+        >
+          <Card style={{ padding: '14px 18px', borderRadius: '14px' }}>
+            <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 700 }}>Total Registered Users</div>
+            <div className="tabular-nums" style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--text-main)', marginTop: '2px' }}>
+              {overviewCounts.totalUsers}
+            </div>
+          </Card>
+          <Card style={{ padding: '14px 18px', borderRadius: '14px' }}>
+            <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 700 }}>Total Patients</div>
+            <div className="tabular-nums" style={{ fontSize: '1.35rem', fontWeight: 800, color: '#059669', marginTop: '2px' }}>
+              {overviewCounts.totalPatients}
+            </div>
+          </Card>
+          <Card style={{ padding: '14px 18px', borderRadius: '14px' }}>
+            <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 700 }}>Total Doctors</div>
+            <div className="tabular-nums" style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0f766e', marginTop: '2px' }}>
+              {overviewCounts.totalDoctors}
+            </div>
+          </Card>
+        </div>
+      )}
 
       <Card style={{ padding: '18px', borderRadius: '18px' }}>
         <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center', marginBottom: '16px' }}>
@@ -191,9 +271,29 @@ export const AdminUsers: React.FC = () => {
                       </span>
                     </td>
                     <td style={{ textAlign: 'right' }}>
-                      <Button size="sm" variant="outline" onClick={() => navigate(`/admin/users/${encodeURIComponent(u.id)}`)}>
-                        <ShieldCheck size={14} /> Inspect <ArrowRight size={14} />
-                      </Button>
+                      <div style={{ display: 'inline-flex', gap: '8px', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                        <Button size="sm" variant="outline" onClick={() => navigate(`/admin/users/${encodeURIComponent(u.id)}`)}>
+                          <ShieldCheck size={14} /> Inspect <ArrowRight size={14} />
+                        </Button>
+                        {isSuperAdmin && u.role !== 'ADMIN' && !(u.roles || []).includes('ADMIN') && u.id !== currentAdmin?.id && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            style={{ color: '#dc2626', borderColor: '#fca5a5', backgroundColor: '#fef2f2' }}
+                            onClick={() => {
+                              setDeleteError('');
+                              setDeleteTarget({
+                                id: u.id,
+                                name: u.fullName || u.email,
+                                email: u.email,
+                                roleLabel: (u.roles || [u.role]).filter(Boolean).join(', ')
+                              });
+                            }}
+                          >
+                            <Trash2 size={14} style={{ color: '#dc2626' }} /> Delete User
+                          </Button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -213,6 +313,21 @@ export const AdminUsers: React.FC = () => {
           </div>
         )}
       </Card>
+
+      <DeleteUserModal
+        target={deleteTarget}
+        isDeleting={isDeleting}
+        errorMsg={deleteError}
+        onCancel={() => {
+          if (!isDeleting) {
+            setDeleteTarget(null);
+            setDeleteError('');
+          }
+        }}
+        onConfirm={handleConfirmDelete}
+      />
+
+      {toastMsg && <Toast message={toastMsg} onClose={() => setToastMsg('')} />}
     </div>
   );
 };

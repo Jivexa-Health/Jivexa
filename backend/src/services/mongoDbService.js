@@ -152,6 +152,18 @@ const isConnectivityError = (err) => {
   );
 };
 
+const deleteModelDocById = async (Model, id) => {
+  const idStr = String(id || '').trim();
+  if (!idStr) return false;
+  const res = await Model.deleteOne({ _id: idStr });
+  if (res.deletedCount > 0) return true;
+  if (mongoose.Types.ObjectId.isValid(idStr)) {
+    const nativeRes = await Model.collection.deleteOne({ _id: new mongoose.Types.ObjectId(idStr) });
+    if (nativeRes.deletedCount > 0) return true;
+  }
+  return false;
+};
+
 // Compatibility helper for existing Atlas documents created with native ObjectId _id
 const wrapNativeMongoDoc = (Model, raw, extraMethodsFactory = null) => {
   if (!raw) return null;
@@ -539,9 +551,13 @@ const MongoDb = {
       if (!id) return false;
       if (isDatabaseConnected()) {
         try {
-          const res = await User.deleteOne({ _id: String(id) });
-          if (res.deletedCount > 0) return true;
-        } catch (err) {}
+          return await deleteModelDocById(User, id);
+        } catch (err) {
+          if (isStrictProductionPersistence() || !isConnectivityError(err)) throw err;
+        }
+      }
+      if (isStrictProductionPersistence()) {
+        throw createProductionDatabaseError('users.deleteById');
       }
       const before = localStore.users.length;
       localStore.users = localStore.users.filter((u) => String(u._id || u.id) !== String(id));
@@ -682,9 +698,13 @@ const MongoDb = {
         if (!id) return false;
         if (isDatabaseConnected()) {
           try {
-            const res = await Model.deleteOne({ _id: String(id) });
-            if (res.deletedCount > 0) return true;
-          } catch (err) {}
+            return await deleteModelDocById(Model, id);
+          } catch (err) {
+            if (isStrictProductionPersistence() || !isConnectivityError(err)) throw err;
+          }
+        }
+        if (isStrictProductionPersistence()) {
+          throw createProductionDatabaseError(`${storeKey}.deleteById`);
         }
         const before = localStore[storeKey].length;
         localStore[storeKey] = localStore[storeKey].filter((item) => String(item._id || item.id) !== String(id));
@@ -782,9 +802,13 @@ const MongoDb = {
       if (!id) return false;
       if (isDatabaseConnected()) {
         try {
-          const res = await HealthId.deleteOne({ _id: String(id) });
-          if (res.deletedCount > 0) return true;
-        } catch (err) {}
+          return await deleteModelDocById(HealthId, id);
+        } catch (err) {
+          if (isStrictProductionPersistence() || !isConnectivityError(err)) throw err;
+        }
+      }
+      if (isStrictProductionPersistence()) {
+        throw createProductionDatabaseError('healthIds.deleteById');
       }
       const before = localStore.healthIds.length;
       localStore.healthIds = localStore.healthIds.filter((h) => String(h._id || h.id) !== String(id));
@@ -1497,7 +1521,12 @@ const MongoDb = {
       if (isDatabaseConnected()) {
         try {
           return await Session.deleteOne(filter);
-        } catch (err) {}
+        } catch (err) {
+          if (isStrictProductionPersistence() || !isConnectivityError(err)) throw err;
+        }
+      }
+      if (isStrictProductionPersistence()) {
+        throw createProductionDatabaseError('sessions.deleteOne');
       }
       const before = localStore.sessions.length;
       localStore.sessions = localStore.sessions.filter((s) => {
@@ -1506,6 +1535,24 @@ const MongoDb = {
       });
       persistLocalStore();
       return { deletedCount: before - localStore.sessions.length };
+    },
+
+    async deleteMany(filter = {}) {
+      if (isDatabaseConnected()) {
+        try {
+          return await Session.deleteMany(filter);
+        } catch (err) {
+          if (isStrictProductionPersistence() || !isConnectivityError(err)) throw err;
+        }
+      }
+      if (isStrictProductionPersistence()) {
+        throw createProductionDatabaseError('sessions.deleteMany');
+      }
+      const before = localStore.sessions.length;
+      localStore.sessions = localStore.sessions.filter((s) => !matchesFilter(s, filter));
+      const deletedCount = before - localStore.sessions.length;
+      if (deletedCount > 0) persistLocalStore();
+      return { deletedCount };
     }
   },
 
@@ -1925,11 +1972,72 @@ const MongoDb = {
       return updated;
     },
 
+    async findById(otpId) {
+      const idStr = String(otpId || '').trim();
+      if (!idStr) return null;
+      if (isDatabaseConnected()) {
+        try {
+          return await EmailOtp.findById(idStr);
+        } catch (err) {
+          if (isStrictProductionPersistence() || !isConnectivityError(err)) throw err;
+        }
+      }
+      if (isStrictProductionPersistence()) {
+        throw createProductionDatabaseError('otps.findById');
+      }
+      const found = localStore.otps.find((o) => String(o._id || o.id) === idStr);
+      return found ? { ...found } : null;
+    },
+
+    async markRegistrationConsumedAtomic(otpId) {
+      const idStr = String(otpId || '').trim();
+      const now = new Date();
+      if (!idStr) return null;
+
+      if (isDatabaseConnected()) {
+        try {
+          return await EmailOtp.findOneAndUpdate(
+            {
+              _id: idStr,
+              used: true,
+              invalidatedReason: 'VERIFIED',
+              registrationConsumedAt: null
+            },
+            { $set: { registrationConsumedAt: now } },
+            { new: true }
+          );
+        } catch (err) {
+          if (isStrictProductionPersistence() || !isConnectivityError(err)) throw err;
+        }
+      }
+
+      if (isStrictProductionPersistence()) {
+        throw createProductionDatabaseError('otps.markRegistrationConsumedAtomic');
+      }
+
+      const idx = localStore.otps.findIndex(
+        (o) =>
+          String(o._id || o.id) === idStr &&
+          o.used === true &&
+          o.invalidatedReason === 'VERIFIED' &&
+          !o.registrationConsumedAt
+      );
+      if (idx === -1) return null;
+      const updated = {
+        ...localStore.otps[idx],
+        registrationConsumedAt: now,
+        updatedAt: now
+      };
+      localStore.otps[idx] = updated;
+      persistLocalStore();
+      return updated;
+    },
+
     async deleteMany(filter = {}) {
       if (isDatabaseConnected()) {
         try {
-          await EmailOtp.deleteMany(filter);
-          return true;
+          const res = await EmailOtp.deleteMany(filter);
+          return { deletedCount: res.deletedCount || 0 };
         } catch (err) {
           if (isStrictProductionPersistence() || !isConnectivityError(err)) throw err;
         }
@@ -1937,9 +2045,11 @@ const MongoDb = {
       if (isStrictProductionPersistence()) {
         throw createProductionDatabaseError('otps.deleteMany');
       }
+      const before = localStore.otps.length;
       localStore.otps = localStore.otps.filter((o) => !matchesFilter(o, filter));
-      persistLocalStore();
-      return true;
+      const deletedCount = before - localStore.otps.length;
+      if (deletedCount > 0) persistLocalStore();
+      return { deletedCount };
     }
   }
 };

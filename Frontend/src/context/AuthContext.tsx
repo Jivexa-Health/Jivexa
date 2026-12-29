@@ -78,6 +78,9 @@ export interface AuthActionResult {
   success: boolean;
   error?: string;
   code?: string;
+  verified?: boolean;
+  preRegistration?: boolean;
+  verificationToken?: string;
   requireOtp?: boolean;
   requireEmailConfirmation?: boolean;
   otpPurpose?: string;
@@ -103,7 +106,7 @@ interface AuthContextType {
   adminLogin: (email: string, password: string) => Promise<AuthActionResult>;
   signup: (email: string, name: string, role: UserRole, password?: string, extraFields?: Record<string, any>) => Promise<AuthActionResult>;
   verifyEmail: (code: string, email?: string, purpose?: string) => Promise<AuthActionResult>;
-  sendOTP: (email?: string, purpose?: string) => Promise<AuthActionResult>;
+  sendOTP: (email?: string, purpose?: string, extra?: { preSignup?: boolean; name?: string }) => Promise<AuthActionResult>;
   resendVerificationEmail: (email?: string) => Promise<AuthActionResult>;
   submitRoleVerification: (payload: Record<string, any>) => Promise<AuthActionResult>;
   applyForRole: (payload: Record<string, any>) => Promise<AuthActionResult>;
@@ -508,6 +511,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const targetEmail = emailTarget || user?.email || '';
       const nodeRes = await nodeAuthVerifyOTP(targetEmail, code, purpose);
+      if (nodeRes.success && nodeRes.preRegistration && nodeRes.verificationToken) {
+        setIsLoading(false);
+        return {
+          success: true,
+          verified: true,
+          preRegistration: true,
+          verificationToken: nodeRes.verificationToken,
+          email: nodeRes.email || targetEmail,
+          expiresInSeconds: nodeRes.expiresInSeconds,
+          otpPurpose: nodeRes.otpPurpose || purpose,
+          message: nodeRes.message
+        };
+      }
       if (nodeRes.success && nodeRes.user) {
         const userProfile = mapNodeUserToUser(nodeRes.user);
         setUser(userProfile);
@@ -515,6 +531,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsLoading(false);
         return {
           success: true,
+          verified: true,
           role: userProfile.role,
           otpPurpose: nodeRes.otpPurpose || purpose,
           message: nodeRes.message
@@ -534,16 +551,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const sendOTP = async (emailTarget?: string, purpose: string = 'signup_verification'): Promise<AuthActionResult> => {
+  const sendOTP = async (
+    emailTarget?: string,
+    purpose: string = 'signup_verification',
+    extra?: { preSignup?: boolean; name?: string }
+  ): Promise<AuthActionResult> => {
     const targetEmail = emailTarget || user?.email || '';
     if (!targetEmail || !targetEmail.includes('@') || !targetEmail.includes('.')) {
       return { success: false, error: 'Please enter a valid, complete email address (e.g. user@domain.com)' };
     }
     try {
-      const nodeRes = await nodeAuthSendOTP(targetEmail, purpose);
+      const nodeRes = await nodeAuthSendOTP(targetEmail, purpose, extra);
       if (nodeRes.success) {
         return {
           success: true,
+          preRegistration: nodeRes.preRegistration,
           message: nodeRes.message,
           otpPurpose: nodeRes.otpPurpose || purpose,
           email: nodeRes.email || targetEmail,

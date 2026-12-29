@@ -95,6 +95,9 @@ export const manageAdminUserRoleApi = async (
     body: JSON.stringify(payload)
   });
 
+export const deleteAdminUserApi = async (id: string) =>
+  unwrap(`/api/admin/users/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
 export const getAdminPatientsApi = async (search = '', status = 'ALL') => {
   const params = new URLSearchParams();
   if (search) params.set('search', search);

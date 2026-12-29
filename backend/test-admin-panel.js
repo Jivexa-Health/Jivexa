@@ -710,6 +710,275 @@ const run = async () => {
       'Selective backup verifier rejects missing/unreadable backups'
     );
 
+    // 17. Admin Panel Permanent Delete User Feature (Patient & Doctor + Protections + Preserved Records)
+    const { MongoDb } = require('./src/services/mongoDbService');
+    const delPatEmail = `del.pat.${rand}@jivexa.in`;
+    const delDocEmail = `del.doc.${rand}@jivexa.in`;
+
+    const delPatReg = await invokeApp('POST', '/api/auth/register/patient', {
+      body: { name: 'Dummy Delete Patient', email: delPatEmail, password: userPass, phone: '+91 98222 11111' }
+    });
+    assert(delPatReg.status === 201 && delPatReg.data?.user?.id, 'Dummy Patient created for delete-user test');
+    const delPatId = delPatReg.data.user.id;
+    const delPatToken = delPatReg.data.token;
+
+    const delDocReg = await invokeApp('POST', '/api/auth/register/doctor', {
+      body: {
+        name: 'Dr. Dummy Delete',
+        email: delDocEmail,
+        password: userPass,
+        phone: '+91 98222 22222',
+        professionalDetails: {
+          specialization: 'General Medicine',
+          qualifications: 'MBBS, MD',
+          experienceYears: 5,
+          clinicName: 'Temp Delete Clinic',
+          clinicAddress: 'Sector 12, Noida',
+          nmcRegistrationNumber: `NMC-DEL-${rand}`
+        }
+      }
+    });
+    assert(delDocReg.status === 201 && delDocReg.data?.user?.id, 'Dummy Doctor created for delete-user test');
+    const delDocId = delDocReg.data.user.id;
+    const delDocToken = delDocReg.data.token;
+
+    const approveDelDoc = await invokeApp('PATCH', `/api/admin/doctors/${delDocId}/approve`, {
+      headers: { Authorization: `Bearer ${freshAdminToken}` },
+      body: { notes: 'Approved prior to deletion check' }
+    });
+    assert(approveDelDoc.status === 200, 'Dummy Doctor approved for directory deletion test');
+
+    const docsBeforeDelete = await invokeApp('GET', '/api/doctors');
+    assert(
+      docsBeforeDelete.status === 200 && docsBeforeDelete.data?.doctors?.some((d) => d.id === delDocId),
+      'Dummy Doctor visible in public /api/doctors before deletion'
+    );
+
+    const preservedRepRes = await invokeApp('POST', '/api/ai/reports', {
+      headers: { Authorization: `Bearer ${delPatToken}` },
+      body: {
+        id: `rep_keep_${rand}`,
+        fileName: 'Preserved_Panel.pdf',
+        reportTitle: 'Preserved Lab Record',
+        healthScore: 84,
+        summary: 'Preserved lab summary'
+      }
+    });
+    const preservedRepId = preservedRepRes.data?.report?.id || preservedRepRes.data?.report?._id;
+
+    const preservedApptRes = await invokeApp('POST', '/api/appointments', {
+      headers: { Authorization: `Bearer ${delPatToken}` },
+      body: {
+        doctorId: delDocId,
+        date: futureDate,
+        time: '10:00 AM',
+        consultationType: 'In-Person',
+        reason: 'Follow-up consult',
+        sharedReportIds: preservedRepId ? [preservedRepId] : []
+      }
+    });
+    const preservedApptId = preservedApptRes.data?.appointment?.id || preservedApptRes.data?.appointment?._id;
+    assert(Boolean(preservedRepId) && Boolean(preservedApptId), 'Created medical report and appointment for preservation check');
+
+    const delPatOtp = await MongoDb.otps.create({
+      userId: delPatId,
+      email: delPatEmail,
+      otpHash: 'dummy_hash_pat',
+      purpose: 'login',
+      expiresAt: new Date(Date.now() + 300000).toISOString()
+    });
+    const delDocOtp = await MongoDb.otps.create({
+      userId: delDocId,
+      email: delDocEmail,
+      otpHash: 'dummy_hash_doc',
+      purpose: 'login',
+      expiresAt: new Date(Date.now() + 300000).toISOString()
+    });
+
+    const ovBeforeRes = await invokeApp('GET', '/api/admin/overview', {
+      headers: { Authorization: `Bearer ${freshAdminToken}` }
+    });
+    const ovBefore = ovBeforeRes.data?.overview || {};
+
+    // Guards: unauthenticated, patient, sub-admin without permission, invalid ID, not found, self, protected admin
+    const unauthDel = await invokeApp('DELETE', `/api/admin/users/${delPatId}`);
+    assert(unauthDel.status === 401, 'Unauthenticated DELETE /api/admin/users/:id rejected (HTTP 401)');
+
+    const patDel = await invokeApp('DELETE', `/api/admin/users/${delDocId}`, {
+      headers: { Authorization: `Bearer ${delPatToken}` }
+    });
+    assert(patDel.status === 403, 'Non-admin Patient blocked from DELETE /api/admin/users/:id (HTTP 403)');
+
+    const verifDel = await invokeApp('DELETE', `/api/admin/users/${delPatId}`, {
+      headers: { Authorization: `Bearer ${verifToken}` }
+    });
+    assert(verifDel.status === 403, 'VERIFICATION_ADMIN without users:delete permission blocked (HTTP 403)');
+
+    const badIdDel = await invokeApp('DELETE', '/api/admin/users/invalid$user!id', {
+      headers: { Authorization: `Bearer ${freshAdminToken}` }
+    });
+    assert(badIdDel.status === 400, 'Invalid user ID rejected on DELETE /api/admin/users/:id (HTTP 400)');
+
+    const missingIdDel = await invokeApp('DELETE', '/api/admin/users/missing_user_99999', {
+      headers: { Authorization: `Bearer ${freshAdminToken}` }
+    });
+    assert(missingIdDel.status === 404, 'Missing user ID returns HTTP 404 on DELETE /api/admin/users/:id');
+
+    const superMeRes = await invokeApp('GET', '/api/admin/auth/me', {
+      headers: { Authorization: `Bearer ${freshAdminToken}` }
+    });
+    const superMeId = superMeRes.data?.user?.id;
+    const selfDel = await invokeApp('DELETE', `/api/admin/users/${superMeId}`, {
+      headers: { Authorization: `Bearer ${freshAdminToken}` }
+    });
+    assert(selfDel.status === 403 && selfDel.data?.code === 'CANNOT_DELETE_SELF', 'Super Admin cannot delete own account (HTTP 403)');
+
+    const adminListForProtect = await invokeApp('GET', '/api/admin/users?role=ADMIN', {
+      headers: { Authorization: `Bearer ${freshAdminToken}` }
+    });
+    const otherAdminUser = (adminListForProtect.data?.users || []).find((u) => u.email === verifAdminEmail);
+    const protectedAdminDel = await invokeApp('DELETE', `/api/admin/users/${otherAdminUser.id}`, {
+      headers: { Authorization: `Bearer ${freshAdminToken}` }
+    });
+    assert(
+      protectedAdminDel.status === 403 && protectedAdminDel.data?.code === 'PROTECTED_ADMIN_ACCOUNT',
+      'Protected Admin/Super Admin accounts cannot be deleted (HTTP 403)'
+    );
+
+    // Execute Permanent Delete for Dummy Patient
+    const delPatExec = await invokeApp('DELETE', `/api/admin/users/${delPatId}`, {
+      headers: { Authorization: `Bearer ${freshAdminToken}` }
+    });
+    assert(
+      delPatExec.status === 200 &&
+        delPatExec.data?.success === true &&
+        delPatExec.data?.message === 'User deleted successfully.' &&
+        delPatExec.data?.cleanup?.userDeleted === true &&
+        delPatExec.data?.cleanup?.sessionsRemoved >= 1 &&
+        delPatExec.data?.cleanup?.otpsRemoved >= 1 &&
+        delPatExec.data?.cleanup?.patientProfilesRemoved >= 1 &&
+        delPatExec.data?.cleanup?.healthIdsRemoved >= 1,
+      'Super Admin permanently deletes dummy Patient and removes credentials, sessions, OTPs, and profile'
+    );
+
+    const patDbAfter = await MongoDb.users.findById(delPatId);
+    const patProfAfter = await MongoDb.patients.find({ userId: delPatId });
+    const patHealthAfter = await MongoDb.healthIds.find({ userId: delPatId });
+    const patSessAfter = await MongoDb.sessions.find({ userId: delPatId });
+    const patOtpByIdAfter = await MongoDb.otps.findById(delPatOtp._id || delPatOtp.id);
+    const patOtpActiveAfter = await MongoDb.otps.findLatestActive(delPatEmail, 'login');
+    assert(
+      !patDbAfter &&
+        patProfAfter.length === 0 &&
+        patHealthAfter.length === 0 &&
+        patSessAfter.length === 0 &&
+        !patOtpByIdAfter &&
+        !patOtpActiveAfter,
+      'Deleted Patient user, profile, HealthId, sessions, and OTPs are completely absent from DB'
+    );
+
+    const delPatLoginAfter = await invokeApp('POST', '/api/auth/login', {
+      body: { email: delPatEmail, password: userPass }
+    });
+    assert(delPatLoginAfter.status === 401, 'Deleted Patient account cannot log in (HTTP 401)');
+
+    const delPatJwtAfter = await invokeApp('GET', '/api/auth/me', {
+      headers: { Authorization: `Bearer ${delPatToken}` }
+    });
+    assert(delPatJwtAfter.status === 401 || delPatJwtAfter.status === 404, 'Deleted Patient previous JWT rejected');
+
+    const ovAfterPatRes = await invokeApp('GET', '/api/admin/overview', {
+      headers: { Authorization: `Bearer ${freshAdminToken}` }
+    });
+    const ovAfterPat = ovAfterPatRes.data?.overview || {};
+    assert(
+      ovAfterPat.totalUsers === ovBefore.totalUsers - 1 &&
+        ovAfterPat.totalPatients === ovBefore.totalPatients - 1 &&
+        ovAfterPat.totalDoctors === ovBefore.totalDoctors,
+      'Dashboard overview counts decrement accurately after Patient deletion'
+    );
+
+    // Execute Permanent Delete for Dummy Doctor
+    const delDocExec = await invokeApp('DELETE', `/api/admin/users/${delDocId}`, {
+      headers: { Authorization: `Bearer ${freshAdminToken}` }
+    });
+    assert(
+      delDocExec.status === 200 &&
+        delDocExec.data?.success === true &&
+        delDocExec.data?.message === 'User deleted successfully.' &&
+        delDocExec.data?.cleanup?.userDeleted === true &&
+        delDocExec.data?.cleanup?.sessionsRemoved >= 1 &&
+        delDocExec.data?.cleanup?.otpsRemoved >= 1 &&
+        delDocExec.data?.cleanup?.doctorProfilesRemoved >= 1,
+      'Super Admin permanently deletes dummy Doctor and removes credentials, sessions, OTPs, and doctor profile'
+    );
+
+    const docDbAfter = await MongoDb.users.findById(delDocId);
+    const docProfAfter = await MongoDb.doctors.find({ userId: delDocId });
+    const docSessAfter = await MongoDb.sessions.find({ userId: delDocId });
+    const docOtpByIdAfter = await MongoDb.otps.findById(delDocOtp._id || delDocOtp.id);
+    const docOtpActiveAfter = await MongoDb.otps.findLatestActive(delDocEmail, 'login');
+    assert(
+      !docDbAfter &&
+        docProfAfter.length === 0 &&
+        docSessAfter.length === 0 &&
+        !docOtpByIdAfter &&
+        !docOtpActiveAfter,
+      'Deleted Doctor user, profile, sessions, and OTPs are completely absent from DB'
+    );
+
+    const delDocLoginAfter = await invokeApp('POST', '/api/auth/login', {
+      body: { email: delDocEmail, password: userPass }
+    });
+    assert(delDocLoginAfter.status === 401, 'Deleted Doctor account cannot log in (HTTP 401)');
+
+    const delDocJwtAfter = await invokeApp('GET', '/api/auth/me', {
+      headers: { Authorization: `Bearer ${delDocToken}` }
+    });
+    assert(delDocJwtAfter.status === 401 || delDocJwtAfter.status === 404, 'Deleted Doctor previous JWT rejected');
+
+    const docsAfterDelete = await invokeApp('GET', '/api/doctors');
+    assert(
+      docsAfterDelete.status === 200 && !docsAfterDelete.data?.doctors?.some((d) => d.id === delDocId),
+      'Deleted Doctor removed from public /api/doctors directory'
+    );
+
+    const ovAfterDocRes = await invokeApp('GET', '/api/admin/overview', {
+      headers: { Authorization: `Bearer ${freshAdminToken}` }
+    });
+    const ovAfterDoc = ovAfterDocRes.data?.overview || {};
+    assert(
+      ovAfterDoc.totalUsers === ovAfterPat.totalUsers - 1 &&
+        ovAfterDoc.totalDoctors === ovAfterPat.totalDoctors - 1,
+      'Dashboard overview counts decrement accurately after Doctor deletion'
+    );
+
+    // Verify unrelated user, preserved MedicalReport, preserved Appointment, and privacy-safe Audit Log
+    const unrelatedPatStillHere = await MongoDb.users.findById(patId);
+    const keptReport = await MongoDb.medicalReports.findById(preservedRepId);
+    const keptAppt = await MongoDb.appointments.findById(preservedApptId);
+    assert(
+      Boolean(unrelatedPatStillHere) && Boolean(keptReport) && Boolean(keptAppt),
+      'Existing medical reports, appointments, and unrelated users remain preserved after user deletion'
+    );
+
+    const auditLogsRes = await invokeApp('GET', '/api/admin/security-logs', {
+      headers: { Authorization: `Bearer ${freshAdminToken}` }
+    });
+    const delAuditEntries = (auditLogsRes.data?.logs || []).filter((l) => l.action === 'ADMIN_USER_PERMANENTLY_DELETED');
+    const patAudit = delAuditEntries.find((l) => l.targetId === delPatId);
+    const docAudit = delAuditEntries.find((l) => l.targetId === delDocId);
+    const delAuditSerialized = JSON.stringify({ patAudit, docAudit });
+    assert(
+      Boolean(patAudit) &&
+        Boolean(docAudit) &&
+        !delAuditSerialized.includes(delPatEmail) &&
+        !delAuditSerialized.includes(delDocEmail) &&
+        !delAuditSerialized.includes('Dummy Delete Patient') &&
+        !delAuditSerialized.includes('Dr. Dummy Delete'),
+      'Privacy-conscious admin audit log records user deletion without unnecessary PII'
+    );
+
   } finally {
     if (fs.existsSync(localDbPath)) fs.unlinkSync(localDbPath);
     if (hadLocalDb && backupLocalDb !== null) {
