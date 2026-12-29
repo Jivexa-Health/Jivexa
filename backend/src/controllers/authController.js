@@ -9,13 +9,21 @@ const User = require('../models/User');
 const HealthId = require('../models/HealthId');
 const { parseUserAgent, getClientIp, getApproximateLocation, formatLastActive } = require('../utils/deviceDetector');
 const { signupSchema, loginSchema, updateProfileSchema, changePasswordSchema } = require('../validators/userValidators');
-const { resendVerificationEmail } = require('../services/emailService');
+const {
+  sendOTPEmail,
+  sendPasswordResetEmail,
+  resendVerificationEmail
+} = require('../services/emailService');
 const { recordAuditLog } = require('../services/auditService');
 const {
   createOTPEntry,
   verifyOTPEntry,
   maskEmail,
   generateRoleId,
+  normalizeOtpPurpose,
+  getCooldownRemainingSeconds,
+  OTP_EXPIRATION_MINUTES,
+  OTP_MAX_ATTEMPTS,
   OTP_RESEND_COOLDOWN_SECONDS
 } = require('../services/otpService');
 
@@ -32,10 +40,115 @@ const generateCanonicalHealthId = () => {
 const DEFAULT_DOCTOR_SLOTS = ['09:00 AM', '09:30 AM', '10:00 AM', '10:30 AM', '11:30 AM', '02:00 PM', '03:30 PM', '05:00 PM'];
 const DEFAULT_DOCTOR_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-// TEMPORARILY DISABLED FOR LAUNCH
-// Re-enable OTP after launch by setting OTP_ENABLED=true in backend/.env.
+// Controlled by OTP_ENABLED flag or automatically active whenever BREVO_API_KEY is configured
 const isOtpEnabled = () => {
   return config.auth.otpEnabled;
+};
+
+const rollbackRegistrationArtifacts = async ({ userRecord, patientProfile, doctorProfile }) => {
+  try {
+    const uid = userRecord ? String(userRecord._id || userRecord.id || '') : '';
+    if (uid && MongoDb.healthIds?.findOne) {
+      const hid = await MongoDb.healthIds.findOne({ userId: uid }).catch(() => null);
+      if (hid?._id || hid?.id) {
+        await MongoDb.healthIds.deleteById(String(hid._id || hid.id)).catch(() => {});
+      }
+    }
+    if (patientProfile?._id || patientProfile?.id) {
+      await MongoDb.patients.deleteById(String(patientProfile._id || patientProfile.id)).catch(() => {});
+    }
+    if (doctorProfile?._id || doctorProfile?.id) {
+      await MongoDb.doctors.deleteById(String(doctorProfile._id || doctorProfile.id)).catch(() => {});
+    }
+    if (uid) {
+      await MongoDb.otps.invalidatePending(userRecord.email, null, 'SIGNUP_ROLLED_BACK').catch(() => {});
+      await MongoDb.users.deleteById(uid).catch(() => {});
+    }
+  } catch (rollbackErr) {
+    console.error('[Auth Rollback Error]:', rollbackErr?.message || rollbackErr);
+  }
+};
+
+/**
+ * Issues a fresh 6-digit hashed OTP record, invalidates previous pending codes,
+ * enforces the 60-second resend cooldown, and sends via Brevo Transactional Email API.
+ */
+const issueAndSendEmailOtp = async ({
+  user = null,
+  email,
+  purpose = 'signup_verification',
+  req = null,
+  enforceCooldown = true
+}) => {
+  const cleanEmail = String(email || user?.email || '').trim().toLowerCase();
+  const normalizedPurpose = normalizeOtpPurpose(purpose);
+  const masked = maskEmail(cleanEmail);
+
+  const latestOtp = await MongoDb.otps.findLatest(cleanEmail, normalizedPurpose);
+  if (enforceCooldown && latestOtp && latestOtp.resendAvailableAt && latestOtp.invalidatedReason !== 'DELIVERY_FAILED') {
+    const retryAfterSeconds = getCooldownRemainingSeconds(latestOtp.resendAvailableAt);
+    if (retryAfterSeconds > 0) {
+      const remainingExpirySeconds = latestOtp.expiresAt
+        ? Math.max(0, Math.ceil((new Date(latestOtp.expiresAt).getTime() - Date.now()) / 1000))
+        : OTP_EXPIRATION_MINUTES * 60;
+      return {
+        success: false,
+        code: 'OTP_COOLDOWN_ACTIVE',
+        status: 429,
+        retryAfterSeconds,
+        cooldownSeconds: OTP_RESEND_COOLDOWN_SECONDS,
+        expiresInSeconds: remainingExpirySeconds,
+        maskedEmail: masked,
+        error: `Please wait ${retryAfterSeconds} second${retryAfterSeconds === 1 ? '' : 's'} before requesting another verification code.`
+      };
+    }
+  }
+
+  // Invalidate any older unused OTPs for this email + purpose before generating a replacement
+  await MongoDb.otps.invalidatePending(cleanEmail, normalizedPurpose, 'SUPERSEDED');
+
+  const otpEntry = await createOTPEntry(normalizedPurpose);
+  const createdOtp = await MongoDb.otps.create({
+    email: cleanEmail,
+    userId: user ? String(user._id || user.id || '') : '',
+    purpose: normalizedPurpose,
+    codeHash: otpEntry.otpHash,
+    attempts: 0,
+    maxAttempts: OTP_MAX_ATTEMPTS,
+    expiresAt: otpEntry.expiresAt,
+    resendAvailableAt: otpEntry.resendAvailableAt,
+    used: false,
+    requestIp: req ? getClientIp(req) : ''
+  });
+
+  const emailDispatch = await sendOTPEmail({
+    email: cleanEmail,
+    name: user?.name || user?.fullName || '',
+    otpCode: otpEntry.plainOtp,
+    purpose: normalizedPurpose,
+    expiresInMinutes: OTP_EXPIRATION_MINUTES
+  });
+
+  if (!emailDispatch.success) {
+    await MongoDb.otps.invalidatePending(cleanEmail, normalizedPurpose, 'DELIVERY_FAILED').catch(() => {});
+    return {
+      success: false,
+      code: emailDispatch.code || 'EMAIL_DELIVERY_FAILED',
+      status: emailDispatch.status === 401 || emailDispatch.status === 403 ? 502 : 503,
+      error: emailDispatch.error || 'Unable to send verification code email right now.'
+    };
+  }
+
+  return {
+    success: true,
+    otpId: String(createdOtp._id || createdOtp.id || ''),
+    purpose: normalizedPurpose,
+    email: cleanEmail,
+    maskedEmail: masked,
+    expiresInSeconds: OTP_EXPIRATION_MINUTES * 60,
+    cooldownSeconds: OTP_RESEND_COOLDOWN_SECONDS,
+    messageId: emailDispatch.messageId || null
+  };
 };
 
 // Unique session identifier generator
@@ -323,6 +436,44 @@ const executeUnifiedRegistration = async (req, res, forcedRole = null) => {
     // Global Email Uniqueness Check (ONE EMAIL = ONE ACCOUNT = ONE USER ID)
     const existingUser = await MongoDb.users.findOne({ email: cleanEmail });
     if (existingUser) {
+      if (isOtpEnabled() && (existingUser.emailVerified === false || existingUser.accountStatus === 'PENDING_EMAIL_VERIFICATION')) {
+        const samePassword = await existingUser.matchPassword(password);
+        if (samePassword) {
+          const resumeOtp = await issueAndSendEmailOtp({
+            user: existingUser,
+            email: cleanEmail,
+            purpose: 'signup_verification',
+            req,
+            enforceCooldown: true
+          });
+
+          if (!resumeOtp.success && resumeOtp.code !== 'OTP_COOLDOWN_ACTIVE') {
+            return res.status(resumeOtp.status || 503).json({
+              success: false,
+              code: resumeOtp.code,
+              error: resumeOtp.error,
+              message: resumeOtp.error
+            });
+          }
+
+          return res.status(200).json({
+            success: true,
+            requireEmailConfirmation: true,
+            requireOtp: true,
+            otpPurpose: 'signup_verification',
+            email: cleanEmail,
+            maskedEmail: maskEmail(cleanEmail),
+            expiresInSeconds: resumeOtp.expiresInSeconds || OTP_EXPIRATION_MINUTES * 60,
+            cooldownSeconds: resumeOtp.retryAfterSeconds || resumeOtp.cooldownSeconds || OTP_RESEND_COOLDOWN_SECONDS,
+            retryAfterSeconds: resumeOtp.retryAfterSeconds || 0,
+            message:
+              resumeOtp.code === 'OTP_COOLDOWN_ACTIVE'
+                ? `A verification code was recently sent to ${maskEmail(cleanEmail)}. Please enter it or wait ${resumeOtp.retryAfterSeconds}s to resend.`
+                : `Verification code sent to ${maskEmail(cleanEmail)}. Enter the 6-digit code within 5 minutes to activate your account.`
+          });
+        }
+      }
+
       return res.status(409).json({
         success: false,
         code: 'EMAIL_ALREADY_REGISTERED',
@@ -330,6 +481,8 @@ const executeUnifiedRegistration = async (req, res, forcedRole = null) => {
         message: 'This email is already registered with Jivexa Health. Please log in using your existing account.'
       });
     }
+
+    const otpRequiredOnSignup = isOtpEnabled();
 
     // Generate Prefix-Based Unique Distinguishable Role ID
     const roleId = generateRoleId(userRole);
@@ -357,10 +510,14 @@ const executeUnifiedRegistration = async (req, res, forcedRole = null) => {
       address: req.body.address || '',
       phone: req.body.phone || req.body.phoneNumber || '',
       ...(generatedHealthId ? { healthId: generatedHealthId } : {}),
-      emailVerified: true,
-      verified: true,
+      emailVerified: !otpRequiredOnSignup,
+      verified: !otpRequiredOnSignup,
       isActive: true,
-      accountStatus: userRole === 'PATIENT' ? 'ACTIVE' : 'PENDING_VERIFICATION',
+      accountStatus: otpRequiredOnSignup
+        ? 'PENDING_EMAIL_VERIFICATION'
+        : userRole === 'PATIENT'
+          ? 'ACTIVE'
+          : 'PENDING_VERIFICATION',
       notificationPreferences: { inApp: true, email: true, appointmentReminders: true },
       privacySettings: { shareHealthSummaryOnBooking: false, allowEmergencyLookup: true, consentLogsEnabled: true },
       usage: { tokenUsed: 0, tokenLimit: 10000, totalTokenUsed: 0 }
@@ -406,7 +563,52 @@ const executeUnifiedRegistration = async (req, res, forcedRole = null) => {
       healthIdPayload
     });
 
-    // 4. Record initial login session for registering device
+    if (otpRequiredOnSignup) {
+      const otpDispatch = await issueAndSendEmailOtp({
+        user: userRecord,
+        email: cleanEmail,
+        purpose: 'signup_verification',
+        req,
+        enforceCooldown: false
+      });
+
+      if (!otpDispatch.success) {
+        await rollbackRegistrationArtifacts({ userRecord, patientProfile, doctorProfile });
+        return res.status(otpDispatch.status || 503).json({
+          success: false,
+          code: otpDispatch.code || 'EMAIL_DELIVERY_FAILED',
+          error: otpDispatch.error || 'Failed to dispatch verification OTP email. Please try again.',
+          message: otpDispatch.error || 'Failed to dispatch verification OTP email. Please try again.'
+        });
+      }
+
+      await recordAuditLog({
+        actorId: userRecord._id || userRecord.id,
+        actorRole: userRole,
+        action: `${userRole}_REGISTER_PENDING_OTP`,
+        targetType: 'User',
+        targetId: userRecord._id || userRecord.id,
+        details: {
+          userId: userRecord.userId || canonicalUserId,
+          email: cleanEmail
+        },
+        req
+      });
+
+      return res.status(201).json({
+        success: true,
+        requireEmailConfirmation: true,
+        requireOtp: true,
+        otpPurpose: 'signup_verification',
+        email: cleanEmail,
+        maskedEmail: otpDispatch.maskedEmail,
+        expiresInSeconds: otpDispatch.expiresInSeconds,
+        cooldownSeconds: otpDispatch.cooldownSeconds,
+        message: `Verification code sent to ${otpDispatch.maskedEmail}. Enter the 6-digit code within 5 minutes to activate your account.`
+      });
+    }
+
+    // 4. Record initial login session for registering device (when OTP is disabled)
     const sessionId = await recordLoginSession(userRecord, req);
 
     await recordAuditLog({
@@ -470,62 +672,137 @@ const registerUser = (req, res) => executeUnifiedRegistration(req, res, null);
 const registerPatient = (req, res) => executeUnifiedRegistration(req, res, 'PATIENT');
 const registerDoctor = (req, res) => executeUnifiedRegistration(req, res, 'DOCTOR');
 
-// @desc    Dispatch or Resend Email Verification / OTP
+// @desc    Dispatch or Resend Email Verification / Login OTP via Brevo Transactional Email API
 // @route   POST /api/auth/send-otp, POST /api/auth/resend-verification, POST /api/auth/resend-otp
 // @access  Public / Private
 const sendOTP = async (req, res) => {
   try {
-    const { email } = req.body;
-    if (!email) {
-      return res.status(400).json({ success: false, error: 'Email address is required to send verification email' });
+    const rawEmail = req.body?.email || req.user?.email;
+    if (!rawEmail) {
+      return res.status(400).json({ success: false, error: 'Email address is required to send verification code.' });
     }
 
-    const cleanEmail = email.toLowerCase().trim();
-
-    if (!isOtpEnabled() && !req.path.includes('verification')) {
-      const resendResult = await resendVerificationEmail(cleanEmail);
-      return res.status(resendResult.success ? 200 : 400).json(resendResult);
+    const cleanEmail = String(rawEmail).toLowerCase().trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ success: false, error: 'Please enter a valid email address.' });
     }
 
-    const targetUser = await MongoDb.users.findOne({ email: cleanEmail });
-    if (targetUser && isOtpEnabled()) {
-      const otpEntry = await createOTPEntry('signup_verification');
-      targetUser.otpDetails = {
-        codeHash: otpEntry.otpHash,
-        expiresAt: otpEntry.expiresAt,
-        resendAvailableAt: otpEntry.resendAvailableAt,
-        purpose: 'signup_verification',
-        attempts: 0
-      };
-      await targetUser.save();
-    }
+    const requestedPurpose = normalizeOtpPurpose(
+      req.body?.purpose || req.body?.otpPurpose || (req.path.includes('login') ? 'login_otp' : 'signup_verification')
+    );
 
-    const resendResult = await resendVerificationEmail(cleanEmail);
-    if (!resendResult.success) {
-      return res.status(400).json({
+    if (!isOtpEnabled()) {
+      if (req.path.includes('verification')) {
+        const resendResult = await resendVerificationEmail(cleanEmail);
+        return res.status(resendResult.success ? 200 : 400).json(resendResult);
+      }
+      return res.status(403).json({
         success: false,
-        error: resendResult.error || 'Failed to dispatch verification email',
-        message: resendResult.error || 'Failed to dispatch verification email'
+        code: 'OTP_DISABLED',
+        error: 'Email OTP verification is currently disabled on this server.'
       });
     }
 
+    const targetUser = await MongoDb.users.findOne({ email: cleanEmail });
+    if (!targetUser) {
+      return res.status(404).json({
+        success: false,
+        code: 'USER_NOT_FOUND',
+        error: 'No account found with this email address. Please sign up first.'
+      });
+    }
+
+    if (targetUser.accountStatus === 'SUSPENDED' || targetUser.isActive === false) {
+      return res.status(403).json({ success: false, error: 'This account has been suspended.' });
+    }
+
+    if (['ADMIN', 'SUPER_ADMIN'].includes(String(targetUser.role || '').toUpperCase())) {
+      return res.status(403).json({ success: false, error: 'Administrators must authenticate via the Admin Portal.' });
+    }
+
+    if (
+      (requestedPurpose === 'signup_verification' || requestedPurpose === 'email_verification') &&
+      targetUser.emailVerified === true &&
+      targetUser.accountStatus !== 'PENDING_EMAIL_VERIFICATION'
+    ) {
+      return res.status(400).json({
+        success: false,
+        code: 'EMAIL_ALREADY_VERIFIED',
+        error: 'This email address is already verified. Please sign in.'
+      });
+    }
+
+    if (requestedPurpose === 'login_2fa') {
+      const recent2fa = await MongoDb.otps.findLatest(cleanEmail, 'login_2fa');
+      const withinChallengeWindow =
+        recent2fa && recent2fa.createdAt && Date.now() - new Date(recent2fa.createdAt).getTime() <= 15 * 60 * 1000;
+      const isOwner = req.user && String(req.user._id || req.user.id) === String(targetUser._id || targetUser.id);
+      if (!isOwner && !withinChallengeWindow) {
+        return res.status(403).json({
+          success: false,
+          code: 'PASSWORD_REQUIRED_FIRST',
+          error: 'Please verify your password before requesting a two-factor authentication code.'
+        });
+      }
+    }
+
+    const otpDispatch = await issueAndSendEmailOtp({
+      user: targetUser,
+      email: cleanEmail,
+      purpose: requestedPurpose,
+      req,
+      enforceCooldown: true
+    });
+
+    if (!otpDispatch.success) {
+      if (otpDispatch.code === 'OTP_COOLDOWN_ACTIVE' && otpDispatch.retryAfterSeconds) {
+        res.set('Retry-After', String(otpDispatch.retryAfterSeconds));
+      }
+      return res.status(otpDispatch.status || 400).json({
+        success: false,
+        code: otpDispatch.code,
+        retryAfterSeconds: otpDispatch.retryAfterSeconds,
+        cooldownSeconds: otpDispatch.cooldownSeconds,
+        maskedEmail: otpDispatch.maskedEmail,
+        error: otpDispatch.error,
+        message: otpDispatch.error
+      });
+    }
+
+    await recordAuditLog({
+      actorId: targetUser._id || targetUser.id,
+      actorRole: targetUser.role,
+      action: 'OTP_DISPATCHED',
+      targetType: 'User',
+      targetId: targetUser._id || targetUser.id,
+      details: {
+        purpose: otpDispatch.purpose,
+        maskedEmail: otpDispatch.maskedEmail
+      },
+      req
+    });
+
     return res.status(200).json({
       success: true,
-      message: `Verification email dispatched to ${maskEmail(cleanEmail)}. Please check your inbox.`,
-      maskedEmail: maskEmail(cleanEmail)
+      otpPurpose: otpDispatch.purpose,
+      email: cleanEmail,
+      maskedEmail: otpDispatch.maskedEmail,
+      expiresInSeconds: otpDispatch.expiresInSeconds,
+      cooldownSeconds: otpDispatch.cooldownSeconds,
+      message: `Verification code sent to ${otpDispatch.maskedEmail}. Code is valid for ${OTP_EXPIRATION_MINUTES} minutes.`
     });
   } catch (error) {
-    console.error('[Send OTP Error]:', error);
-    return res.status(500).json({ success: false, error: error.message || 'Error sending verification email' });
+    console.error('[Send OTP Error]:', error?.message || error);
+    return res.status(500).json({ success: false, error: 'Error sending verification code email.' });
   }
 };
 
-// @desc    Verify Email / OTP (Native Backend Auth)
+// @desc    Verify 6-digit Email OTP (Signup verification, Login OTP, 2FA, or Password Reset verification)
 // @route   POST /api/auth/verify-otp, POST /api/auth/check-verification
 // @access  Public / Private
 const verifyOTP = async (req, res) => {
   try {
-    const { email, code, token: inputToken } = req.body;
+    const { email, code, token: inputToken, purpose, otpPurpose } = req.body;
     if (!email && !req.user?.email) {
       return res.status(400).json({ success: false, error: 'Email address is required' });
     }
@@ -540,62 +817,170 @@ const verifyOTP = async (req, res) => {
       return res.status(403).json({ success: false, error: 'This account has been suspended.' });
     }
 
-    if (String(targetUser.role || '').toUpperCase() === 'ADMIN') {
+    if (['ADMIN', 'SUPER_ADMIN'].includes(String(targetUser.role || '').toUpperCase())) {
       return res.status(403).json({ success: false, error: 'Administrators must authenticate via the Admin Portal.' });
     }
 
-    const otpCode = (code || inputToken || '').trim();
+    const otpCode = String(code || inputToken || '').trim();
     const isAuthenticatedOwner = req.user && String(req.user._id || req.user.id) === String(targetUser._id || targetUser.id);
 
-    if (isOtpEnabled()) {
-      if (!targetUser.otpDetails || !otpCode) {
-        return res.status(400).json({ success: false, error: 'Valid verification OTP code is required.' });
+    if (!isOtpEnabled()) {
+      if (!isAuthenticatedOwner) {
+        // Security: Never mint JWT sessions for arbitrary emails when OTP verification is disabled
+        return res.status(403).json({
+          success: false,
+          error: 'OTP authentication is disabled. Please sign in with your email and password.'
+        });
       }
-      const otpResult = await verifyOTPEntry(targetUser.otpDetails, otpCode, 'signup_verification');
-      if (!otpResult.valid) {
-        if (targetUser.otpDetails) {
-          targetUser.otpDetails.attempts = (targetUser.otpDetails.attempts || 0) + 1;
-          await targetUser.save();
-        }
-        return res.status(400).json({ success: false, error: otpResult.message });
-      }
-    } else if (!isAuthenticatedOwner) {
-      // Security: Never mint JWT sessions for arbitrary emails when OTP verification is disabled
-      return res.status(403).json({
-        success: false,
-        error: 'OTP authentication is disabled. Please sign in with your email and password.'
+      targetUser.emailVerified = true;
+      targetUser.verified = true;
+      targetUser.otpDetails = null;
+      await targetUser.save();
+      const token = generateToken(
+        targetUser._id || targetUser.id,
+        targetUser.email,
+        targetUser.role,
+        targetUser.name,
+        targetUser.roleId
+      );
+      res.cookie('token', token, getCookieOptions());
+      return res.status(200).json({
+        success: true,
+        message: `Email verified successfully! Unique Role ID: ${targetUser.roleId}`,
+        token,
+        user: targetUser.toAuthJSON ? targetUser.toAuthJSON() : targetUser
       });
     }
+
+    if (!/^\d{6}$/.test(otpCode)) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_OTP_FORMAT',
+        error: 'Please enter a valid 6-digit numeric verification code.'
+      });
+    }
+
+    const requestedPurpose = normalizeOtpPurpose(purpose || otpPurpose || 'signup_verification');
+    let activeOtp = await MongoDb.otps.findLatestActive(cleanEmail, requestedPurpose);
+    if (!activeOtp && requestedPurpose === 'signup_verification') {
+      activeOtp = await MongoDb.otps.findLatestActive(cleanEmail, 'email_verification');
+    } else if (!activeOtp && requestedPurpose === 'email_verification') {
+      activeOtp = await MongoDb.otps.findLatestActive(cleanEmail, 'signup_verification');
+    }
+
+    if (!activeOtp) {
+      const latestOtp = await MongoDb.otps.findLatest(cleanEmail, requestedPurpose);
+      if (latestOtp?.invalidatedReason === 'MAX_ATTEMPTS_EXCEEDED') {
+        return res.status(400).json({
+          success: false,
+          code: 'MAX_ATTEMPTS_EXCEEDED',
+          attemptsRemaining: 0,
+          error: 'Too many verification attempts. This code has been invalidated — please request a new code.'
+        });
+      }
+      if (latestOtp?.invalidatedReason === 'VERIFIED' || latestOtp?.used) {
+        return res.status(400).json({
+          success: false,
+          code: 'OTP_ALREADY_USED',
+          error: 'This verification code has already been used or invalidated. Please request a new code.'
+        });
+      }
+      return res.status(400).json({
+        success: false,
+        code: 'NO_OTP_RECORD',
+        error: 'No active verification code found. Please request a new 6-digit code.'
+      });
+    }
+
+    const otpResult = await verifyOTPEntry(activeOtp, otpCode, activeOtp.purpose || requestedPurpose);
+    if (!otpResult.valid) {
+      if (['INVALID_CODE', 'INVALID_FORMAT'].includes(otpResult.reason)) {
+        await MongoDb.otps.recordFailedAttempt(activeOtp._id || activeOtp.id);
+      } else if (otpResult.reason === 'EXPIRED' || otpResult.reason === 'MAX_ATTEMPTS_EXCEEDED') {
+        await MongoDb.otps.invalidatePending(cleanEmail, activeOtp.purpose, otpResult.reason);
+      }
+
+      await recordAuditLog({
+        actorId: targetUser._id || targetUser.id,
+        actorRole: targetUser.role,
+        action: 'OTP_VERIFY_FAILED',
+        targetType: 'User',
+        targetId: targetUser._id || targetUser.id,
+        details: {
+          purpose: activeOtp.purpose,
+          reason: otpResult.reason
+        },
+        req
+      });
+
+      return res.status(400).json({
+        success: false,
+        code: otpResult.reason,
+        attemptsRemaining: otpResult.attemptsRemaining,
+        error: otpResult.message,
+        message: otpResult.message
+      });
+    }
+
+    // Consume OTP atomically to prevent race-condition replay attacks
+    const consumedOtp = await MongoDb.otps.markUsedAtomic(
+      activeOtp._id || activeOtp.id,
+      'VERIFIED',
+      activeOtp.maxAttempts || OTP_MAX_ATTEMPTS
+    );
+    if (!consumedOtp) {
+      return res.status(400).json({
+        success: false,
+        code: 'OTP_ALREADY_USED',
+        error: 'This verification code has already been used or expired. Please request a new code.'
+      });
+    }
+
+    await MongoDb.otps.invalidatePending(cleanEmail, activeOtp.purpose, 'VERIFIED').catch(() => {});
 
     targetUser.emailVerified = true;
     targetUser.verified = true;
     targetUser.otpDetails = null;
+    targetUser.failedLoginAttempts = 0;
+    targetUser.lockUntil = null;
 
     if (!targetUser.roleId) {
       targetUser.roleId = generateRoleId(targetUser.role);
     }
 
-    if (targetUser.role === 'PATIENT') {
-      targetUser.accountStatus = 'ACTIVE';
-    } else if (targetUser.role === 'DOCTOR') {
-      // Preserve existing verification status; never auto-approve unverified doctors on OTP verify
-      if (targetUser.doctorVerification?.status === 'APPROVED') {
-        targetUser.accountStatus = 'VERIFIED';
-      } else {
-        targetUser.accountStatus = 'PENDING_VERIFICATION';
-      }
+    const activeRoleUpper = String(targetUser.role || 'PATIENT').toUpperCase();
+    if (activeRoleUpper === 'DOCTOR') {
+      const approved = targetUser.doctorVerification?.status === 'APPROVED';
+      targetUser.accountStatus = approved ? 'VERIFIED' : 'PENDING_VERIFICATION';
     } else {
       targetUser.accountStatus = 'ACTIVE';
+      if (!targetUser.roleStatuses || typeof targetUser.roleStatuses !== 'object') {
+        targetUser.roleStatuses = {};
+      }
+      targetUser.roleStatuses[activeRoleUpper] = 'ACTIVE';
     }
 
     await targetUser.save();
+
+    const sessionId = await recordLoginSession(targetUser, req);
+
+    await recordAuditLog({
+      actorId: targetUser._id || targetUser.id,
+      actorRole: targetUser.role,
+      action: `${targetUser.role}_OTP_VERIFIED`,
+      targetType: 'User',
+      targetId: targetUser._id || targetUser.id,
+      details: { purpose: activeOtp.purpose },
+      req
+    });
 
     const token = generateToken(
       targetUser._id || targetUser.id,
       targetUser.email,
       targetUser.role,
       targetUser.name,
-      targetUser.roleId
+      targetUser.roleId,
+      sessionId
     );
 
     res.cookie('token', token, getCookieOptions());
@@ -604,13 +989,15 @@ const verifyOTP = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: `Email verified successfully! Unique Role ID: ${targetUser.roleId}`,
+      otpPurpose: activeOtp.purpose,
+      message: `Email verified successfully! Welcome to Jivexa Health OS.`,
       token,
+      sessionId,
       user: userAuthData
     });
   } catch (error) {
-    console.error('[Verify OTP Error]:', error);
-    return res.status(500).json({ success: false, error: error.message || 'Server error verifying OTP' });
+    console.error('[Verify OTP Error]:', error?.message || error);
+    return res.status(500).json({ success: false, error: 'Server error verifying OTP' });
   }
 };
 
@@ -797,23 +1184,101 @@ const loginUser = async (req, res) => {
       });
     }
 
-    // Password matches! Reset failed attempts
+    // Password matches! Enforce Email OTP gates before granting session when OTP is active
     user.failedLoginAttempts = 0;
     user.lockUntil = null;
-    user.emailVerified = true;
-    user.verified = true;
 
-    if (user.accountStatus === 'PENDING_EMAIL_VERIFICATION') {
-      if (user.role === 'PATIENT') {
-        user.accountStatus = 'ACTIVE';
-      } else if (user.role === 'DOCTOR') {
-        user.accountStatus = user.doctorVerification?.status === 'APPROVED' ? 'VERIFIED' : 'PENDING_VERIFICATION';
-      } else if (user.role === 'AMBULANCE_PARTNER') {
-        user.accountStatus = user.vehicleDetails?.vehicleNumber ? 'VERIFIED' : 'PENDING_DOCUMENT_REVIEW';
-      } else if (user.role === 'PHARMACY') {
-        user.accountStatus = user.licenseDetails?.drugLicenseNumber ? 'VERIFIED' : 'PENDING_DOCUMENT_REVIEW';
-      } else {
-        user.accountStatus = 'ACTIVE';
+    if (isOtpEnabled() && (!user.emailVerified || user.accountStatus === 'PENDING_EMAIL_VERIFICATION')) {
+      const otpDispatch = await issueAndSendEmailOtp({
+        user,
+        email: cleanEmail,
+        purpose: 'signup_verification',
+        req,
+        enforceCooldown: true
+      });
+
+      if (!otpDispatch.success && otpDispatch.code !== 'OTP_COOLDOWN_ACTIVE') {
+        return res.status(otpDispatch.status || 503).json({
+          success: false,
+          code: otpDispatch.code || 'EMAIL_DELIVERY_FAILED',
+          error: otpDispatch.error || 'Unable to dispatch verification code email.'
+        });
+      }
+
+      return res.status(403).json({
+        success: false,
+        code: 'EMAIL_VERIFICATION_REQUIRED',
+        requireOtp: true,
+        requireEmailConfirmation: true,
+        otpPurpose: 'signup_verification',
+        email: cleanEmail,
+        maskedEmail: maskEmail(cleanEmail),
+        expiresInSeconds: otpDispatch.expiresInSeconds || OTP_EXPIRATION_MINUTES * 60,
+        cooldownSeconds: otpDispatch.retryAfterSeconds || otpDispatch.cooldownSeconds || OTP_RESEND_COOLDOWN_SECONDS,
+        retryAfterSeconds: otpDispatch.retryAfterSeconds || 0,
+        error:
+          otpDispatch.code === 'OTP_COOLDOWN_ACTIVE'
+            ? `Email verification required. Enter the code recently sent to ${maskEmail(cleanEmail)} or wait ${otpDispatch.retryAfterSeconds}s to resend.`
+            : `Email verification required. We sent a 6-digit verification code to ${maskEmail(cleanEmail)}.`,
+        message:
+          otpDispatch.code === 'OTP_COOLDOWN_ACTIVE'
+            ? `Email verification required. Enter the code recently sent to ${maskEmail(cleanEmail)} or wait ${otpDispatch.retryAfterSeconds}s to resend.`
+            : `Email verification required. We sent a 6-digit verification code to ${maskEmail(cleanEmail)}.`
+      });
+    }
+
+    if (isOtpEnabled() && user.twoFactorEnabled === true) {
+      await user.save();
+      const otpDispatch = await issueAndSendEmailOtp({
+        user,
+        email: cleanEmail,
+        purpose: 'login_2fa',
+        req,
+        enforceCooldown: true
+      });
+
+      if (!otpDispatch.success && otpDispatch.code !== 'OTP_COOLDOWN_ACTIVE') {
+        return res.status(otpDispatch.status || 503).json({
+          success: false,
+          code: otpDispatch.code || 'EMAIL_DELIVERY_FAILED',
+          error: otpDispatch.error || 'Unable to dispatch two-factor verification code.'
+        });
+      }
+
+      return res.status(202).json({
+        success: false,
+        code: 'TWO_FACTOR_REQUIRED',
+        requireOtp: true,
+        requireEmailConfirmation: true,
+        otpPurpose: 'login_2fa',
+        email: cleanEmail,
+        maskedEmail: maskEmail(cleanEmail),
+        expiresInSeconds: otpDispatch.expiresInSeconds || OTP_EXPIRATION_MINUTES * 60,
+        cooldownSeconds: otpDispatch.retryAfterSeconds || otpDispatch.cooldownSeconds || OTP_RESEND_COOLDOWN_SECONDS,
+        retryAfterSeconds: otpDispatch.retryAfterSeconds || 0,
+        message:
+          otpDispatch.code === 'OTP_COOLDOWN_ACTIVE'
+            ? `Two-factor verification required. Enter the code sent to ${maskEmail(cleanEmail)} or wait ${otpDispatch.retryAfterSeconds}s to resend.`
+            : `Two-factor verification code sent to ${maskEmail(cleanEmail)}. Valid for ${OTP_EXPIRATION_MINUTES} minutes.`
+      });
+    }
+
+    if (!isOtpEnabled()) {
+      user.emailVerified = true;
+      user.verified = true;
+
+      if (user.accountStatus === 'PENDING_EMAIL_VERIFICATION') {
+        if (user.role === 'PATIENT') {
+          user.accountStatus = 'ACTIVE';
+        } else if (user.role === 'DOCTOR') {
+          user.accountStatus = user.doctorVerification?.status === 'APPROVED' ? 'VERIFIED' : 'PENDING_VERIFICATION';
+        } else if (user.role === 'AMBULANCE_PARTNER') {
+          user.accountStatus = user.vehicleDetails?.vehicleNumber ? 'VERIFIED' : 'PENDING_DOCUMENT_REVIEW';
+        } else if (user.role === 'PHARMACY') {
+          user.accountStatus = user.licenseDetails?.drugLicenseNumber ? 'VERIFIED' : 'PENDING_DOCUMENT_REVIEW';
+        } else {
+          user.accountStatus = 'ACTIVE';
+        }
       }
     }
 
@@ -1148,6 +1613,7 @@ const updateProfile = async (req, res) => {
       allergies,
       conditions,
       emergencyContact,
+      twoFactorEnabled,
       notificationPreferences,
       privacySettings
     } = validationResult.data;
@@ -1189,6 +1655,7 @@ const updateProfile = async (req, res) => {
     if (dob !== undefined) user.dob = dob;
     if (gender !== undefined) user.gender = gender;
     if (address !== undefined) user.address = address;
+    if (typeof twoFactorEnabled === 'boolean') user.twoFactorEnabled = twoFactorEnabled;
 
     if (notificationPreferences) {
       user.notificationPreferences = {
@@ -1718,7 +2185,7 @@ const forgotPassword = async (req, res) => {
       user.resetPasswordExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
       await user.save();
 
-      await resendVerificationEmail(cleanEmail, rawToken, user.name).catch(() => {});
+      await sendPasswordResetEmail({ email: cleanEmail, name: user.name, resetToken: rawToken }).catch(() => {});
       await recordAuditLog({
         actorId: user._id || user.id,
         actorRole: user.role,

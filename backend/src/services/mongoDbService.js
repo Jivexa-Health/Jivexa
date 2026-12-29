@@ -23,6 +23,7 @@ const SupportTicket = require('../models/SupportTicket');
 const PlatformNotification = require('../models/PlatformNotification');
 const SystemSetting = require('../models/SystemSetting');
 const AiDailyUsage = require('../models/AiDailyUsage');
+const EmailOtp = require('../models/EmailOtp');
 const {
   connectDB,
   disconnectDB,
@@ -49,7 +50,8 @@ const localStore = {
   auditLogs: [],
   supportTickets: [],
   platformNotifications: [],
-  systemSettings: []
+  systemSettings: [],
+  otps: []
 };
 
 const isStrictProductionPersistence = () => process.env.NODE_ENV === 'production';
@@ -112,6 +114,15 @@ const matchesFilter = (doc, filter = {}) => {
       }
       if (val.$ne !== undefined) {
         if (String(docVal) === String(val.$ne)) return false;
+      }
+      if (val.$gt !== undefined || val.$gte !== undefined || val.$lt !== undefined || val.$lte !== undefined) {
+        const toComparable = (v) => (v instanceof Date ? v.getTime() : typeof v === 'string' && !Number.isNaN(Date.parse(v)) && Number.isNaN(Number(v)) ? Date.parse(v) : Number(v));
+        const lhs = toComparable(docVal);
+        if (Number.isNaN(lhs)) return false;
+        if (val.$gt !== undefined && !(lhs > toComparable(val.$gt))) return false;
+        if (val.$gte !== undefined && !(lhs >= toComparable(val.$gte))) return false;
+        if (val.$lt !== undefined && !(lhs < toComparable(val.$lt))) return false;
+        if (val.$lte !== undefined && !(lhs <= toComparable(val.$lte))) return false;
       }
       continue;
     }
@@ -206,6 +217,7 @@ const attachUserMethods = (user) => {
       address: this.address || '',
       emailVerified: Boolean(this.emailVerified),
       verified: Boolean(this.verified),
+      twoFactorEnabled: Boolean(this.twoFactorEnabled),
       accountStatus: this.accountStatus || 'ACTIVE',
       isActive: this.isActive !== false && this.accountStatus !== 'SUSPENDED',
       ...(isAdmin ? {
@@ -1709,6 +1721,225 @@ const MongoDb = {
         } catch (err) {}
       }
       return [];
+    }
+  },
+
+  // --- EMAIL OTP VERIFICATION STORE (HASHED, SINGLE-USE, TTL) ---
+  otps: {
+    async create(data) {
+      const cleanEmail = normalizeEmailValue(data.email);
+      const docPayload = {
+        ...data,
+        _id: String(data._id || new mongoose.Types.ObjectId()),
+        email: cleanEmail,
+        purpose: String(data.purpose || 'signup_verification').toLowerCase(),
+        attempts: Number(data.attempts || 0),
+        maxAttempts: Number(data.maxAttempts || 5),
+        used: Boolean(data.used)
+      };
+
+      if (isDatabaseConnected()) {
+        try {
+          return await EmailOtp.create(docPayload);
+        } catch (err) {
+          if (isStrictProductionPersistence() || !isConnectivityError(err)) throw err;
+        }
+      }
+
+      if (isStrictProductionPersistence()) {
+        throw createProductionDatabaseError('otps.create');
+      }
+
+      const copy = {
+        ...docPayload,
+        id: docPayload._id,
+        createdAt: new Date(),
+        updatedAt: new Date()
+      };
+      localStore.otps.push(copy);
+      if (localStore.otps.length > 500) {
+        localStore.otps = localStore.otps.slice(-500);
+      }
+      persistLocalStore();
+      return copy;
+    },
+
+    async findLatest(email, purpose) {
+      const cleanEmail = normalizeEmailValue(email);
+      const cleanPurpose = purpose ? String(purpose).toLowerCase() : null;
+      const filter = cleanPurpose ? { email: cleanEmail, purpose: cleanPurpose } : { email: cleanEmail };
+
+      if (isDatabaseConnected()) {
+        try {
+          return await EmailOtp.findOne(filter).sort({ createdAt: -1 });
+        } catch (err) {
+          if (isStrictProductionPersistence() || !isConnectivityError(err)) throw err;
+        }
+      }
+
+      if (isStrictProductionPersistence()) {
+        throw createProductionDatabaseError('otps.findLatest');
+      }
+
+      const matches = localStore.otps.filter((o) => matchesFilter(o, filter));
+      return matches.length > 0 ? { ...matches[matches.length - 1] } : null;
+    },
+
+    async findLatestActive(email, purpose) {
+      const cleanEmail = normalizeEmailValue(email);
+      const cleanPurpose = purpose ? String(purpose).toLowerCase() : null;
+      const filter = cleanPurpose
+        ? { email: cleanEmail, purpose: cleanPurpose, used: false }
+        : { email: cleanEmail, used: false };
+
+      if (isDatabaseConnected()) {
+        try {
+          return await EmailOtp.findOne(filter).sort({ createdAt: -1 });
+        } catch (err) {
+          if (isStrictProductionPersistence() || !isConnectivityError(err)) throw err;
+        }
+      }
+
+      if (isStrictProductionPersistence()) {
+        throw createProductionDatabaseError('otps.findLatestActive');
+      }
+
+      const matches = localStore.otps.filter((o) => matchesFilter(o, filter));
+      return matches.length > 0 ? { ...matches[matches.length - 1] } : null;
+    },
+
+    async invalidatePending(email, purpose = null, reason = 'SUPERSEDED') {
+      const cleanEmail = normalizeEmailValue(email);
+      const filter = purpose
+        ? { email: cleanEmail, purpose: String(purpose).toLowerCase(), used: false }
+        : { email: cleanEmail, used: false };
+      const now = new Date();
+
+      if (isDatabaseConnected()) {
+        try {
+          const res = await EmailOtp.updateMany(filter, {
+            $set: { used: true, invalidatedAt: now, invalidatedReason: reason }
+          });
+          return res.modifiedCount || 0;
+        } catch (err) {
+          if (isStrictProductionPersistence() || !isConnectivityError(err)) throw err;
+        }
+      }
+
+      if (isStrictProductionPersistence()) {
+        throw createProductionDatabaseError('otps.invalidatePending');
+      }
+
+      let count = 0;
+      localStore.otps = localStore.otps.map((o) => {
+        if (matchesFilter(o, filter)) {
+          count += 1;
+          return { ...o, used: true, invalidatedAt: now, invalidatedReason: reason, updatedAt: now };
+        }
+        return o;
+      });
+      if (count > 0) persistLocalStore();
+      return count;
+    },
+
+    async markUsedAtomic(otpId, reason = 'VERIFIED', maxAttempts = 5) {
+      const now = new Date();
+      const cap = Number(maxAttempts) || 5;
+      if (isDatabaseConnected()) {
+        try {
+          return await EmailOtp.findOneAndUpdate(
+            { _id: String(otpId), used: false, expiresAt: { $gt: now }, attempts: { $lt: cap } },
+            { $set: { used: true, usedAt: now, invalidatedAt: now, invalidatedReason: reason } },
+            { new: true }
+          );
+        } catch (err) {
+          if (isStrictProductionPersistence() || !isConnectivityError(err)) throw err;
+        }
+      }
+
+      if (isStrictProductionPersistence()) {
+        throw createProductionDatabaseError('otps.markUsedAtomic');
+      }
+
+      const idx = localStore.otps.findIndex(
+        (o) =>
+          String(o._id || o.id) === String(otpId) &&
+          o.used === false &&
+          (o.attempts || 0) < (o.maxAttempts || cap) &&
+          new Date(o.expiresAt).getTime() > now.getTime()
+      );
+      if (idx === -1) return null;
+      const updated = {
+        ...localStore.otps[idx],
+        used: true,
+        usedAt: now,
+        invalidatedAt: now,
+        invalidatedReason: reason,
+        updatedAt: now
+      };
+      localStore.otps[idx] = updated;
+      persistLocalStore();
+      return updated;
+    },
+
+    async recordFailedAttempt(otpId) {
+      const now = new Date();
+      if (isDatabaseConnected()) {
+        try {
+          const updated = await EmailOtp.findOneAndUpdate(
+            { _id: String(otpId), used: false },
+            { $inc: { attempts: 1 } },
+            { new: true }
+          );
+          if (!updated) return null;
+          if ((updated.attempts || 0) >= (updated.maxAttempts || 5)) {
+            return await EmailOtp.findOneAndUpdate(
+              { _id: String(otpId), used: false },
+              { $set: { used: true, invalidatedAt: now, invalidatedReason: 'MAX_ATTEMPTS_EXCEEDED' } },
+              { new: true }
+            );
+          }
+          return updated;
+        } catch (err) {
+          if (isStrictProductionPersistence() || !isConnectivityError(err)) throw err;
+        }
+      }
+
+      if (isStrictProductionPersistence()) {
+        throw createProductionDatabaseError('otps.recordFailedAttempt');
+      }
+
+      const idx = localStore.otps.findIndex((o) => String(o._id || o.id) === String(otpId) && o.used === false);
+      if (idx === -1) return null;
+      const current = localStore.otps[idx];
+      const nextAttempts = (current.attempts || 0) + 1;
+      const maxAttempts = current.maxAttempts || 5;
+      const updated = {
+        ...current,
+        attempts: nextAttempts,
+        ...(nextAttempts >= maxAttempts ? { used: true, invalidatedAt: now, invalidatedReason: 'MAX_ATTEMPTS_EXCEEDED' } : {}),
+        updatedAt: now
+      };
+      localStore.otps[idx] = updated;
+      persistLocalStore();
+      return updated;
+    },
+
+    async deleteMany(filter = {}) {
+      if (isDatabaseConnected()) {
+        try {
+          await EmailOtp.deleteMany(filter);
+          return true;
+        } catch (err) {
+          if (isStrictProductionPersistence() || !isConnectivityError(err)) throw err;
+        }
+      }
+      if (isStrictProductionPersistence()) {
+        throw createProductionDatabaseError('otps.deleteMany');
+      }
+      localStore.otps = localStore.otps.filter((o) => !matchesFilter(o, filter));
+      persistLocalStore();
+      return true;
     }
   }
 };

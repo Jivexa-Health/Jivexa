@@ -39,6 +39,7 @@ export interface User {
   healthId?: string;
   verified: boolean;
   emailVerified?: boolean;
+  twoFactorEnabled?: boolean;
   accountStatus?: string;
   onboarded: boolean;
   phone?: string;
@@ -76,8 +77,14 @@ export interface User {
 export interface AuthActionResult {
   success: boolean;
   error?: string;
+  code?: string;
   requireOtp?: boolean;
   requireEmailConfirmation?: boolean;
+  otpPurpose?: string;
+  expiresInSeconds?: number;
+  cooldownSeconds?: number;
+  retryAfterSeconds?: number;
+  attemptsRemaining?: number;
   email?: string;
   maskedEmail?: string;
   role?: UserRole;
@@ -95,8 +102,8 @@ interface AuthContextType {
   login: (email: string, password: string, role?: UserRole) => Promise<AuthActionResult>;
   adminLogin: (email: string, password: string) => Promise<AuthActionResult>;
   signup: (email: string, name: string, role: UserRole, password?: string, extraFields?: Record<string, any>) => Promise<AuthActionResult>;
-  verifyEmail: (code: string, email?: string) => Promise<AuthActionResult>;
-  sendOTP: (email?: string) => Promise<AuthActionResult>;
+  verifyEmail: (code: string, email?: string, purpose?: string) => Promise<AuthActionResult>;
+  sendOTP: (email?: string, purpose?: string) => Promise<AuthActionResult>;
   resendVerificationEmail: (email?: string) => Promise<AuthActionResult>;
   submitRoleVerification: (payload: Record<string, any>) => Promise<AuthActionResult>;
   applyForRole: (payload: Record<string, any>) => Promise<AuthActionResult>;
@@ -124,6 +131,7 @@ const mapNodeUserToUser = (nodeUser: any): User => ({
   healthId: nodeUser.healthId || nodeUser.health_id,
   verified: Boolean(nodeUser.emailVerified || nodeUser.verified),
   emailVerified: Boolean(nodeUser.emailVerified),
+  twoFactorEnabled: Boolean(nodeUser.twoFactorEnabled),
   accountStatus: nodeUser.accountStatus || 'ACTIVE',
   onboarded: nodeUser.onboarded !== undefined ? Boolean(nodeUser.onboarded) : true,
   phone: nodeUser.phone || '',
@@ -342,9 +350,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsLoading(false);
         return {
           success: false,
+          code: nodeRes.code,
           error: nodeRes.error || 'Invalid credentials or login failed.',
+          message: nodeRes.message,
           requireEmailConfirmation: nodeRes.requireEmailConfirmation || nodeRes.requireOtp,
           requireOtp: nodeRes.requireOtp,
+          otpPurpose: nodeRes.otpPurpose,
+          expiresInSeconds: nodeRes.expiresInSeconds,
+          cooldownSeconds: nodeRes.cooldownSeconds,
+          retryAfterSeconds: nodeRes.retryAfterSeconds,
           email: nodeRes.email || sanitizedEmail,
           maskedEmail: nodeRes.maskedEmail
         };
@@ -421,6 +435,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const nodeRes = await nodeAuthSignup(sanitizedName, sanitizedEmail, sanitizedPassword, role, extraFields);
       if (nodeRes.success) {
+        if (nodeRes.requireOtp || nodeRes.requireEmailConfirmation || !nodeRes.token) {
+          setIsLoading(false);
+          return {
+            success: true,
+            role,
+            requireEmailConfirmation: true,
+            requireOtp: true,
+            otpPurpose: nodeRes.otpPurpose || 'signup_verification',
+            expiresInSeconds: nodeRes.expiresInSeconds,
+            cooldownSeconds: nodeRes.cooldownSeconds,
+            retryAfterSeconds: nodeRes.retryAfterSeconds,
+            email: nodeRes.email || sanitizedEmail,
+            maskedEmail: nodeRes.maskedEmail,
+            message: nodeRes.message
+          };
+        }
+
         if (nodeRes.user) {
           const userProfile = mapNodeUserToUser(nodeRes.user);
           setUser(userProfile);
@@ -447,9 +478,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsLoading(false);
         return {
           success: false,
+          code: nodeRes.code,
           error: nodeRes.error || 'Registration failed.',
-          requireEmailConfirmation: false,
-          requireOtp: false
+          requireEmailConfirmation: Boolean(nodeRes.requireEmailConfirmation || nodeRes.requireOtp),
+          requireOtp: Boolean(nodeRes.requireOtp),
+          otpPurpose: nodeRes.otpPurpose,
+          expiresInSeconds: nodeRes.expiresInSeconds,
+          cooldownSeconds: nodeRes.cooldownSeconds,
+          retryAfterSeconds: nodeRes.retryAfterSeconds,
+          email: nodeRes.email || sanitizedEmail,
+          maskedEmail: nodeRes.maskedEmail
         };
       }
     } catch (e: any) {
@@ -461,20 +499,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const verifyEmail = async (code: string, emailTarget?: string): Promise<AuthActionResult> => {
+  const verifyEmail = async (
+    code: string,
+    emailTarget?: string,
+    purpose: string = 'signup_verification'
+  ): Promise<AuthActionResult> => {
     setIsLoading(true);
     try {
       const targetEmail = emailTarget || user?.email || '';
-      const nodeRes = await nodeAuthVerifyOTP(targetEmail, code);
+      const nodeRes = await nodeAuthVerifyOTP(targetEmail, code, purpose);
       if (nodeRes.success && nodeRes.user) {
         const userProfile = mapNodeUserToUser(nodeRes.user);
         setUser(userProfile);
         localStorage.setItem('jivexa_session_user', JSON.stringify(userProfile));
         setIsLoading(false);
-        return { success: true, role: userProfile.role, message: nodeRes.message };
+        return {
+          success: true,
+          role: userProfile.role,
+          otpPurpose: nodeRes.otpPurpose || purpose,
+          message: nodeRes.message
+        };
       } else {
         setIsLoading(false);
-        return { success: false, error: nodeRes.error || 'Invalid 6-digit OTP code.' };
+        return {
+          success: false,
+          code: nodeRes.code,
+          attemptsRemaining: nodeRes.attemptsRemaining,
+          error: nodeRes.error || 'Invalid 6-digit OTP code.'
+        };
       }
     } catch (e: any) {
       setIsLoading(false);
@@ -482,17 +534,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const sendOTP = async (emailTarget?: string): Promise<AuthActionResult> => {
+  const sendOTP = async (emailTarget?: string, purpose: string = 'signup_verification'): Promise<AuthActionResult> => {
     const targetEmail = emailTarget || user?.email || '';
     if (!targetEmail || !targetEmail.includes('@') || !targetEmail.includes('.')) {
       return { success: false, error: 'Please enter a valid, complete email address (e.g. user@domain.com)' };
     }
     try {
-      const nodeRes = await nodeAuthSendOTP(targetEmail);
+      const nodeRes = await nodeAuthSendOTP(targetEmail, purpose);
       if (nodeRes.success) {
-        return { success: true, message: nodeRes.message, maskedEmail: nodeRes.maskedEmail, previewUrl: nodeRes.previewUrl };
+        return {
+          success: true,
+          message: nodeRes.message,
+          otpPurpose: nodeRes.otpPurpose || purpose,
+          email: nodeRes.email || targetEmail,
+          maskedEmail: nodeRes.maskedEmail,
+          expiresInSeconds: nodeRes.expiresInSeconds,
+          cooldownSeconds: nodeRes.cooldownSeconds,
+          previewUrl: nodeRes.previewUrl
+        };
       } else {
-        return { success: false, error: nodeRes.error || 'Failed to dispatch OTP email.' };
+        return {
+          success: false,
+          code: nodeRes.code,
+          retryAfterSeconds: nodeRes.retryAfterSeconds,
+          cooldownSeconds: nodeRes.cooldownSeconds,
+          maskedEmail: nodeRes.maskedEmail,
+          error: nodeRes.error || 'Failed to dispatch OTP email.'
+        };
       }
     } catch (e: any) {
       return { success: false, error: 'Could not send OTP email. Please try again.' };

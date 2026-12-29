@@ -5,6 +5,7 @@ import { Card } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { Button } from '../../components/ui/Button';
+import { OtpVerificationPanel } from '../../components/auth/OtpVerificationPanel';
 import { BrandLogo } from '../../components/common/BrandLogo';
 import { RoleIllustrationGraphic } from '../../components/common/RoleIllustrations';
 import {
@@ -331,15 +332,25 @@ const SPECIALIZATIONS = [
 
 // --- UNIFIED LOGIN VIEW (PATIENT & DOCTOR) ---
 export const Login: React.FC = () => {
-  const { isAuthenticated, role, login } = useAuth();
+  const { isAuthenticated, role, login, sendOTP } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
+  const [loginMode, setLoginMode] = useState<'password' | 'otp'>('password');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [emailError, setEmailError] = useState('');
   const [passwordError, setPasswordError] = useState('');
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [pendingOtp, setPendingOtp] = useState<{
+    email: string;
+    maskedEmail?: string;
+    purpose: string;
+    message?: string;
+    cooldownSeconds: number;
+    expiresInSeconds: number;
+  } | null>(null);
 
   const routeForRole = (userRole: UserRole) => {
     const dashboardRoutes: Record<UserRole, string> = {
@@ -357,6 +368,43 @@ export const Login: React.FC = () => {
       navigate(routeForRole(role), { replace: true });
     }
   }, [isAuthenticated, role, navigate]);
+
+  const handleOtpModeSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedEmail = email.trim();
+    setEmailError('');
+    setPasswordError('');
+    setError('');
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!trimmedEmail || !emailRegex.test(trimmedEmail)) {
+      setEmailError('Please enter a valid email address (e.g. user@domain.com).');
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const res = await sendOTP(trimmedEmail, 'login_otp');
+      if (res.success || res.code === 'OTP_COOLDOWN_ACTIVE') {
+        setPendingOtp({
+          email: res.email || trimmedEmail,
+          maskedEmail: res.maskedEmail,
+          purpose: res.otpPurpose || 'login_otp',
+          message: res.success
+            ? res.message
+            : `A verification code was recently sent to ${res.maskedEmail || trimmedEmail}. Enter it or wait ${res.retryAfterSeconds || 60}s to resend.`,
+          cooldownSeconds: res.retryAfterSeconds || res.cooldownSeconds || 60,
+          expiresInSeconds: res.expiresInSeconds || 300
+        });
+      } else {
+        setError(res.error || 'Could not send login OTP code.');
+      }
+    } catch {
+      setError('An unexpected error occurred requesting OTP.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -395,6 +443,15 @@ export const Login: React.FC = () => {
       const res = await login(trimmedEmail, trimmedPassword);
       if (res.success && res.role) {
         navigate(routeForRole(res.role), { replace: true });
+      } else if (res.requireOtp || res.requireEmailConfirmation) {
+        setPendingOtp({
+          email: res.email || trimmedEmail,
+          maskedEmail: res.maskedEmail,
+          purpose: res.otpPurpose || 'signup_verification',
+          message: res.message || res.error,
+          cooldownSeconds: res.retryAfterSeconds || res.cooldownSeconds || 60,
+          expiresInSeconds: res.expiresInSeconds || 300
+        });
       } else {
         const errMsg = res.error || 'Login failed. Please check your credentials.';
         if (errMsg.toLowerCase().includes('password')) {
@@ -409,6 +466,8 @@ export const Login: React.FC = () => {
       setIsLoading(false);
     }
   };
+
+  const verifiedBanner = new URLSearchParams(location.search).get('verified') === 'true';
 
   return (
     <div
@@ -441,17 +500,36 @@ export const Login: React.FC = () => {
                   <BrandLogo size="md" />
                 </div>
                 <h2 style={{ fontSize: '1.4rem', fontWeight: 900, color: 'var(--text-main)', letterSpacing: '-0.02em', margin: 0 }}>
-                  Sign In to JIVEXA Health
+                  {pendingOtp ? 'Verify Sign-In Code' : 'Sign In to JIVEXA Health'}
                 </h2>
                 <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-                  Enter your Patient or Doctor credentials to access your dashboard.
+                  {pendingOtp
+                    ? 'Complete email OTP verification to access your dashboard.'
+                    : 'Enter your Patient or Doctor credentials or sign in with Email OTP.'}
                 </span>
               </div>
             }
             className="mobile-p-16 gold-hairline-top"
             style={{ width: '100%', borderRadius: '20px', boxShadow: 'var(--shadow-xl)', padding: '32px' }}
           >
-            {error && (
+            {verifiedBanner && !pendingOtp && (
+              <div
+                style={{
+                  backgroundColor: '#ecfdf5',
+                  border: '1px solid #a7f3d0',
+                  padding: '10px 14px',
+                  borderRadius: '12px',
+                  color: '#065f46',
+                  fontSize: '0.84rem',
+                  fontWeight: 600,
+                  marginBottom: '16px'
+                }}
+              >
+                Your email verification status has been updated. Sign in to continue.
+              </div>
+            )}
+
+            {error && !pendingOtp && (
               <div
                 style={{
                   backgroundColor: 'var(--error-light)',
@@ -472,54 +550,168 @@ export const Login: React.FC = () => {
               </div>
             )}
 
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-              <Input
-                label="Email Address *"
-                type="text"
-                placeholder="name@domain.com"
-                icon={<Mail size={16} />}
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  if (emailError) setEmailError('');
-                  if (error) setError('');
+            {pendingOtp ? (
+              <OtpVerificationPanel
+                email={pendingOtp.email}
+                maskedEmail={pendingOtp.maskedEmail}
+                purpose={pendingOtp.purpose}
+                initialMessage={pendingOtp.message}
+                initialCooldownSeconds={pendingOtp.cooldownSeconds}
+                initialExpiresInSeconds={pendingOtp.expiresInSeconds}
+                onVerified={(res) => {
+                  const target = routeForRole(res.role || 'PATIENT');
+                  navigate(target, { replace: true });
                 }}
-                error={emailError}
-                required
-              />
-
-              <Input
-                label="Password *"
-                type="password"
-                placeholder="••••••••"
-                icon={<Lock size={16} />}
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  if (passwordError) setPasswordError('');
-                  if (error) setError('');
+                onBack={() => {
+                  setPendingOtp(null);
+                  setError('');
                 }}
-                error={passwordError}
-                required
+                backLabel="Back to Sign In"
               />
+            ) : (
+              <>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '1fr 1fr',
+                    gap: '6px',
+                    padding: '4px',
+                    backgroundColor: 'var(--surface-raised)',
+                    borderRadius: '12px',
+                    border: '1px solid var(--border)',
+                    marginBottom: '18px'
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLoginMode('password');
+                      setError('');
+                      setEmailError('');
+                      setPasswordError('');
+                    }}
+                    style={{
+                      padding: '8px 12px',
+                      borderRadius: '9px',
+                      border: 'none',
+                      cursor: 'pointer',
+                      fontSize: '0.82rem',
+                      fontWeight: 700,
+                      backgroundColor: loginMode === 'password' ? 'var(--primary)' : 'transparent',
+                      color: loginMode === 'password' ? '#ffffff' : 'var(--text-muted)',
+                      transition: 'all 0.18s ease'
+                    }}
+                  >
+                    Password Sign In
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLoginMode('otp');
+                      setError('');
+                      setEmailError('');
+                      setPasswordError('');
+                    }}
+                    style={{
+                      padding: '8px 12px',
+                      borderRadius: '9px',
+                      border: 'none',
+                      cursor: 'pointer',
+                      fontSize: '0.82rem',
+                      fontWeight: 700,
+                      backgroundColor: loginMode === 'otp' ? 'var(--primary)' : 'transparent',
+                      color: loginMode === 'otp' ? '#ffffff' : 'var(--text-muted)',
+                      transition: 'all 0.18s ease'
+                    }}
+                  >
+                    Email OTP Sign In
+                  </button>
+                </div>
 
-              <div style={{ textAlign: 'right' }}>
-                <Link to="/forgot-password" style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--primary)' }}>
-                  Forgot password?
-                </Link>
-              </div>
+                {loginMode === 'password' ? (
+                  <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                    <Input
+                      label="Email Address *"
+                      type="text"
+                      placeholder="name@domain.com"
+                      icon={<Mail size={16} />}
+                      value={email}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        if (emailError) setEmailError('');
+                        if (error) setError('');
+                      }}
+                      error={emailError}
+                      required
+                    />
 
-              <Button type="submit" isLoading={isLoading} fullWidth style={{ height: '46px', fontSize: '0.98rem', fontWeight: 800 }}>
-                Sign In
-              </Button>
+                    <Input
+                      label="Password *"
+                      type="password"
+                      placeholder="••••••••"
+                      icon={<Lock size={16} />}
+                      value={password}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                        if (passwordError) setPasswordError('');
+                        if (error) setError('');
+                      }}
+                      error={passwordError}
+                      required
+                    />
 
-              <div style={{ textAlign: 'center', fontSize: '0.86rem', color: 'var(--text-muted)', marginTop: '6px' }}>
-                Don't have an account?{' '}
-                <Link to="/signup" style={{ fontWeight: 800, color: 'var(--primary)' }}>
-                  Create Account
-                </Link>
-              </div>
-            </form>
+                    <div style={{ textAlign: 'right' }}>
+                      <Link to="/forgot-password" style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--primary)' }}>
+                        Forgot password?
+                      </Link>
+                    </div>
+
+                    <Button type="submit" isLoading={isLoading} fullWidth style={{ height: '46px', fontSize: '0.98rem', fontWeight: 800 }}>
+                      Sign In
+                    </Button>
+
+                    <div style={{ textAlign: 'center', fontSize: '0.86rem', color: 'var(--text-muted)', marginTop: '6px' }}>
+                      Don't have an account?{' '}
+                      <Link to="/signup" style={{ fontWeight: 800, color: 'var(--primary)' }}>
+                        Create Account
+                      </Link>
+                    </div>
+                  </form>
+                ) : (
+                  <form onSubmit={handleOtpModeSend} style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                    <Input
+                      label="Registered Email Address *"
+                      type="email"
+                      placeholder="name@domain.com"
+                      icon={<Mail size={16} />}
+                      value={email}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        if (emailError) setEmailError('');
+                        if (error) setError('');
+                      }}
+                      error={emailError}
+                      required
+                    />
+
+                    <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.5 }}>
+                      We will send a secure one-time 6-digit verification code via Brevo valid for 5 minutes.
+                    </p>
+
+                    <Button type="submit" isLoading={isLoading} fullWidth style={{ height: '46px', fontSize: '0.98rem', fontWeight: 800 }}>
+                      Send 6-Digit Login OTP
+                    </Button>
+
+                    <div style={{ textAlign: 'center', fontSize: '0.86rem', color: 'var(--text-muted)', marginTop: '6px' }}>
+                      Don't have an account?{' '}
+                      <Link to="/signup" style={{ fontWeight: 800, color: 'var(--primary)' }}>
+                        Create Account
+                      </Link>
+                    </div>
+                  </form>
+                )}
+              </>
+            )}
           </Card>
         </div>
       </div>
@@ -563,6 +755,15 @@ export const Signup: React.FC = () => {
   const [confirmError, setConfirmError] = useState('');
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [pendingOtp, setPendingOtp] = useState<{
+    email: string;
+    maskedEmail?: string;
+    purpose: string;
+    role: UserRole;
+    message?: string;
+    cooldownSeconds: number;
+    expiresInSeconds: number;
+  } | null>(null);
 
   useEffect(() => {
     setRole(getInitialRole());
@@ -681,7 +882,17 @@ export const Signup: React.FC = () => {
           : undefined;
 
       const res = await signup(trimmedEmail, trimmedName, role, trimmedPassword, extraFields);
-      if (res.success && res.role) {
+      if (res.success && (res.requireOtp || res.requireEmailConfirmation)) {
+        setPendingOtp({
+          email: res.email || trimmedEmail,
+          maskedEmail: res.maskedEmail,
+          purpose: res.otpPurpose || 'signup_verification',
+          role: res.role || role,
+          message: res.message,
+          cooldownSeconds: res.retryAfterSeconds || res.cooldownSeconds || 60,
+          expiresInSeconds: res.expiresInSeconds || 300
+        });
+      } else if (res.success && res.role) {
         const targetRoute =
           res.role === 'DOCTOR'
             ? '/doctor/dashboard'
@@ -689,6 +900,16 @@ export const Signup: React.FC = () => {
               ? '/admin/dashboard'
               : '/patient/dashboard';
         navigate(targetRoute, { replace: true });
+      } else if (res.requireOtp || res.requireEmailConfirmation) {
+        setPendingOtp({
+          email: res.email || trimmedEmail,
+          maskedEmail: res.maskedEmail,
+          purpose: res.otpPurpose || 'signup_verification',
+          role,
+          message: res.message || res.error,
+          cooldownSeconds: res.retryAfterSeconds || res.cooldownSeconds || 60,
+          expiresInSeconds: res.expiresInSeconds || 300
+        });
       } else {
         const errMsg = res.error || 'Registration failed.';
         if (errMsg.toLowerCase().includes('password')) {
@@ -739,16 +960,44 @@ export const Signup: React.FC = () => {
                   <BrandLogo size="md" />
                 </div>
                 <h2 style={{ fontSize: '1.4rem', fontWeight: 900, color: 'var(--text-main)', letterSpacing: '-0.02em', margin: 0 }}>
-                  {role === 'DOCTOR' ? 'Create Doctor Account' : 'Create Patient Account'}
+                  {pendingOtp ? 'Verify Your Email Address' : role === 'DOCTOR' ? 'Create Doctor Account' : 'Create Patient Account'}
                 </h2>
                 <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-                  Select your account category below and enter your details to register.
+                  {pendingOtp
+                    ? 'Enter the 6-digit OTP emailed via Brevo to activate your Jivexa account.'
+                    : 'Select your account category below and enter your details to register.'}
                 </span>
               </div>
             }
             className="mobile-p-16 gold-hairline-top"
             style={{ width: '100%', borderRadius: '20px', boxShadow: 'var(--shadow-xl)', padding: '32px' }}
           >
+            {pendingOtp ? (
+              <OtpVerificationPanel
+                email={pendingOtp.email}
+                maskedEmail={pendingOtp.maskedEmail}
+                purpose={pendingOtp.purpose}
+                initialMessage={pendingOtp.message}
+                initialCooldownSeconds={pendingOtp.cooldownSeconds}
+                initialExpiresInSeconds={pendingOtp.expiresInSeconds}
+                onVerified={(res) => {
+                  const finalRole = res.role || pendingOtp.role;
+                  const targetRoute =
+                    finalRole === 'DOCTOR'
+                      ? '/doctor/dashboard'
+                      : finalRole === 'ADMIN'
+                        ? '/admin/dashboard'
+                        : '/patient/dashboard';
+                  navigate(targetRoute, { replace: true });
+                }}
+                onBack={() => {
+                  setPendingOtp(null);
+                  setError('');
+                }}
+                backLabel="Back to Registration"
+              />
+            ) : (
+              <>
             {error && (
               <div
                 style={{
@@ -937,6 +1186,8 @@ export const Signup: React.FC = () => {
                 </Link>
               </div>
             </form>
+              </>
+            )}
           </Card>
         </div>
       </div>
@@ -945,7 +1196,97 @@ export const Signup: React.FC = () => {
 };
 
 export const Verify: React.FC = () => {
-  return <Signup />;
+  const { sendOTP, user } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const params = new URLSearchParams(location.search);
+  const state = (location.state as { email?: string; purpose?: string; maskedEmail?: string } | null) || null;
+  const initialEmail = state?.email || params.get('email') || user?.email || '';
+  const initialPurpose = state?.purpose || params.get('purpose') || 'signup_verification';
+
+  const [email, setEmail] = useState(initialEmail);
+  const [otpRequested, setOtpRequested] = useState(Boolean(initialEmail));
+  const [maskedEmail, setMaskedEmail] = useState(state?.maskedEmail || '');
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
+  const [expiresInSeconds, setExpiresInSeconds] = useState(300);
+  const [statusMsg, setStatusMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const handleRequestOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setStatusMsg('');
+    setLoading(true);
+    const res = await sendOTP(email.trim(), initialPurpose);
+    setLoading(false);
+    if (res.success || res.code === 'OTP_COOLDOWN_ACTIVE') {
+      setMaskedEmail(res.maskedEmail || email.trim());
+      setCooldownSeconds(res.retryAfterSeconds || res.cooldownSeconds || 60);
+      setExpiresInSeconds(res.expiresInSeconds || 300);
+      setStatusMsg(res.message || 'Verification code sent to your email.');
+      setOtpRequested(true);
+    } else {
+      setErrorMsg(res.error || 'Could not send verification code.');
+    }
+  };
+
+  return (
+    <div style={{ maxWidth: '480px', margin: '48px auto', padding: '0 20px' }} className="animate-fade-in">
+      <Card
+        className="gold-hairline-top"
+        title={
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>
+              Verify Email via OTP
+            </h2>
+            <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', margin: 0 }}>
+              Enter your 6-digit verification code sent from Jivexa Health.
+            </p>
+          </div>
+        }
+        style={{ padding: '28px 30px', borderRadius: '20px', boxShadow: 'var(--shadow-xl)' }}
+      >
+        {otpRequested && email ? (
+          <OtpVerificationPanel
+            email={email}
+            maskedEmail={maskedEmail}
+            purpose={initialPurpose}
+            initialMessage={statusMsg}
+            initialCooldownSeconds={cooldownSeconds}
+            initialExpiresInSeconds={expiresInSeconds}
+            onVerified={(res) => {
+              const roleTarget = res.role === 'DOCTOR' ? '/doctor/dashboard' : '/patient/dashboard';
+              navigate(roleTarget, { replace: true });
+            }}
+            onBack={() => setOtpRequested(false)}
+            backLabel="Change email address"
+          />
+        ) : (
+          <form onSubmit={handleRequestOtp} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            {errorMsg && (
+              <div style={{ color: 'var(--error)', backgroundColor: 'var(--error-light)', padding: '10px 14px', borderRadius: '10px', fontSize: '0.84rem', fontWeight: 600 }}>
+                {errorMsg}
+              </div>
+            )}
+            <Input
+              label="Account Email Address *"
+              type="email"
+              placeholder="name@domain.com"
+              icon={<Mail size={16} />}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+            <Button type="submit" isLoading={loading} fullWidth style={{ height: '46px', fontWeight: 800 }}>
+              Send 6-Digit Verification OTP
+            </Button>
+          </form>
+        )}
+      </Card>
+    </div>
+  );
 };
 
 export const ForgotPassword: React.FC = () => {

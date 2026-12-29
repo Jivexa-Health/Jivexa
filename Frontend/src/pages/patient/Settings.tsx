@@ -34,8 +34,8 @@ export const PatientSettings: React.FC = () => {
   const [consentLogsEnabled, setConsentLogsEnabled] = useState(user?.privacySettings?.consentLogsEnabled ?? true);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   
-  // Security & 2FA State
-  const [enable2FA, setEnable2FA] = useState(true);
+  // Security & 2FA State (synced with user account)
+  const [enable2FA, setEnable2FA] = useState(Boolean(user?.twoFactorEnabled));
   const [enableBiometrics, setEnableBiometrics] = useState(false);
 
   // Active Login Sessions (Dynamically fetched from backend)
@@ -299,17 +299,24 @@ export const PatientSettings: React.FC = () => {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px' }}>
               <div>
-                <span style={{ display: 'block', fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)' }}>Two-Factor Authentication (2FA OTP)</span>
+                <span style={{ display: 'block', fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)' }}>Two-Factor Authentication (Email 2FA OTP)</span>
                 <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                  Require an SMS or Authenticator App OTP code on every new device login.
+                  Require a 6-digit email verification code via Brevo on every password sign-in.
                 </span>
               </div>
               <ToggleSwitch
                 checked={enable2FA}
                 label="Toggle Two-Factor Authentication"
-                onToggle={() => {
-                  setEnable2FA(!enable2FA);
-                  setToastMsg(`2FA Security ${!enable2FA ? 'ENABLED' : 'DISABLED'}`);
+                onToggle={async () => {
+                  const next = !enable2FA;
+                  setEnable2FA(next);
+                  const res = await updateOnboarding({ twoFactorEnabled: next });
+                  if (res.success) {
+                    setToastMsg(`Email 2FA OTP ${next ? 'ENABLED' : 'DISABLED'}`);
+                  } else {
+                    setEnable2FA(!next);
+                    setToastMsg(`Error: ${res.error || 'Could not update 2FA setting'}`);
+                  }
                 }}
               />
             </div>

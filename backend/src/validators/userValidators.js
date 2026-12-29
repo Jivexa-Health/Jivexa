@@ -91,6 +91,7 @@ const updateProfileSchema = z.object({
   allergies: z.string().trim().max(500).optional(),
   conditions: z.string().trim().max(500).optional(),
   emergencyContact: z.any().optional(),
+  twoFactorEnabled: z.boolean().optional(),
   notificationPreferences: z.object({
     inApp: z.boolean().optional(),
     email: z.boolean().optional(),

@@ -180,9 +180,15 @@ export interface NodeAuthResponse {
   token?: string;
   user?: User;
   error?: string;
+  code?: string;
   previewUrl?: string;
   requireOtp?: boolean;
   requireEmailConfirmation?: boolean;
+  otpPurpose?: string;
+  expiresInSeconds?: number;
+  cooldownSeconds?: number;
+  retryAfterSeconds?: number;
+  attemptsRemaining?: number;
   maskedEmail?: string;
   email?: string;
   role?: UserRole;
@@ -273,29 +279,39 @@ export const nodeAuthSignup = async (
       }
       return {
         success: false,
+        code: res.data?.code,
         error: errMsg,
         requireEmailConfirmation: res.data?.requireEmailConfirmation,
         requireOtp: res.data?.requireOtp,
+        otpPurpose: res.data?.otpPurpose,
+        expiresInSeconds: res.data?.expiresInSeconds,
+        cooldownSeconds: res.data?.cooldownSeconds,
+        retryAfterSeconds: res.data?.retryAfterSeconds,
         email: res.data?.email || email,
         maskedEmail: res.data?.maskedEmail,
         previewUrl: res.data?.previewUrl
       };
     }
 
-    if (res.data.token) {
+    const requiresOtp = Boolean(res.data?.requireOtp || res.data?.requireEmailConfirmation);
+    if (!requiresOtp && res.data?.token) {
       localStorage.setItem('jivexa_node_jwt_token', res.data.token);
     }
 
     return {
       success: true,
-      requireEmailConfirmation: false,
-      requireOtp: false,
-      maskedEmail: res.data.maskedEmail,
-      email: res.data.email,
-      message: res.data.message || 'User created successfully',
-      token: res.data.token,
-      user: res.data.user,
-      previewUrl: res.data.previewUrl
+      requireEmailConfirmation: requiresOtp,
+      requireOtp: requiresOtp,
+      otpPurpose: res.data?.otpPurpose,
+      expiresInSeconds: res.data?.expiresInSeconds,
+      cooldownSeconds: res.data?.cooldownSeconds,
+      retryAfterSeconds: res.data?.retryAfterSeconds,
+      maskedEmail: res.data?.maskedEmail,
+      email: res.data?.email || email,
+      message: res.data?.message || 'User created successfully',
+      token: requiresOtp ? undefined : res.data?.token,
+      user: requiresOtp ? undefined : res.data?.user,
+      previewUrl: res.data?.previewUrl
     };
   } catch (err: any) {
     console.error('[Node Auth Service] Signup connection error:', err.message);
@@ -322,7 +338,7 @@ export const nodeAuthLogin = async (
 
     const res = await safeFetchWithFallback(endpoint, options);
 
-    if (!res.ok) {
+    if (!res.ok || res.data?.requireOtp) {
       const errMsg = res.data?.message || res.data?.error || 'Invalid credentials.';
       if (res.status === 0 || res.status === 502 || res.status === 504 || errMsg.toLowerCase().includes('failed to fetch') || errMsg.includes('502')) {
         return {
@@ -332,9 +348,15 @@ export const nodeAuthLogin = async (
       }
       return {
         success: false,
+        code: res.data?.code,
         error: errMsg,
-        requireEmailConfirmation: res.data?.requireEmailConfirmation || res.data?.requireOtp,
-        requireOtp: res.data?.requireOtp,
+        message: res.data?.message,
+        requireEmailConfirmation: Boolean(res.data?.requireEmailConfirmation || res.data?.requireOtp),
+        requireOtp: Boolean(res.data?.requireOtp),
+        otpPurpose: res.data?.otpPurpose,
+        expiresInSeconds: res.data?.expiresInSeconds,
+        cooldownSeconds: res.data?.cooldownSeconds,
+        retryAfterSeconds: res.data?.retryAfterSeconds,
         email: res.data?.email || email,
         maskedEmail: res.data?.maskedEmail,
         previewUrl: res.data?.previewUrl
@@ -469,22 +491,34 @@ export const nodeAuthGetAuditLogs = async (): Promise<{ success: boolean; logs?:
   }
 };
 
-export const nodeAuthSendOTP = async (email: string): Promise<NodeAuthResponse> => {
+export const nodeAuthSendOTP = async (email: string, purpose: string = 'signup_verification'): Promise<NodeAuthResponse> => {
   try {
     const res = await safeFetchWithFallback('/api/auth/send-otp', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email })
+      headers: getStoredAuthHeaders(),
+      credentials: 'include',
+      body: JSON.stringify({ email, purpose })
     });
 
     if (!res.ok) {
-      return { success: false, error: res.data?.message || res.data?.error || 'Failed to send OTP' };
+      return {
+        success: false,
+        code: res.data?.code,
+        retryAfterSeconds: res.data?.retryAfterSeconds,
+        cooldownSeconds: res.data?.cooldownSeconds,
+        maskedEmail: res.data?.maskedEmail,
+        error: res.data?.message || res.data?.error || 'Failed to send OTP'
+      };
     }
 
     return {
       success: true,
       message: res.data?.message,
+      otpPurpose: res.data?.otpPurpose || purpose,
+      email: res.data?.email || email,
       maskedEmail: res.data?.maskedEmail,
+      expiresInSeconds: res.data?.expiresInSeconds,
+      cooldownSeconds: res.data?.cooldownSeconds,
       previewUrl: res.data?.previewUrl
     };
   } catch (err: any) {
@@ -495,17 +529,26 @@ export const nodeAuthSendOTP = async (email: string): Promise<NodeAuthResponse> 
   }
 };
 
-export const nodeAuthVerifyOTP = async (email: string, code: string): Promise<NodeAuthResponse> => {
+export const nodeAuthVerifyOTP = async (
+  email: string,
+  code: string,
+  purpose: string = 'signup_verification'
+): Promise<NodeAuthResponse> => {
   try {
     const res = await safeFetchWithFallback('/api/auth/verify-otp', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getStoredAuthHeaders(),
       credentials: 'include',
-      body: JSON.stringify({ email, code })
+      body: JSON.stringify({ email, code, purpose })
     });
 
     if (!res.ok) {
-      return { success: false, error: res.data?.message || res.data?.error || 'OTP verification failed' };
+      return {
+        success: false,
+        code: res.data?.code,
+        attemptsRemaining: res.data?.attemptsRemaining,
+        error: res.data?.message || res.data?.error || 'OTP verification failed'
+      };
     }
 
     if (res.data?.token) {
@@ -514,6 +557,7 @@ export const nodeAuthVerifyOTP = async (email: string, code: string): Promise<No
 
     return {
       success: true,
+      otpPurpose: res.data?.otpPurpose || purpose,
       message: res.data?.message,
       token: res.data?.token,
       user: res.data?.user

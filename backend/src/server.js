@@ -161,7 +161,9 @@ app.get('/api/health', async (req, res) => {
     authProvider: 'Native JWT / MongoDB Auth',
     otp: {
       enabled: config.auth.otpEnabled,
-      status: config.auth.otpEnabled ? 'ACTIVE' : 'TEMPORARILY_DISABLED_FOR_LAUNCH'
+      provider: config.brevo.isConfigured() ? 'BREVO' : (config.smtp.isConfigured() ? 'SMTP' : 'NONE'),
+      configured: config.brevo.isConfigured() || config.smtp.isConfigured(),
+      status: config.auth.otpEnabled ? 'ACTIVE' : 'DISABLED'
     },
     mvpMode: {
       patientMvpOnly: config.auth.patientMvpOnly,

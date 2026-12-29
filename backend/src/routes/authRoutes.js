@@ -24,21 +24,28 @@ const {
   revokeAllOtherSessions
 } = require('../controllers/authController');
 const { protect, optionalProtect } = require('../middleware/authMiddleware');
+const {
+  sendOtpIpLimiter,
+  sendOtpEmailLimiter,
+  verifyOtpIpLimiter,
+  verifyOtpEmailLimiter,
+  authEndpointIpLimiter
+} = require('../middleware/rateLimitMiddleware');
 
 // Public Auth & Email Verification routes
-router.post('/signup', registerUser);
-router.post('/register', registerUser);
-router.post('/register/patient', registerPatient);
-router.post('/register/doctor', registerDoctor);
-router.post('/login', loginUser);
+router.post('/signup', authEndpointIpLimiter, registerUser);
+router.post('/register', authEndpointIpLimiter, registerUser);
+router.post('/register/patient', authEndpointIpLimiter, registerPatient);
+router.post('/register/doctor', authEndpointIpLimiter, registerDoctor);
+router.post('/login', authEndpointIpLimiter, loginUser);
 router.post('/logout', optionalProtect, logoutUser);
-router.post('/forgot-password', forgotPassword);
-router.post('/reset-password', resetPasswordWithToken);
-router.post('/send-otp', sendOTP);
-router.post('/resend-otp', sendOTP);
-router.post('/resend-verification', sendOTP);
-router.post('/verify-otp', optionalProtect, verifyOTP);
-router.post('/check-verification', optionalProtect, verifyOTP);
+router.post('/forgot-password', sendOtpIpLimiter, forgotPassword);
+router.post('/reset-password', verifyOtpIpLimiter, resetPasswordWithToken);
+router.post('/send-otp', sendOtpIpLimiter, sendOtpEmailLimiter, sendOTP);
+router.post('/resend-otp', sendOtpIpLimiter, sendOtpEmailLimiter, sendOTP);
+router.post('/resend-verification', sendOtpIpLimiter, sendOtpEmailLimiter, sendOTP);
+router.post('/verify-otp', verifyOtpIpLimiter, verifyOtpEmailLimiter, optionalProtect, verifyOTP);
+router.post('/check-verification', verifyOtpIpLimiter, verifyOtpEmailLimiter, optionalProtect, verifyOTP);
 router.post('/submit-verification', protect, submitRoleVerification);
 
 // Multi-role application & active role switching (Same User ID, strictly authenticated)

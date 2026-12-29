@@ -87,7 +87,12 @@ const config = {
   auth: {
     jwtSecret: cleanString(process.env.JWT_SECRET) || (resolvedNodeEnv === 'production' ? '' : 'jivexa_dev_local_jwt_secret_key_2026'),
     isDefaultJwtSecret: !process.env.JWT_SECRET,
-    otpEnabled: cleanString(process.env.OTP_ENABLED) === 'true',
+    get otpEnabled() {
+      const explicitFlag = cleanString(process.env.OTP_ENABLED).toLowerCase();
+      if (explicitFlag === 'true') return true;
+      if (explicitFlag === 'false') return false;
+      return config.brevo.isConfigured();
+    },
     patientMvpOnly: cleanString(process.env.PATIENT_MVP_ONLY) === 'true'
   },
 
@@ -146,14 +151,35 @@ const config = {
     }
   },
 
-  // Email / SMTP Dispatch Service (Nodemailer)
+  // Transactional Email Service (Brevo REST API v3)
+  brevo: {
+    get apiKey() {
+      return cleanString(process.env.BREVO_API_KEY);
+    },
+    get senderEmail() {
+      return cleanString(process.env.BREVO_SENDER_EMAIL) || 'noreply@jivexahealth.com';
+    },
+    get senderName() {
+      return cleanString(process.env.BREVO_SENDER_NAME) || 'Jivexa Health';
+    },
+    get apiUrl() {
+      return cleanString(process.env.BREVO_API_URL) || 'https://api.brevo.com/v3/smtp/email';
+    },
+    isConfigured() {
+      const key = this.apiKey;
+      const sender = this.senderEmail;
+      return Boolean(key && sender && sender.includes('@') && !key.includes('<') && key.length >= 10);
+    }
+  },
+
+  // Email / SMTP Dispatch Service (Legacy Nodemailer fallback)
   smtp: {
     host: cleanString(process.env.SMTP_HOST) || 'smtp.gmail.com',
     port: parseInt(process.env.SMTP_PORT, 10) || 587,
     secure: cleanString(process.env.SMTP_SECURE) === 'true',
     user: cleanString(process.env.SMTP_USER),
     pass: cleanString(process.env.SMTP_PASS),
-    from: cleanString(process.env.SMTP_FROM) || '"JIVEXA Health" <support@jivexa.com>',
+    from: cleanString(process.env.SMTP_FROM) || '"Jivexa Health" <noreply@jivexahealth.com>',
     isConfigured() {
       return Boolean(this.user && this.pass && !this.user.includes('<') && !this.pass.includes('<'));
     }
@@ -175,7 +201,8 @@ const config = {
     console.log(`[JIVEXA CONFIG] MongoDB Atlas    : ${this.db.isConfigured() ? `CONFIGURED (${this.db.getMaskedUri()})` : 'DEGRADED (MONGO_URI not set)'}`);
     console.log(`[JIVEXA CONFIG] Gemini AI Engine : ${this.ai.isConfigured() ? `ACTIVE (Model: ${this.ai.geminiModel})` : 'UNCONFIGURED (Add GEMINI_API_KEY to backend/.env)'}`);
     console.log(`[JIVEXA CONFIG] Auth JWT Secret  : ${this.auth.isDefaultJwtSecret ? 'WARNING: Default Fallback Key in use' : 'CONFIGURED (Custom Secret)'}`);
-    console.log(`[JIVEXA CONFIG] Email / SMTP     : ${this.smtp.isConfigured() ? `ACTIVE (${this.smtp.host}:${this.smtp.port})` : 'CONSOLE_LOGS_ONLY'}`);
+    console.log(`[JIVEXA CONFIG] Brevo Email API  : ${this.brevo.isConfigured() ? `ACTIVE (${this.brevo.senderName} <${this.brevo.senderEmail}>)` : 'UNCONFIGURED'}`);
+    console.log(`[JIVEXA CONFIG] Email / SMTP     : ${this.smtp.isConfigured() ? `ACTIVE (${this.smtp.host}:${this.smtp.port})` : 'UNCONFIGURED'}`);
     console.log(`[JIVEXA CONFIG] Feature Flags    : OTP=${this.auth.otpEnabled} | PatientMVP=${this.auth.patientMvpOnly}`);
     console.log('----------------------------------------------------------------');
   }
