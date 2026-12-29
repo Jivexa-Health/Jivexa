@@ -652,8 +652,16 @@ export const AIReportAnalyzer: React.FC = () => {
   const vaultBelowCount = vaultStats.summaryCounts.belowRange;
   const vaultReviewCount = vaultStats.summaryCounts.needsReview;
 
-  // Longitudinal biomarker trends: group by common test name & compatible unit
+  // Longitudinal biomarker trends: group by normalized clinical test aliases without substring collisions
   const trackedBiomarkers = ['Hemoglobin', 'Fasting Blood Sugar', 'Total Cholesterol', 'HbA1c', 'Serum Creatinine', 'Platelet Count'];
+  const trackedBiomarkerMatchers: { label: string; pattern: RegExp }[] = [
+    { label: 'HbA1c', pattern: /\b(hba1c|glycated\s*h[ae]moglobin|glycosylated\s*h[ae]moglobin|hb\s*a1c)\b/i },
+    { label: 'Hemoglobin', pattern: /^(?!.*\b(hba1c|glycated|glycosylated|a1c|mch|mchc|urine)\b).*\b(h[ae]moglobin|hb|hgb)\b/i },
+    { label: 'Fasting Blood Sugar', pattern: /\b(fasting\s*(blood\s*)?(glucose|sugar)|fbs|fpg)\b/i },
+    { label: 'Total Cholesterol', pattern: /^(?!.*\b(hdl|ldl|vldl|ratio|non)\b).*\b(total\s*cholesterol|cholesterol)\b/i },
+    { label: 'Serum Creatinine', pattern: /^(?!.*\b(urine|clearance|egfr|ratio)\b).*\b(serum\s*creatinine|creatinine)\b/i },
+    { label: 'Platelet Count', pattern: /^(?!.*\b(mpv|pdw|pct)\b).*\b(platelet(\s*count)?|platelets|plt)\b/i },
+  ];
   const biomarkerTrends: { [testName: string]: { date: string; value: string; num: number | null; unit: string; status: string; reportTitle: string }[] } = {};
 
   trackedBiomarkers.forEach(name => {
@@ -661,9 +669,11 @@ export const AIReportAnalyzer: React.FC = () => {
   });
 
   vaultAllParameters.forEach(item => {
-    const matchedKey = trackedBiomarkers.find(k => item.param.name.toLowerCase().includes(k.toLowerCase()) || k.toLowerCase().includes(item.param.name.toLowerCase()));
-    if (matchedKey) {
-      const numMatch = parseFloat(item.param.value.replace(/,/g, ''));
+    const normalizedParamName = String(item.param.name || '').trim();
+    const matched = trackedBiomarkerMatchers.find(m => m.pattern.test(normalizedParamName));
+    if (matched) {
+      const matchedKey = matched.label;
+      const numMatch = parseFloat(String(item.param.value || '').replace(/,/g, ''));
       biomarkerTrends[matchedKey].push({
         date: item.reportDate,
         value: item.param.value,
