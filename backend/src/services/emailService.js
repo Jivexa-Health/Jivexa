@@ -4,6 +4,67 @@ const { maskEmail } = require('./otpService');
 
 const BREVO_REQUEST_TIMEOUT_MS = 15000;
 
+const lastDispatchDiagnostics = {
+  lastAttemptAt: null,
+  lastOk: null,
+  lastProvider: null,
+  lastHttpStatus: null,
+  lastCode: null,
+  lastCategory: null,
+  lastHint: null
+};
+
+const classifyBrevoError = (status, rawReason, apiKey) => {
+  const lower = String(rawReason || '').toLowerCase();
+  if (typeof apiKey === 'string' && /^xsmtpsib-/i.test(apiKey.trim())) {
+    return {
+      category: 'SMTP_KEY_USED_INSTEAD_OF_API_KEY',
+      hint: 'BREVO_API_KEY uses an xsmtpsib- SMTP key instead of a Brevo v3 REST API key (xkeysib-...).'
+    };
+  }
+  if (lower.includes('unrecognized ip') || lower.includes('authorized ip') || lower.includes('ip address')) {
+    return {
+      category: 'IP_NOT_AUTHORIZED',
+      hint: 'Brevo Authorized IPs security setting is blocking Render outbound IP addresses.'
+    };
+  }
+  if (status === 401) {
+    return {
+      category: 'INVALID_API_KEY',
+      hint: 'Brevo rejected the API key (invalid, revoked, or malformed BREVO_API_KEY).'
+    };
+  }
+  if (status === 403) {
+    return {
+      category: 'PERMISSION_DENIED',
+      hint: 'Brevo transactional SMTP account is not activated or API key lacks permission.'
+    };
+  }
+  if (status === 400 && (lower.includes('sender') || lower.includes('from'))) {
+    return {
+      category: 'SENDER_REJECTED',
+      hint: 'BREVO_SENDER_EMAIL is not verified or allowed in the Brevo Senders configuration.'
+    };
+  }
+  return {
+    category: 'PROVIDER_ERROR',
+    hint: 'Upstream Brevo transactional API returned an unexpected error.'
+  };
+};
+
+const getEmailDiagnostics = () => ({
+  provider: config.brevo.isConfigured() ? 'BREVO' : (config.smtp.isConfigured() ? 'SMTP' : 'NONE'),
+  configured: config.brevo.isConfigured() || config.smtp.isConfigured(),
+  keyFormat: config.brevo.isConfigured()
+    ? /^xkeysib-/i.test(config.brevo.apiKey)
+      ? 'BREVO_API_KEY_V3'
+      : /^xsmtpsib-/i.test(config.brevo.apiKey)
+        ? 'BREVO_SMTP_KEY_INVALID_FOR_API'
+        : 'CUSTOM_KEY'
+    : 'UNCONFIGURED',
+  ...lastDispatchDiagnostics
+});
+
 /**
  * Redacts API secrets or authorization tokens before logging or returning error strings.
  */
@@ -13,7 +74,7 @@ const redactEmailSecrets = (value) => {
   if (key && key.length > 4) {
     out = out.split(key).join('[REDACTED]');
   }
-  out = out.replace(/xkeysib-[A-Za-z0-9_-]+/g, '[REDACTED]');
+  out = out.replace(/x(?:key|smtp)sib-[A-Za-z0-9_-]+/gi, '[REDACTED]');
   return out;
 };
 
@@ -82,18 +143,43 @@ const sendViaBrevo = async ({ toEmail, toName, subject, htmlContent, textContent
       const upstreamReason = redactEmailSecrets(
         parsedBody?.message || parsedBody?.code || rawBody || `HTTP ${response.status}`
       );
+      const classification = classifyBrevoError(response.status, upstreamReason, apiKey);
+      const code =
+        response.status === 401 || response.status === 403 ? 'EMAIL_PROVIDER_AUTH_FAILED' : 'EMAIL_DELIVERY_FAILED';
+      Object.assign(lastDispatchDiagnostics, {
+        lastAttemptAt: new Date().toISOString(),
+        lastOk: false,
+        lastProvider: 'brevo',
+        lastHttpStatus: response.status,
+        lastCode: code,
+        lastCategory: classification.category,
+        lastHint: classification.hint
+      });
       console.error(
-        `[Brevo Email Error] Status=${response.status} Recipient=${maskEmail(toEmail)} Reason=${upstreamReason}`
+        `[Brevo Email Error] Status=${response.status} Category=${classification.category} Recipient=${maskEmail(toEmail)} Reason=${upstreamReason}`
       );
       return {
         success: false,
         status: response.status,
-        code: response.status === 401 || response.status === 403 ? 'EMAIL_PROVIDER_AUTH_FAILED' : 'EMAIL_DELIVERY_FAILED',
-        error: 'Unable to send verification email right now. Please try again shortly.'
+        code,
+        category: classification.category,
+        error:
+          code === 'EMAIL_PROVIDER_AUTH_FAILED'
+            ? 'Email verification service authentication failed on the server. Please verify Brevo API configuration and retry.'
+            : 'Unable to send verification email right now. Please try again shortly.'
       };
     }
 
     const messageId = parsedBody?.messageId || null;
+    Object.assign(lastDispatchDiagnostics, {
+      lastAttemptAt: new Date().toISOString(),
+      lastOk: true,
+      lastProvider: 'brevo',
+      lastHttpStatus: response.status,
+      lastCode: null,
+      lastCategory: 'OK',
+      lastHint: null
+    });
     console.log(`[Brevo Email] Sent "${subject}" to ${maskEmail(toEmail)} (messageId=${messageId || 'ok'})`);
     return {
       success: true,
@@ -102,10 +188,20 @@ const sendViaBrevo = async ({ toEmail, toName, subject, htmlContent, textContent
     };
   } catch (err) {
     const safeMsg = redactEmailSecrets(err?.name === 'AbortError' ? 'Brevo API request timed out' : err?.message);
+    const code = err?.name === 'AbortError' ? 'EMAIL_TIMEOUT' : 'EMAIL_DELIVERY_FAILED';
+    Object.assign(lastDispatchDiagnostics, {
+      lastAttemptAt: new Date().toISOString(),
+      lastOk: false,
+      lastProvider: 'brevo',
+      lastHttpStatus: null,
+      lastCode: code,
+      lastCategory: err?.name === 'AbortError' ? 'TIMEOUT' : 'NETWORK_ERROR',
+      lastHint: safeMsg
+    });
     console.error(`[Brevo Email Error] Recipient=${maskEmail(toEmail)} Error=${safeMsg}`);
     return {
       success: false,
-      code: err?.name === 'AbortError' ? 'EMAIL_TIMEOUT' : 'EMAIL_DELIVERY_FAILED',
+      code,
       error: 'Unable to reach email delivery service. Please try again shortly.'
     };
   } finally {
@@ -153,7 +249,26 @@ const sendTransactionalEmail = async ({ toEmail, toName = '', subject, htmlConte
   }
 
   if (config.brevo.isConfigured()) {
-    return sendViaBrevo({ toEmail: cleanEmail, toName, subject, htmlContent, textContent });
+    const brevoResult = await sendViaBrevo({ toEmail: cleanEmail, toName, subject, htmlContent, textContent });
+    if (brevoResult.success || !config.smtp.isConfigured()) {
+      return brevoResult;
+    }
+    try {
+      const smtpFallback = await sendViaSmtp({ toEmail: cleanEmail, subject, htmlContent, textContent });
+      Object.assign(lastDispatchDiagnostics, {
+        lastAttemptAt: new Date().toISOString(),
+        lastOk: true,
+        lastProvider: 'smtp_fallback',
+        lastHttpStatus: null,
+        lastCode: null,
+        lastCategory: 'OK_SMTP_FALLBACK',
+        lastHint: 'Delivered via SMTP fallback after Brevo API failure.'
+      });
+      return smtpFallback;
+    } catch (err) {
+      console.error(`[SMTP Fallback Error] Recipient=${maskEmail(cleanEmail)} Error=${redactEmailSecrets(err?.message)}`);
+      return brevoResult;
+    }
   }
 
   if (config.smtp.isConfigured()) {
@@ -340,5 +455,6 @@ module.exports = {
   sendOTPEmail,
   sendPasswordResetEmail,
   resendVerificationEmail,
-  redactEmailSecrets
+  redactEmailSecrets,
+  getEmailDiagnostics
 };

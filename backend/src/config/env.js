@@ -37,7 +37,7 @@ if (!loadedEnvFile) {
  */
 const cleanString = (val) => {
   if (!val || typeof val !== 'string') return '';
-  return val.trim().replace(/^['"]|['"]$/g, '');
+  return val.trim().replace(/^['"]+|['"]+$/g, '').trim();
 };
 
 // 2. Centralized Configuration Object
@@ -154,10 +154,12 @@ const config = {
   // Transactional Email Service (Brevo REST API v3)
   brevo: {
     get apiKey() {
-      return cleanString(process.env.BREVO_API_KEY);
+      return cleanString(process.env.BREVO_API_KEY).replace(/^Bearer\s+/i, '').trim();
     },
     get senderEmail() {
-      return cleanString(process.env.BREVO_SENDER_EMAIL) || 'noreply@jivexahealth.com';
+      const raw = cleanString(process.env.BREVO_SENDER_EMAIL) || 'noreply@jivexahealth.com';
+      const bracketMatch = raw.match(/<([^>\s]+@[^>\s]+)>/);
+      return (bracketMatch ? bracketMatch[1] : raw).trim();
     },
     get senderName() {
       return cleanString(process.env.BREVO_SENDER_NAME) || 'Jivexa Health';

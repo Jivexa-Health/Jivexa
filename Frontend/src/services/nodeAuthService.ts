@@ -86,10 +86,20 @@ export const getBackendUrls = (): string[] => {
   return urls;
 };
 
+const AUTH_REQUEST_TIMEOUT_MS = 25000;
+
+const isStructuredBackendError = (data: any): boolean =>
+  Boolean(data && typeof data === 'object' && typeof data.code === 'string' && data.code.trim().length > 0);
+
 // Safe JSON parser to handle non-JSON responses
 const safeFetchJson = async (url: string, options: RequestInit): Promise<{ ok: boolean; status: number; data: any }> => {
+  const controller = !options.signal && typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? window.setTimeout(() => controller.abort(), AUTH_REQUEST_TIMEOUT_MS) : null;
   try {
-    const res = await fetch(url, options);
+    const res = await fetch(url, {
+      ...options,
+      ...(controller ? { signal: controller.signal } : {})
+    });
     const contentType = res.headers.get('content-type') || '';
     if (contentType.includes('application/json')) {
       const data = await res.json();
@@ -106,13 +116,21 @@ const safeFetchJson = async (url: string, options: RequestInit): Promise<{ ok: b
     const cleanError = textData && textData.length < 300 ? textData : `Server responded with HTTP ${res.status}`;
     return { ok: false, status: res.status, data: { error: cleanError } };
   } catch (e: any) {
-    return { ok: false, status: 0, data: { error: e.message || 'Network connection failed' } };
+    const msg =
+      e?.name === 'AbortError'
+        ? 'Authentication server request timed out.'
+        : e?.message || 'Network connection failed';
+    return { ok: false, status: 0, data: { error: msg } };
+  } finally {
+    if (timeoutId !== null) {
+      window.clearTimeout(timeoutId);
+    }
   }
 };
 
 /**
  * Resilient multi-endpoint fetch that falls back to alternate candidate URLs
- * if a network failure (status 0 / Failed to fetch) occurs.
+ * if a network failure (status 0 / Failed to fetch) or unstructured gateway error occurs.
  */
 export const safeFetchWithFallback = async (
   path: string,
@@ -134,6 +152,7 @@ export const safeFetchWithFallback = async (
     const res = await safeFetchJson(fullUrl, options);
     lastResult = { ...res, usedUrl: baseUrl };
 
+    const isBackendStructured = isStructuredBackendError(res.data);
     const isProxyOffline503 =
       res.status === 503 &&
       typeof res.data?.error === 'string' &&
@@ -142,24 +161,31 @@ export const safeFetchWithFallback = async (
       res.status === 503 &&
       baseUrl.includes('onrender.com') &&
       typeof res.data?.error === 'string' &&
-      !res.data?.code;
-    const isProxyGatewayError = res.status === 502 || res.status === 504 || isProxyOffline503 || isRenderCold503;
-    if (res.status > 0 && !isProxyGatewayError) {
+      !isBackendStructured;
+    const isUnstructuredGatewayError =
+      !isBackendStructured && (res.status === 502 || res.status === 504 || isProxyOffline503 || isRenderCold503);
+
+    if (res.status > 0 && !isUnstructuredGatewayError) {
       return lastResult;
     }
 
     // Brief single retry for idempotent GET requests when backend/Render is waking from sleep
-    if ((options.method || 'GET').toUpperCase() === 'GET' && (res.status === 0 || isProxyGatewayError)) {
+    if ((options.method || 'GET').toUpperCase() === 'GET' && (res.status === 0 || isUnstructuredGatewayError)) {
       await new Promise((resolve) => setTimeout(resolve, 900));
       const retryRes = await safeFetchJson(fullUrl, options);
       lastResult = { ...retryRes, usedUrl: baseUrl };
-      if (retryRes.status > 0 && retryRes.status !== 502 && retryRes.status !== 504) {
+      const retryStructured = isStructuredBackendError(retryRes.data);
+      if (retryRes.status > 0 && (retryStructured || (retryRes.status !== 502 && retryRes.status !== 504))) {
         return lastResult;
       }
     }
   }
 
-  if (lastResult.status === 0 || lastResult.status === 502 || lastResult.status === 503 || lastResult.status === 504) {
+  if (
+    lastResult.status === 0 ||
+    (!isStructuredBackendError(lastResult.data) &&
+      (lastResult.status === 502 || lastResult.status === 503 || lastResult.status === 504))
+  ) {
     lastResult = {
       ok: false,
       status: lastResult.status || 0,
@@ -274,7 +300,7 @@ export const nodeAuthSignup = async (
 
     if (!res.ok) {
       const errMsg = res.data?.message || res.data?.error || 'Registration failed on server.';
-      if (res.status === 0 || res.status === 502 || res.status === 504 || errMsg.toLowerCase().includes('failed to fetch') || errMsg.includes('502')) {
+      if (!isStructuredBackendError(res.data) && (res.status === 0 || res.status === 502 || res.status === 504 || errMsg.toLowerCase().includes('failed to fetch'))) {
         return {
           success: false,
           error: `Could not connect to authentication server (${res.usedUrl || getBackendUrl()}). Please ensure backend is running.`
@@ -343,7 +369,7 @@ export const nodeAuthLogin = async (
 
     if (!res.ok || res.data?.requireOtp) {
       const errMsg = res.data?.message || res.data?.error || 'Invalid credentials.';
-      if (res.status === 0 || res.status === 502 || res.status === 504 || errMsg.toLowerCase().includes('failed to fetch') || errMsg.includes('502')) {
+      if (!isStructuredBackendError(res.data) && (res.status === 0 || res.status === 502 || res.status === 504 || errMsg.toLowerCase().includes('failed to fetch'))) {
         return {
           success: false,
           error: `Could not connect to authentication server (${res.usedUrl || getBackendUrl()}). Please ensure backend is running.`

@@ -537,13 +537,42 @@ async function runSuite() {
       }
       check(hitVerify429 === true, 'Verify OTP sliding-window rate limiter blocks excessive requests with HTTP 429');
 
+      const { getEmailDiagnostics } = require('./src/services/emailService');
+      const config = require('./src/config/env');
+
+      // Test env key/sender sanitization
+      const prevRawKey = process.env.BREVO_API_KEY;
+      const prevRawSender = process.env.BREVO_SENDER_EMAIL;
+      process.env.BREVO_API_KEY = `  "Bearer ${TEST_BREVO_API_KEY}"  `;
+      process.env.BREVO_SENDER_EMAIL = '"Jivexa Health <noreply@jivexahealth.com>"';
+      check(config.brevo.apiKey === TEST_BREVO_API_KEY, 'config.brevo.apiKey strips quotes, whitespace, and Bearer prefix');
+      check(config.brevo.senderEmail === 'noreply@jivexahealth.com', 'config.brevo.senderEmail extracts clean sender address');
+      process.env.BREVO_API_KEY = prevRawKey;
+      process.env.BREVO_SENDER_EMAIL = prevRawSender;
+
       simulatedBrevoStatus = 401;
       simulatedBrevoErrorBody = { message: `Unauthorized using ${TEST_BREVO_API_KEY}` };
       const failedSend = await invokeApp('POST', '/api/auth/send-otp', {
         body: { email: failSendEmail, purpose: 'signup_verification', preSignup: true }
       });
       check(failedSend.status === 502 && failedSend.data?.success === false, 'Upstream Brevo 401 fails safely with HTTP 502');
+      check(failedSend.data?.code === 'EMAIL_PROVIDER_AUTH_FAILED', 'Upstream Brevo 401 sets EMAIL_PROVIDER_AUTH_FAILED code');
       check(!JSON.stringify(failedSend.data).includes(TEST_BREVO_API_KEY), 'Failed response does not expose BREVO_API_KEY');
+
+      simulatedBrevoErrorBody = { message: 'We have detected an unrecognized IP address 34.1.2.3. Add to Authorized IPs.' };
+      const ipBlockedSend = await invokeApp('POST', '/api/auth/send-otp', {
+        body: { email: failSendEmail, purpose: 'signup_verification', preSignup: true }
+      });
+      const ipDiag = getEmailDiagnostics();
+      check(
+        ipBlockedSend.status === 502 &&
+          ipBlockedSend.data?.code === 'EMAIL_PROVIDER_AUTH_FAILED' &&
+          ipDiag.lastCategory === 'IP_NOT_AUTHORIZED' &&
+          !JSON.stringify(ipDiag).includes(TEST_BREVO_API_KEY) &&
+          !JSON.stringify(ipDiag).includes(failSendEmail),
+        'Brevo IP authorization block classifies IP_NOT_AUTHORIZED safely with zero secret/PII leakage'
+      );
+
       simulatedBrevoStatus = 201;
       simulatedBrevoErrorBody = null;
     }

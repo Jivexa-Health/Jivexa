@@ -11,6 +11,7 @@ const { getIstDateKey, getDailyLimits } = require('../services/aiUsageService');
 const { ADMIN_ROLES, ROLE_DEFINITIONS, getPermissionsForAdminRole } = require('../config/adminPermissions');
 const { generateRoleId } = require('../services/otpService');
 const { recordAuditLog } = require('../services/auditService');
+const { getEmailDiagnostics } = require('../services/emailService');
 const { parseUserAgent, getClientIp, getApproximateLocation } = require('../utils/deviceDetector');
 const { checkDatabaseHealth } = require('../config/db');
 
@@ -593,6 +594,7 @@ const getAdminDatabaseHealth = async (req, res) => {
         documentCounts: telemetry.documentCounts,
         storageStats: telemetry.storageStats,
         ...integrity,
+        emailService: getEmailDiagnostics(),
         lastCheckedAt: telemetry.checkedAt,
         uptimeSeconds: Math.round(process.uptime()),
         message: telemetry.dbHealth.message || (telemetry.dbConnected ? 'MongoDB Atlas connected and responsive' : 'MongoDB disconnected')
