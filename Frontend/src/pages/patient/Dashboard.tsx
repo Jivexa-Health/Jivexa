@@ -16,6 +16,7 @@ import { fetchNearbyDoctorsApi, VerifiedDoctor } from '../../services/doctorServ
 import { Toast } from '../../components/ui/Toast';
 import { Modal } from '../../components/ui/Modal';
 import { isPatientMvpOnly } from '../../config';
+import { detectBrowserGpsLocation, GpsLocationState } from '../../utils/geolocation';
 
 export const PatientDashboard: React.FC = () => {
   const { user, updateOnboarding } = useAuth();
@@ -32,9 +33,16 @@ export const PatientDashboard: React.FC = () => {
   const [emergencyExpiryHours, setEmergencyExpiryHours] = useState(24);
   const [isTogglingEmergency, setIsTogglingEmergency] = useState(false);
 
-  // Real-Time GPS Geolocation State
-  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number; address: string } | null>(null);
-  const [isLocating, setIsLocating] = useState(false);
+  // Real-Time GPS Geolocation State (never falls back to hardcoded fake coordinates)
+  const [locationState, setLocationState] = useState<GpsLocationState>({
+    status: 'idle',
+    location: null,
+    errorMessage: ''
+  });
+  const isMountedRef = React.useRef(true);
+  const gpsRequestIdRef = React.useRef(0);
+  const userLocation = locationState.location;
+  const isLocating = locationState.status === 'locating';
 
   // Nearby Verified Doctors State
   const [nearbyDocs, setNearbyDocs] = useState<VerifiedDoctor[]>([]);
@@ -61,53 +69,35 @@ export const PatientDashboard: React.FC = () => {
     localStorage.setItem('jivexa_daily_steps', dailySteps.toString());
   }, [dailySteps]);
 
-  // Function to get real location address from coordinates via Reverse Geocoding
-  const detectLiveGPSLocation = () => {
-    if (!navigator.geolocation) {
-      setUserLocation({ lat: 28.6635, lng: 77.4635, address: 'Delhi NCR (28.6635° N, 77.4635° E)' });
-      return;
-    }
+  React.useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
-    setIsLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        let formattedAddr = `GPS: ${lat.toFixed(4)}° N, ${lng.toFixed(4)}° E`;
+  // Detect live browser GPS location + reverse-geocode actual city name
+  const detectLiveGPSLocation = React.useCallback(async (forceFresh = true) => {
+    const reqId = ++gpsRequestIdRef.current;
+    setLocationState((prev) => ({
+      ...prev,
+      status: 'locating',
+      errorMessage: ''
+    }));
 
-        try {
-          const res = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=en`);
-          if (res.ok) {
-            const data = await res.json();
-            const city = data.city || data.locality || data.principalSubdivision || '';
-            const state = data.principalSubdivision || '';
-            const locality = data.locality && data.locality !== city ? data.locality : '';
-            
-            const placeParts = [locality, city, state].filter(Boolean);
-            if (placeParts.length > 0) {
-              formattedAddr = `${placeParts.join(', ')} (${lat.toFixed(4)}° N, ${lng.toFixed(4)}° E)`;
-            }
-          }
-        } catch (err) {
-          console.warn('Reverse geocode fallback:', err);
-        }
+    const nextState = await detectBrowserGpsLocation({
+      maximumAge: forceFresh ? 0 : 60000,
+      timeoutMs: 10000
+    });
 
-        setUserLocation({ lat, lng, address: formattedAddr });
-        setIsLocating(false);
-      },
-      (err) => {
-        console.warn('Geolocation permission error or fallback:', err);
-        setUserLocation({ lat: 28.6635, lng: 77.4635, address: 'Delhi NCR (28.6635° N, 77.4635° E)' });
-        setIsLocating(false);
-      },
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
-    );
-  };
+    if (!isMountedRef.current || reqId !== gpsRequestIdRef.current) return;
+    setLocationState(nextState);
+  }, []);
 
   // Request HTML5 Real-Time GPS Geolocation on load
   React.useEffect(() => {
-    detectLiveGPSLocation();
-  }, []);
+    detectLiveGPSLocation(false);
+  }, [detectLiveGPSLocation]);
 
   // Automatically fetch verified doctors near patient GPS coordinates
   React.useEffect(() => {
@@ -400,29 +390,83 @@ export const PatientDashboard: React.FC = () => {
                 ? 'Understand diagnostic lab reports with clinical AI, consult your health assistant, and track verified biomarker trends.'
                 : 'Track clinical vitals, manage appointments, and consult your JIVEXA Health AI Bot.'}
             </p>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <button
-                onClick={detectLiveGPSLocation}
-                title="Click to refresh live GPS location"
-                style={{ 
-                  backgroundColor: 'var(--surface)', 
-                  border: '1px solid var(--border)',
-                  fontSize: '0.75rem', 
-                  fontWeight: 600, 
-                  padding: '5px 12px', 
-                  borderRadius: '9999px', 
-                  color: 'var(--text-muted)', 
-                  display: 'inline-flex', 
-                  alignItems: 'center', 
-                  gap: '6px', 
-                  cursor: 'pointer',
-                  boxShadow: 'var(--shadow-sm)'
-                }}
-              >
-                <MapPin size={12} style={{ color: 'var(--primary)' }} />
-                <span>{isLocating ? 'Detecting Location...' : (userLocation?.address || 'Detecting Location...')}</span>
-                <RefreshCw size={11} className={isLocating ? 'spin' : ''} style={{ opacity: 0.7 }} />
-              </button>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <div
+                  data-testid="patient-location-status"
+                  style={{
+                    backgroundColor: !isLocating && !userLocation ? '#fef2f2' : 'var(--surface)',
+                    border: !isLocating && !userLocation ? '1px solid #fecaca' : '1px solid var(--border)',
+                    fontSize: '0.75rem',
+                    fontWeight: 600,
+                    padding: '6px 12px',
+                    borderRadius: '9999px',
+                    color: !isLocating && !userLocation ? '#b91c1c' : userLocation ? 'var(--text-main)' : 'var(--text-muted)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    boxShadow: 'var(--shadow-sm)',
+                    maxWidth: '100%'
+                  }}
+                >
+                  <MapPin
+                    size={13}
+                    style={{
+                      color: !isLocating && !userLocation ? '#dc2626' : 'var(--primary)',
+                      flexShrink: 0
+                    }}
+                  />
+                  <span style={{ wordBreak: 'break-word' }}>
+                    {isLocating
+                      ? 'Detecting live GPS location...'
+                      : userLocation
+                        ? userLocation.address
+                        : locationState.status === 'denied'
+                          ? 'Location permission denied'
+                          : locationState.status === 'timeout'
+                            ? 'Location request timed out'
+                            : locationState.status === 'unsupported'
+                              ? 'GPS location unsupported'
+                              : 'GPS location unavailable'}
+                  </span>
+                  {isLocating && <RefreshCw size={11} className="animate-spin" style={{ opacity: 0.75, flexShrink: 0 }} />}
+                </div>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => detectLiveGPSLocation(true)}
+                  disabled={isLocating}
+                  style={{
+                    borderRadius: '9999px',
+                    fontSize: '0.75rem',
+                    fontWeight: 700,
+                    padding: '5px 12px',
+                    height: '30px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    borderColor: 'var(--primary)',
+                    color: 'var(--primary-dark)',
+                    backgroundColor: 'rgba(16, 185, 129, 0.08)',
+                    cursor: isLocating ? 'wait' : 'pointer'
+                  }}
+                >
+                  <Navigation size={12} />
+                  <span>Use Current Location</span>
+                </Button>
+              </div>
+
+              {!isLocating && !userLocation && locationState.errorMessage && (
+                <span
+                  role="status"
+                  data-testid="patient-location-error"
+                  style={{ fontSize: '0.74rem', color: '#b45309', fontWeight: 600 }}
+                >
+                  {locationState.errorMessage}
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -1050,7 +1094,7 @@ export const PatientDashboard: React.FC = () => {
                       <span style={{ fontWeight: 800, fontSize: '1.02rem', color: 'var(--text-main)' }}>Nearby Verified Doctors</span>
                       {userLocation && (
                         <span style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: 'var(--text-muted)' }}>
-                          Showing practitioners near {userLocation.address.split('(')[0].trim() || 'your location'}
+                          Showing practitioners near {userLocation.placeLabel || userLocation.formattedCoordinates}
                         </span>
                       )}
                     </div>
