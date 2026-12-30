@@ -15,6 +15,13 @@ export const ROUTES = {
     PRIVACY: '/privacy',
     TERMS: '/terms',
     DISCLAIMER: '/disclaimer',
+    REFUND_POLICY: '/refund-policy',
+    DOCTOR_TERMS: '/doctor-terms',
+    AI_POLICY: '/ai-policy',
+    GRIEVANCE_POLICY: '/grievance-policy',
+    DATA_DELETION: '/data-deletion',
+    COOKIE_POLICY: '/cookie-policy',
+    LEGAL_HUB: '/legal',
   },
   AUTH: {
     LOGIN: '/login',

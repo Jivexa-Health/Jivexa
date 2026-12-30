@@ -770,6 +770,12 @@ export const Signup: React.FC = () => {
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
+  // Explicit Consent Checkboxes (Strictly unselected by default)
+  const [termsPrivacyConsent, setTermsPrivacyConsent] = useState(false);
+  const [medicalAiConsent, setMedicalAiConsent] = useState(false);
+  const [doctorTermsConsent, setDoctorTermsConsent] = useState(false);
+  const [consentError, setConsentError] = useState('');
+
   const normalizedEmail = email.trim().toLowerCase();
   const isValidEmailFormat = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail);
   const isEmailVerified = Boolean(
@@ -787,6 +793,10 @@ export const Signup: React.FC = () => {
     setEmailError('');
     setPasswordError('');
     setConfirmError('');
+    setTermsPrivacyConsent(false);
+    setMedicalAiConsent(false);
+    setDoctorTermsConsent(false);
+    setConsentError('');
   };
 
   const handleEmailChange = (nextValue: string) => {
@@ -867,6 +877,7 @@ export const Signup: React.FC = () => {
     setEmailError('');
     setPasswordError('');
     setConfirmError('');
+    setConsentError('');
     setError('');
 
     if (!trimmedName) {
@@ -935,6 +946,20 @@ export const Signup: React.FC = () => {
       hasError = true;
     } else if (trimmedPassword !== trimmedConfirm) {
       setConfirmError('Passwords do not match. Please re-enter your password.');
+      hasError = true;
+    }
+
+    const missingConsent =
+      !termsPrivacyConsent ||
+      !medicalAiConsent ||
+      (role === 'DOCTOR' && !doctorTermsConsent);
+
+    if (missingConsent) {
+      setConsentError(
+        role === 'DOCTOR'
+          ? 'Please review and check all three required legal and practitioner consent boxes before creating your Doctor account.'
+          : 'Please review and check both required legal and clinical consent boxes before creating your Patient account.'
+      );
       hasError = true;
     }
 
@@ -1265,6 +1290,192 @@ export const Signup: React.FC = () => {
                   error={confirmError}
                   required
                 />
+              </div>
+
+              {/* Explicit Legal & Clinical Consent Checkboxes (Unselected by default) */}
+              <div
+                style={{
+                  border: `1.5px solid ${consentError ? 'var(--error)' : 'var(--border)'}`,
+                  backgroundColor: consentError ? 'var(--error-light)' : 'var(--surface-raised)',
+                  borderRadius: '14px',
+                  padding: '14px 16px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '11px',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--text-main)' }}>
+                    Consent &amp; Legal Acknowledgments *
+                  </span>
+                  <span style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--primary-dark)', backgroundColor: 'var(--primary-light)', padding: '2px 8px', borderRadius: '9999px' }}>
+                    Required
+                  </span>
+                </div>
+
+                <label
+                  htmlFor="signup-consent-terms-privacy"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '10px',
+                    cursor: 'pointer',
+                    fontSize: '0.8rem',
+                    lineHeight: 1.55,
+                    color: 'var(--text-muted)',
+                  }}
+                >
+                  <input
+                    id="signup-consent-terms-privacy"
+                    type="checkbox"
+                    checked={termsPrivacyConsent}
+                    onChange={(e) => {
+                      setTermsPrivacyConsent(e.target.checked);
+                      if (consentError) setConsentError('');
+                    }}
+                    style={{
+                      width: '17px',
+                      height: '17px',
+                      marginTop: '2px',
+                      accentColor: 'var(--primary)',
+                      flexShrink: 0,
+                      cursor: 'pointer',
+                    }}
+                  />
+                  <span>
+                    I have read and agree to the{' '}
+                    <Link to="/terms" target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} style={{ color: 'var(--primary)', fontWeight: 750, textDecoration: 'underline' }}>
+                      Terms &amp; Conditions
+                    </Link>
+                    ,{' '}
+                    <Link to="/privacy" target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} style={{ color: 'var(--primary)', fontWeight: 750, textDecoration: 'underline' }}>
+                      Privacy Policy
+                    </Link>
+                    ,{' '}
+                    <Link to="/cookie-policy" target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} style={{ color: 'var(--primary)', fontWeight: 750, textDecoration: 'underline' }}>
+                      Cookie Policy
+                    </Link>
+                    , and{' '}
+                    <Link to="/data-deletion" target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} style={{ color: 'var(--primary)', fontWeight: 750, textDecoration: 'underline' }}>
+                      Data Deletion Policy
+                    </Link>
+                    , and explicitly consent to the collection, storage, and processing of my{' '}
+                    {role === 'DOCTOR'
+                      ? 'account, clinic, and medical registration data.'
+                      : 'personal and health information (including Digital Health ID and uploaded records).'}
+                  </span>
+                </label>
+
+                {role === 'DOCTOR' && (
+                  <label
+                    htmlFor="signup-consent-doctor-terms"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: '10px',
+                      cursor: 'pointer',
+                      fontSize: '0.8rem',
+                      lineHeight: 1.55,
+                      color: 'var(--text-muted)',
+                    }}
+                  >
+                    <input
+                      id="signup-consent-doctor-terms"
+                      type="checkbox"
+                      checked={doctorTermsConsent}
+                      onChange={(e) => {
+                        setDoctorTermsConsent(e.target.checked);
+                        if (consentError) setConsentError('');
+                      }}
+                      style={{
+                        width: '17px',
+                        height: '17px',
+                        marginTop: '2px',
+                        accentColor: 'var(--primary)',
+                        flexShrink: 0,
+                        cursor: 'pointer',
+                      }}
+                    />
+                    <span>
+                      I agree to the{' '}
+                      <Link to="/doctor-terms" target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} style={{ color: 'var(--primary)', fontWeight: 750, textDecoration: 'underline' }}>
+                        Doctor Terms &amp; Conditions
+                      </Link>{' '}
+                      and{' '}
+                      <Link to="/refund-policy" target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} style={{ color: 'var(--primary)', fontWeight: 750, textDecoration: 'underline' }}>
+                        Refund &amp; Cancellation Policy
+                      </Link>
+                      , confirm that my NMC / State Medical Council registration details are valid and active, and undertake to comply with India’s Telemedicine Practice Guidelines, 2020.
+                    </span>
+                  </label>
+                )}
+
+                <label
+                  htmlFor="signup-consent-medical-ai"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '10px',
+                    cursor: 'pointer',
+                    fontSize: '0.8rem',
+                    lineHeight: 1.55,
+                    color: 'var(--text-muted)',
+                  }}
+                >
+                  <input
+                    id="signup-consent-medical-ai"
+                    type="checkbox"
+                    checked={medicalAiConsent}
+                    onChange={(e) => {
+                      setMedicalAiConsent(e.target.checked);
+                      if (consentError) setConsentError('');
+                    }}
+                    style={{
+                      width: '17px',
+                      height: '17px',
+                      marginTop: '2px',
+                      accentColor: 'var(--primary)',
+                      flexShrink: 0,
+                      cursor: 'pointer',
+                    }}
+                  />
+                  <span>
+                    I acknowledge the{' '}
+                    <Link to="/disclaimer" target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} style={{ color: 'var(--primary)', fontWeight: 750, textDecoration: 'underline' }}>
+                      Medical Disclaimer
+                    </Link>
+                    ,{' '}
+                    <Link to="/ai-policy" target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} style={{ color: 'var(--primary)', fontWeight: 750, textDecoration: 'underline' }}>
+                      AI Usage &amp; Disclaimer Policy
+                    </Link>
+                    {role === 'PATIENT' && (
+                      <>
+                        , and{' '}
+                        <Link to="/refund-policy" target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} style={{ color: 'var(--primary)', fontWeight: 750, textDecoration: 'underline' }}>
+                          Refund &amp; Cancellation Policy
+                        </Link>
+                      </>
+                    )}
+                    , and understand that Jivexa Health is <strong>not an emergency medical service</strong>
+                    {role === 'DOCTOR'
+                      ? ' and that I remain solely responsible for clinical consultations and digital prescriptions.'
+                      : ' and AI-generated outputs are informational only and not medical diagnoses.'}
+                  </span>
+                </label>
+
+                <div style={{ fontSize: '0.73rem', color: 'var(--text-light)' }}>
+                  Questions or complaints? See our{' '}
+                  <Link to="/grievance-policy" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--primary)', fontWeight: 700, textDecoration: 'underline' }}>
+                    Grievance Redressal Policy
+                  </Link>
+                  .
+                </div>
+
+                {consentError && (
+                  <div role="alert" style={{ fontSize: '0.79rem', color: 'var(--error)', fontWeight: 700 }}>
+                    {consentError}
+                  </div>
+                )}
               </div>
 
               {!isEmailVerified && (

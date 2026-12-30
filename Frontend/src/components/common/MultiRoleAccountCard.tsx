@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
@@ -24,6 +24,7 @@ export const MultiRoleAccountCard: React.FC = () => {
   const [clinicAddress, setClinicAddress] = useState('');
   const [city, setCity] = useState('');
   const [consultationFee, setConsultationFee] = useState('500');
+  const [doctorRoleConsent, setDoctorRoleConsent] = useState(false);
 
   if (!user) return null;
 
@@ -35,6 +36,10 @@ export const MultiRoleAccountCard: React.FC = () => {
 
   const handleApplyDoctor = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!doctorRoleConsent) {
+      setError('Please read and accept the Doctor Terms & Conditions and clinical declarations before submitting.');
+      return;
+    }
     setSubmitting(true);
     setError('');
     setSuccess('');
@@ -235,6 +240,50 @@ export const MultiRoleAccountCard: React.FC = () => {
             <Input label="City *" value={city} onChange={(e) => setCity(e.target.value)} required />
             <div style={{ gridColumn: '1 / -1' }}>
               <Input label="Clinic Address *" value={clinicAddress} onChange={(e) => setClinicAddress(e.target.value)} required />
+            </div>
+            <div style={{ gridColumn: '1 / -1' }}>
+              <label
+                htmlFor="multirole-doctor-consent"
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: '10px',
+                  cursor: 'pointer',
+                  fontSize: '0.8rem',
+                  lineHeight: 1.55,
+                  color: 'var(--text-muted)',
+                  padding: '10px 12px',
+                  borderRadius: '10px',
+                  backgroundColor: 'var(--surface)',
+                  border: '1px solid var(--border)',
+                }}
+              >
+                <input
+                  id="multirole-doctor-consent"
+                  type="checkbox"
+                  checked={doctorRoleConsent}
+                  onChange={(e) => {
+                    setDoctorRoleConsent(e.target.checked);
+                    if (error) setError('');
+                  }}
+                  style={{ width: '16px', height: '16px', marginTop: '2px', accentColor: 'var(--primary)', flexShrink: 0, cursor: 'pointer' }}
+                />
+                <span>
+                  I accept the{' '}
+                  <Link to="/doctor-terms" target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} style={{ color: 'var(--primary)', fontWeight: 700, textDecoration: 'underline' }}>
+                    Doctor Terms &amp; Conditions
+                  </Link>
+                  ,{' '}
+                  <Link to="/disclaimer" target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} style={{ color: 'var(--primary)', fontWeight: 700, textDecoration: 'underline' }}>
+                    Medical Disclaimer
+                  </Link>
+                  , and{' '}
+                  <Link to="/refund-policy" target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} style={{ color: 'var(--primary)', fontWeight: 700, textDecoration: 'underline' }}>
+                    Refund &amp; Cancellation Policy
+                  </Link>
+                  , confirm my registration details are active and accurate, and agree to comply with the Telemedicine Practice Guidelines, 2020.
+                </span>
+              </label>
             </div>
             <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end' }}>
               <Button type="submit" isLoading={submitting}>

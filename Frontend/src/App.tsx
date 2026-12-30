@@ -35,10 +35,20 @@ import {
   FAQ,
   Contact,
   Resources,
+} from './pages/public/StaticPages';
+
+import {
+  LegalHub,
   PrivacyPolicy,
   Terms,
   Disclaimer,
-} from './pages/public/StaticPages';
+  RefundPolicy,
+  DoctorTerms,
+  AiUsagePolicy,
+  GrievancePolicy,
+  DataDeletionPolicy,
+  CookiePolicy,
+} from './pages/public/LegalPages';
 
 // Auth Pages
 import {
@@ -306,6 +316,15 @@ export const App: React.FC = () => {
           />
 
           <Route
+            path="/legal"
+            element={
+              <PublicLayout>
+                <LegalHub />
+              </PublicLayout>
+            }
+          />
+
+          <Route
             path="/privacy"
             element={
               <PublicLayout>
@@ -323,6 +342,7 @@ export const App: React.FC = () => {
               </PublicLayout>
             }
           />
+          <Route path="/terms-and-conditions" element={<Navigate to="/terms" replace />} />
 
           <Route
             path="/disclaimer"
@@ -332,6 +352,66 @@ export const App: React.FC = () => {
               </PublicLayout>
             }
           />
+          <Route path="/medical-disclaimer" element={<Navigate to="/disclaimer" replace />} />
+
+          <Route
+            path="/refund-policy"
+            element={
+              <PublicLayout>
+                <RefundPolicy />
+              </PublicLayout>
+            }
+          />
+          <Route path="/refund-cancellation-policy" element={<Navigate to="/refund-policy" replace />} />
+
+          <Route
+            path="/doctor-terms"
+            element={
+              <PublicLayout>
+                <DoctorTerms />
+              </PublicLayout>
+            }
+          />
+
+          <Route
+            path="/ai-policy"
+            element={
+              <PublicLayout>
+                <AiUsagePolicy />
+              </PublicLayout>
+            }
+          />
+          <Route path="/ai-usage-policy" element={<Navigate to="/ai-policy" replace />} />
+
+          <Route
+            path="/grievance-policy"
+            element={
+              <PublicLayout>
+                <GrievancePolicy />
+              </PublicLayout>
+            }
+          />
+          <Route path="/grievance-redressal" element={<Navigate to="/grievance-policy" replace />} />
+
+          <Route
+            path="/data-deletion"
+            element={
+              <PublicLayout>
+                <DataDeletionPolicy />
+              </PublicLayout>
+            }
+          />
+          <Route path="/data-deletion-policy" element={<Navigate to="/data-deletion" replace />} />
+
+          <Route
+            path="/cookie-policy"
+            element={
+              <PublicLayout>
+                <CookiePolicy />
+              </PublicLayout>
+            }
+          />
+          <Route path="/cookies" element={<Navigate to="/cookie-policy" replace />} />
 
 
           {/* ================================================== */}

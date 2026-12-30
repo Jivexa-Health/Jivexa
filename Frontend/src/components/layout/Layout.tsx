@@ -266,45 +266,71 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
       {/* Footer */}
       <footer style={{ backgroundColor: 'var(--footer-bg)', color: 'rgba(255,255,255,0.7)', padding: '64px 0 32px 0', borderTop: '1px solid var(--border)' }}>
         <div className="container">
-          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr', gap: '48px', marginBottom: '48px' }} className="footer-grid-mobile">
+          <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 0.85fr 0.85fr 1.8fr', gap: '36px', marginBottom: '44px' }} className="footer-grid-mobile">
             <div>
               <BrandLogo size="md" variant="light" style={{ marginBottom: '16px' }} />
-              <p style={{ fontSize: '0.9rem', lineHeight: '1.6', marginBottom: '20px', maxWidth: '360px' }}>
+              <p style={{ fontSize: '0.9rem', lineHeight: '1.6', marginBottom: '18px', maxWidth: '340px' }}>
                 Combining intelligent technology, healthcare information, and patient support to help you understand and manage your health journey.
               </p>
-              <div style={{ fontSize: '0.82rem', color: 'rgba(255,255,255,0.5)' }}>
-                Primary Domain:{' '}
-                <a href="https://jivexahealth.com" style={{ color: '#5eead4', fontWeight: 600 }}>
-                  jivexahealth.com
-                </a>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.82rem', color: 'rgba(255,255,255,0.55)' }}>
+                <div>
+                  Website:{' '}
+                  <a href="https://jivexahealth.com" target="_blank" rel="noopener noreferrer" style={{ color: '#5eead4', fontWeight: 600 }}>
+                    https://jivexahealth.com
+                  </a>
+                </div>
+                <div>
+                  Contact Email:{' '}
+                  <a href="mailto:jivexahealth@gmail.com" style={{ color: '#5eead4', fontWeight: 600 }}>
+                    jivexahealth@gmail.com
+                  </a>
+                </div>
               </div>
             </div>
 
             <div>
               <h4 style={{ color: 'white', marginBottom: '16px', fontSize: '1rem' }}>Platform</h4>
               <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.9rem' }}>
-                <li><Link to="/about" style={{ color: 'rgba(255,255,255,0.7)' }}>About Jivexa Health</Link></li>
-                <li><Link to="/how-it-works" style={{ color: 'rgba(255,255,255,0.7)' }}>How It Works</Link></li>
-                <li><Link to="/for-doctors" style={{ color: 'rgba(255,255,255,0.7)' }}>For Doctors</Link></li>
-                <li><Link to="/for-pharmacies" style={{ color: 'rgba(255,255,255,0.7)' }}>For Pharmacies</Link></li>
+                <li><Link to="/about" className="footer-legal-link" style={{ color: 'rgba(255,255,255,0.7)' }}>About Jivexa Health</Link></li>
+                <li><Link to="/how-it-works" className="footer-legal-link" style={{ color: 'rgba(255,255,255,0.7)' }}>How It Works</Link></li>
+                <li><Link to="/for-doctors" className="footer-legal-link" style={{ color: 'rgba(255,255,255,0.7)' }}>For Doctors</Link></li>
+                {!isPatientMvpOnly() && (
+                  <li><Link to="/for-pharmacies" className="footer-legal-link" style={{ color: 'rgba(255,255,255,0.7)' }}>For Pharmacies</Link></li>
+                )}
               </ul>
             </div>
 
             <div>
               <h4 style={{ color: 'white', marginBottom: '16px', fontSize: '1rem' }}>Resources</h4>
               <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.9rem' }}>
-                <li><Link to="/resources" style={{ color: 'rgba(255,255,255,0.7)' }}>Health Resources</Link></li>
-                <li><Link to="/faq" style={{ color: 'rgba(255,255,255,0.7)' }}>FAQs</Link></li>
-                <li><Link to="/contact" style={{ color: 'rgba(255,255,255,0.7)' }}>Contact Us</Link></li>
+                <li><Link to="/resources" className="footer-legal-link" style={{ color: 'rgba(255,255,255,0.7)' }}>Health Resources</Link></li>
+                <li><Link to="/faq" className="footer-legal-link" style={{ color: 'rgba(255,255,255,0.7)' }}>FAQs</Link></li>
+                <li><Link to="/contact" className="footer-legal-link" style={{ color: 'rgba(255,255,255,0.7)' }}>Contact Us</Link></li>
+                <li><Link to="/legal" className="footer-legal-link" style={{ color: 'rgba(255,255,255,0.7)' }}>Legal Center</Link></li>
               </ul>
             </div>
 
             <div>
-              <h4 style={{ color: 'white', marginBottom: '16px', fontSize: '1rem' }}>Legal</h4>
-              <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.9rem' }}>
-                <li><Link to="/privacy" style={{ color: 'rgba(255,255,255,0.7)' }}>Privacy Policy</Link></li>
-                <li><Link to="/terms" style={{ color: 'rgba(255,255,255,0.7)' }}>Terms & Conditions</Link></li>
-                <li><Link to="/disclaimer" style={{ color: 'rgba(255,255,255,0.7)' }}>Medical Disclaimer</Link></li>
+              <h4 style={{ color: 'white', marginBottom: '16px', fontSize: '1rem' }}>Legal &amp; Policies</h4>
+              <ul
+                className="footer-legal-links-grid"
+                style={{
+                  listStyle: 'none',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                  gap: '10px 20px',
+                  fontSize: '0.88rem',
+                }}
+              >
+                <li><Link to="/terms" className="footer-legal-link" style={{ color: 'rgba(255,255,255,0.74)' }}>Terms &amp; Conditions</Link></li>
+                <li><Link to="/privacy" className="footer-legal-link" style={{ color: 'rgba(255,255,255,0.74)' }}>Privacy Policy</Link></li>
+                <li><Link to="/disclaimer" className="footer-legal-link" style={{ color: 'rgba(255,255,255,0.74)' }}>Medical Disclaimer</Link></li>
+                <li><Link to="/refund-policy" className="footer-legal-link" style={{ color: 'rgba(255,255,255,0.74)' }}>Refund &amp; Cancellation Policy</Link></li>
+                <li><Link to="/doctor-terms" className="footer-legal-link" style={{ color: 'rgba(255,255,255,0.74)' }}>Doctor Terms &amp; Conditions</Link></li>
+                <li><Link to="/ai-policy" className="footer-legal-link" style={{ color: 'rgba(255,255,255,0.74)' }}>AI Usage &amp; Disclaimer Policy</Link></li>
+                <li><Link to="/grievance-policy" className="footer-legal-link" style={{ color: 'rgba(255,255,255,0.74)' }}>Grievance Redressal Policy</Link></li>
+                <li><Link to="/data-deletion" className="footer-legal-link" style={{ color: 'rgba(255,255,255,0.74)' }}>Data Deletion Policy</Link></li>
+                <li><Link to="/cookie-policy" className="footer-legal-link" style={{ color: 'rgba(255,255,255,0.74)' }}>Cookie Policy</Link></li>
               </ul>
             </div>
           </div>
@@ -313,7 +339,7 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
 
           <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '16px', fontSize: '0.8rem', color: 'rgba(255,255,255,0.5)' }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '12px' }}>
-              <p>© {new Date().getFullYear()} Jivexa Health OS. All rights reserved.</p>
+              <p>© {new Date().getFullYear()} Jivexa Health. All rights reserved.</p>
               <span aria-hidden="true" style={{ color: 'rgba(255,255,255,0.22)' }}>•</span>
               <Link
                 to="/admin/login"
@@ -329,8 +355,8 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
                 Admin Login
               </Link>
             </div>
-            <p style={{ maxWidth: '600px', textAlign: 'right' }} className="footer-disclaimer-mobile">
-              Disclaimer: Jivexa Health provides general healthcare technology services and informational guides. It is not a direct healthcare provider, hospital, or pharmacist.
+            <p style={{ maxWidth: '620px', textAlign: 'right' }} className="footer-disclaimer-mobile">
+              Disclaimer: Jivexa Health is a healthcare technology platform and is not an emergency medical service. AI outputs are informational only and not medical diagnoses.
             </p>
           </div>
         </div>
@@ -338,7 +364,14 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
 
       {/* Embedded Mobile CSS Styles */}
       <style>{`
-        .footer-admin-link:hover { color: #34d399 !important; text-decoration: underline !important; }
+        .footer-admin-link:hover,
+        .footer-legal-link:hover { color: #34d399 !important; text-decoration: underline !important; }
+        @media (max-width: 1024px) {
+          .footer-grid-mobile {
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+            gap: 32px !important;
+          }
+        }
         @media (max-width: 768px) {
           .sr-mobile-hide { display: none !important; }
           .sr-mobile-show { display: block !important; }
@@ -349,6 +382,11 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
           .footer-disclaimer-mobile {
             text-align: left !important;
             max-width: 100% !important;
+          }
+        }
+        @media (max-width: 480px) {
+          .footer-legal-links-grid {
+            grid-template-columns: 1fr !important;
           }
         }
       `}</style>

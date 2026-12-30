@@ -470,8 +470,10 @@ export const Contact: React.FC = () => {
                   <Mail size={18} />
                 </div>
                 <div>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 600 }}>Support Email</div>
-                  <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)' }}>support@jivexahealth.com</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 600 }}>Support &amp; Grievance Email</div>
+                  <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)' }}>
+                    <a href="mailto:jivexahealth@gmail.com" style={{ color: 'var(--primary)' }}>jivexahealth@gmail.com</a>
+                  </div>
                 </div>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -491,6 +493,10 @@ export const Contact: React.FC = () => {
                   <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 600 }}>Response Window</div>
                   <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)' }}>Mon–Sat · Within 24 hours</div>
                 </div>
+              </div>
+              <div style={{ borderTop: '1px solid var(--border)', paddingTop: '12px', display: 'flex', flexWrap: 'wrap', gap: '12px', fontSize: '0.82rem', fontWeight: 700 }}>
+                <Link to="/grievance-policy" style={{ color: 'var(--primary)' }}>Grievance Redressal Policy →</Link>
+                <Link to="/data-deletion" style={{ color: 'var(--primary)' }}>Data Deletion Policy →</Link>
               </div>
             </Card>
           </div>
@@ -573,70 +579,15 @@ export const Resources: React.FC = () => {
   );
 };
 
-// --- LEGAL & GOVERNANCE PAGES ---
-const LegalDocLayout: React.FC<{ badge: string; title: string; subtitle: string; sections: { heading: string; body: string }[] }> = ({
-  badge,
-  title,
-  subtitle,
-  sections
-}) => (
-  <div style={{ padding: '72px 24px', backgroundColor: 'var(--background)' }} className="animate-fade-in">
-    <div className="container" style={{ maxWidth: '860px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      <Card className="gold-hairline-top" style={{ padding: '36px 32px' }}>
-        <span className="gold-accent-pill" style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: '12px' }}>
-          <Shield size={12} /> {badge}
-        </span>
-        <h1 style={{ fontSize: 'clamp(1.8rem, 3.2vw, 2.3rem)', fontWeight: 800, color: 'var(--text-main)', margin: '0 0 8px 0' }}>{title}</h1>
-        <p style={{ color: 'var(--text-muted)', fontSize: '0.96rem', lineHeight: 1.6, margin: 0 }}>{subtitle}</p>
-      </Card>
-
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-        {sections.map((s) => (
-          <Card key={s.heading} style={{ padding: '24px 28px' }}>
-            <h2 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-main)', margin: '0 0 8px 0' }}>{s.heading}</h2>
-            <p style={{ fontSize: '0.93rem', color: 'var(--text-muted)', lineHeight: 1.7, margin: 0 }}>{s.body}</p>
-          </Card>
-        ))}
-      </div>
-    </div>
-  </div>
-);
-
-export const PrivacyPolicy: React.FC = () => (
-  <LegalDocLayout
-    badge="Data Governance • jivexahealth.com"
-    title="Privacy Policy"
-    subtitle="How Jivexa Health OS protects patient identities, diagnostic reports, appointment histories, and explicit medical consent."
-    sections={[
-      { heading: '1. Patient Data Isolation & Encryption', body: 'Patient records, lab reports, and health profiles are strictly isolated per authenticated user. Sensitive medical documents remain private by default and are never disclosed publicly.' },
-      { heading: '2. Explicit Consent Controls', body: 'Verified doctors may access shared patient reports only when the patient grants consent or shares reports during consultation booking. Patients can revoke access permissions at any time.' },
-      { heading: '3. Audit Logging & Account Security', body: 'Passwords are hashed securely, sessions use authenticated JWT validation, and sensitive administrative and health-record actions are logged for security traceability.' }
-    ]}
-  />
-);
-
-export const Terms: React.FC = () => (
-  <LegalDocLayout
-    badge="Platform Terms • jivexahealth.com"
-    title="Terms & Conditions"
-    subtitle="Terms governing patient accounts, verified medical practitioners, appointment bookings, and AI support tools on Jivexa Health."
-    sections={[
-      { heading: '1. Unified Account & Truthful Credentials', body: 'Each email registers a single unified JIVEXA account. Healthcare practitioners must provide accurate medical council registration numbers and qualifications subject to administrator verification.' },
-      { heading: '2. Acceptable Platform Use', body: 'Users agree not to attempt unauthorized access to another user’s medical records, bypass daily AI usage limits, or misrepresent clinical credentials.' },
-      { heading: '3. Service Availability', body: 'Jivexa Health continuously maintains appointment scheduling, health vaulting, and AI tools; certain future ecosystem services are clearly marked as upcoming roadmap modules.' }
-    ]}
-  />
-);
-
-export const Disclaimer: React.FC = () => (
-  <LegalDocLayout
-    badge="Clinical Safety Notice • jivexahealth.com"
-    title="Medical Disclaimer"
-    subtitle="Important clinical boundaries regarding JIVEXA Health AI Assistant, AI Report Analyzer, and informational health guides."
-    sections={[
-      { heading: '1. Informational Support Only', body: 'JIVEXA Health AI Assistant and AI Medical Report Analyzer provide informational support to help users understand medical terminology and lab reference ranges. They do not establish a clinical diagnosis or replace licensed physician judgment.' },
-      { heading: '2. Emergency Guidance', body: 'In case of sudden chest pain, severe breathing difficulty, neurological symptoms, trauma, or any life-threatening medical emergency, contact local emergency medical services or visit the nearest hospital immediately.' },
-      { heading: '3. Practitioner Verification Scope', body: 'Consultation appointments connect you with practitioners verified against submitted registration details; clinical advice during appointments remains the sole responsibility of the consulting doctor.' }
-    ]}
-  />
-);
+export {
+  LegalHub,
+  PrivacyPolicy,
+  Terms,
+  Disclaimer,
+  RefundPolicy,
+  DoctorTerms,
+  AiUsagePolicy,
+  GrievancePolicy,
+  DataDeletionPolicy,
+  CookiePolicy,
+} from './LegalPages';
