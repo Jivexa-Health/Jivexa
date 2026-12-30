@@ -83,8 +83,8 @@ export const LEGAL_POLICY_DOCUMENTS: LegalPolicyDocument[] = [
     badge: 'Platform Terms • jivexahealth.com',
     subtitle:
       'Governing patient and doctor accounts, verified doctor discovery, appointment booking, online consultations, AI educational tools, and digital health records on Jivexa Health.',
-    effectiveDate: BRAND_CONTACT.effectiveDatePlaceholder,
-    lastUpdated: 'December 30, 2026 (Draft for Legal Review)',
+    effectiveDate: 'December 30, 2026',
+    lastUpdated: 'December 30, 2026',
     appliesTo: 'All visitors, Patients, and Registered Medical Practitioners',
     summaryCallout: {
       variant: 'amber',
@@ -95,14 +95,14 @@ export const LEGAL_POLICY_DOCUMENTS: LegalPolicyDocument[] = [
     sections: [
       {
         id: 'scope-and-entity',
-        heading: '1. Platform Operator & Scope of Currently Launched Services',
+        heading: '1. Platform Operator & Scope of Launched Services',
         paragraphs: [
-          `These Terms & Conditions ("Terms") constitute a binding electronic agreement between you ("User", "Patient", or "Doctor") and ${BRAND_CONTACT.brandName} (operated by ${BRAND_CONTACT.legalEntityPlaceholder}, registered address: ${BRAND_CONTACT.registeredAddressPlaceholder}, registration number: ${BRAND_CONTACT.registrationNumberPlaceholder}), governing access to ${BRAND_CONTACT.website} ("Platform").`,
-          'These Terms apply exclusively to the services currently launched and active on Jivexa Health:',
+          `These Terms & Conditions ("Terms") constitute a binding electronic agreement between you ("User", "Patient", or "Doctor") and ${BRAND_CONTACT.brandName} (accessible at ${BRAND_CONTACT.website}, contact email: ${BRAND_CONTACT.email}) governing your access to and use of the Jivexa Health platform ("Platform").`,
+          'These Terms apply exclusively to the services currently active on Jivexa Health:',
         ],
         bullets: [
           'Doctor Discovery & Appointment Booking: Searching verified doctors by specialization, city, or location radius, viewing consultation modes and fees, and booking available time slots.',
-          'Online Doctor Consultations: Video consultations (and in-person clinic bookings where chosen by the patient), consultation summaries, and digital prescriptions issued directly by verified doctors.',
+          'Online Doctor Consultations: Video consultations (and in-person clinic visits where chosen by the patient), consultation summaries, and digital prescriptions issued directly by verified doctors.',
           'AI-Powered Medical Report Analysis: Automated text extraction and educational biomarker explanations for uploaded diagnostic PDFs or lab images, plus report-scoped AI follow-up chat.',
           'AI Health Assistant: 24/7 conversational AI informational guidance for general health literacy and preparation for doctor visits.',
           'Digital Health Records & Health ID (JHID): Personal encrypted health vault for medical reports, prescriptions, allergies, conditions, and a platform-issued JIVEXA Health ID (JHID) with optional emergency summary lookup.',
@@ -137,7 +137,7 @@ export const LEGAL_POLICY_DOCUMENTS: LegalPolicyDocument[] = [
           'Understand that AI Health Assistant responses and AI Report Analyzer outputs are educational aids—never self-medicate, alter prescribed dosages, or delay professional care based solely on AI output.',
           'Upload only authentic medical reports belonging to you (or an individual for whom you hold lawful parental/guardian authorization). Do not upload third-party personal data without authorization.',
           'Manage sharing consent responsibly: medical reports in your vault remain private by default unless you explicitly select them to share with a doctor during booking or from My Appointments.',
-          'Attend confirmed online or in-person consultations on time and follow the Refund & Cancellation Policy for schedule changes.',
+          'Attend confirmed online or in-person consultations on time and review our Refund & Cancellation Policy (/refund-policy) before cancelling or rescheduling a booking.',
         ],
       },
       {
@@ -167,9 +167,9 @@ export const LEGAL_POLICY_DOCUMENTS: LegalPolicyDocument[] = [
       },
       {
         id: 'fees-cancellations-ip',
-        heading: '7. Consultation Fees, Cancellations & Intellectual Property',
+        heading: '7. Consultation Fees, Cancellations, Refunds & Intellectual Property',
         paragraphs: [
-          'Doctors configure their own consultation fees (displayed in INR). Appointment cancellation, no-show, and refund rules are governed by our Refund & Cancellation Policy (/refund-policy).',
+          'Doctors configure and display their own consultation fees (in INR) on their profiles. Appointment cancellations, no-shows, technical consultation disruptions, and fee refunds are governed strictly by our Refund & Cancellation Policy (/refund-policy), including 100% refund on doctor cancellation, tiered patient cancellation refunds calculated from payment confirmation (100% within 1 hour, 90% after 1 hour up to 5 hours, 50% after 5 hours), 50% refund on appointment-day cancellations (overriding time-based tiers) and patient no-shows, and 100% refund or free rescheduling for verified technical failures.',
           'All Jivexa Health software, interface designs, trademarks, logos, AI safety pipelines, and documentation are owned by or licensed to Jivexa Health. You retain ownership of the personal health records and reports you upload, while granting Jivexa Health a limited, revocable license to process and display them strictly to deliver the services you request.',
         ],
       },
@@ -177,7 +177,7 @@ export const LEGAL_POLICY_DOCUMENTS: LegalPolicyDocument[] = [
         id: 'liability-and-termination',
         heading: '8. Disclaimers, Limitation of Liability & Account Suspension',
         paragraphs: [
-          'To the maximum extent permitted by applicable Indian law, Jivexa Health provides the platform on an "as is" and "as available" basis and disclaims liability for clinical decisions made by independent doctors, inaccuracies in patient-supplied data or OCR/AI report parsing, or internet/device failures outside our control. [PLACEHOLDER: Legal counsel to confirm statutory liability cap formula (e.g., fees paid in preceding X months) and consumer law carve-outs].',
+          'To the maximum extent permitted by applicable Indian law, Jivexa Health provides the platform on an "as is" and "as available" basis and disclaims liability for clinical decisions made by independent doctors, inaccuracies in patient-supplied data or OCR/AI report parsing, or network/device failures outside our control. Jivexa Health’s aggregate liability arising out of or relating to platform services shall not exceed the consultation or platform fees actually paid by you through Jivexa Health during the preceding three (3) months for the specific service giving rise to the claim, without limiting any non-waivable rights available to consumers under Indian law.',
           'We may suspend or terminate access to accounts that submit falsified medical credentials, violate these Terms, abuse AI quotas, or trigger lawful takedown or security requirements, subject to notice and grievance review where appropriate.',
         ],
       },
@@ -185,7 +185,7 @@ export const LEGAL_POLICY_DOCUMENTS: LegalPolicyDocument[] = [
         id: 'governing-law',
         heading: '9. Governing Law, Dispute Resolution & Contact',
         paragraphs: [
-          `These Terms are governed by the laws of India. Subject to applicable consumer protection rights, disputes shall be subject to the exclusive jurisdiction of courts at ${BRAND_CONTACT.jurisdictionPlaceholder}.`,
+          'These Terms are governed by and construed in accordance with the laws of India. Any disputes arising out of or in connection with these Terms shall be subject to the jurisdiction of competent courts in India in accordance with applicable law.',
           `For support, legal notices, or policy questions, contact ${BRAND_CONTACT.email} or review our Grievance Redressal Policy (/grievance-policy).`,
         ],
       },
@@ -393,86 +393,98 @@ export const LEGAL_POLICY_DOCUMENTS: LegalPolicyDocument[] = [
     title: 'Refund & Cancellation Policy',
     badge: 'Appointments & Fees • jivexahealth.com',
     subtitle:
-      'Transparent rules for doctor appointment cancellations, rescheduling, no-shows, online consultation disruptions, and fee refunds on Jivexa Health.',
-    effectiveDate: BRAND_CONTACT.effectiveDatePlaceholder,
-    lastUpdated: 'December 30, 2026 (Draft for Legal Review)',
+      'Clear refund tiers and cancellation rules for doctor appointments and online consultations on Jivexa Health.',
+    effectiveDate: 'December 30, 2026',
+    lastUpdated: 'December 30, 2026',
     appliesTo: 'Doctor Discovery, Appointment Bookings & Online/Clinic Consultations',
     summaryCallout: {
-      variant: 'amber',
-      title: 'Payment Integration & Business Parameter Notice',
+      variant: 'emerald',
+      title: 'How Refund Windows & Appointment-Day Priority Work',
       body:
-        'Doctors list consultation fees (in INR) on their profiles. Where online payment gateway checkout is not yet active, fees are settled directly with the clinic/practitioner. Specific cutoff hours and refund percentages below contain [PLACEHOLDER] markers awaiting final commercial & legal sign-off.',
+        'Patient cancellation time tiers (within 1 hour, 1–5 hours, and after 5 hours) are calculated from the timestamp of payment confirmation. For any patient-initiated cancellation occurring on the scheduled appointment date, the appointment-day rule (50% refund) overrides time-based rules.',
     },
     sections: [
       {
         id: 'scope-and-payment-mode',
-        heading: '1. Scope & Consultation Fee Payment Responsibilities',
+        heading: '1. Scope & Consultation Fee Responsibilities',
         paragraphs: [
-          'This policy governs cancellations and refunds solely for doctor appointments and online/in-person consultations booked through Jivexa Health. It does not apply to unlaunched modules (such as pharmacy or ambulance services).',
-          'Payment Architecture Disclosure: [PLACEHOLDER: Specify whether online prepayment via Razorpay/Stripe is active in production or whether consultation fees displayed on doctor profiles are payable directly to the doctor/clinic, and specify any platform/convenience fee].',
+          'This Refund & Cancellation Policy governs appointments and consultations booked through Jivexa Health. Unlaunched roadmap modules (such as pharmacy orders or ambulance dispatch) are not covered by this policy.',
+          'Each verified doctor sets and displays their consultation fee (in INR) on their profile prior to booking. Refunds described in this policy apply to confirmed consultation fee payments made in connection with a booked appointment.',
         ],
         bullets: [
-          'Displayed Fees: Each verified doctor sets and displays their consultation fee (₹) prior to booking confirmation.',
-          'Free Platform Features: Patient account registration, JHID generation, Health Vault storage, and free daily-tier AI Health Assistant / Report Analyzer usage carry no consultation fee.',
-          'Tax & Receipts: Consulting doctors are responsible for issuing appropriate consultation fee receipts and complying with applicable tax obligations for clinical fees.',
+          'Free Platform Services: Patient account registration, JIVEXA Health ID (JHID) generation, Health Vault storage, and daily free-tier AI Health Assistant / AI Report Analyzer usage carry no consultation fee.',
+          'Completed Consultations: Once a doctor consultation has been completed and clinical advice or a digital prescription has been rendered, the consultation fee is non-refundable except in verified cases of duplicate payment or verified technical failure.',
         ],
       },
       {
         id: 'cancellation-refund-matrix',
-        heading: '2. Cancellation & Refund Scenarios',
+        heading: '2. Refund & Cancellation Schedule',
+        paragraphs: [
+          'Refund eligibility is determined by who initiated the cancellation, when it occurred relative to payment confirmation and the scheduled appointment date, and whether the session experienced a verified technical failure:',
+        ],
         table: {
-          headers: ['Scenario', 'How It Works on Jivexa', 'Refund / Fee Outcome'],
+          headers: ['Scenario', 'Condition / Calculation Basis', 'Refund Entitlement'],
           rows: [
             [
-              'Cancelled While Pending Doctor Approval',
-              'Patient cancels a Pending appointment from My Appointments before the doctor accepts.',
-              'No consultation delivered. Any prepaid online consultation fee is eligible for 100% refund [PLACEHOLDER: specify if payment gateway fee is waived or deducted].',
+              'Doctor Cancellation',
+              'Doctor cancels a Confirmed appointment or rejects a Pending paid booking.',
+              '100% refund',
             ],
             [
-              'Patient Cancels Confirmed Appointment (Timely)',
-              'Patient cancels a Confirmed slot via My Appointments before the cutoff window.',
-              '[PLACEHOLDER: Specify cutoff window, e.g., at least 4–24 hours prior to slot -> 100% refund or rescheduling option].',
+              'Patient Cancellation — Within 1 Hour',
+              'Patient cancels within 1 hour of payment confirmation (and NOT on the appointment date).',
+              '100% refund',
             ],
             [
-              'Patient Late Cancellation or No-Show',
-              'Patient cancels after the cutoff window or fails to attend the online/clinic slot.',
-              '[PLACEHOLDER: Specify late cancellation deduction % / no-show forfeiture rule subject to doctor & consumer policy review].',
+              'Patient Cancellation — After 1 Hour & Up to 5 Hours',
+              'Patient cancels more than 1 hour and up to 5 hours after payment confirmation (and NOT on the appointment date).',
+              '90% refund',
             ],
             [
-              'Doctor Rejects or Cancels Appointment',
-              'Doctor rejects a Pending booking or cancels a Confirmed appointment (or fails to attend).',
-              '100% refund of any prepaid online consultation fee with zero penalty to the patient.',
+              'Patient Cancellation — After 5 Hours',
+              'Patient cancels more than 5 hours after payment confirmation.',
+              '50% refund',
             ],
             [
-              'Technical Failure (Online Video Consultation)',
-              'Verifiable platform or severe connectivity disruption prevents the online consultation from taking place.',
-              'Eligible for priority free rescheduling or full refund upon review of incident report submitted within [PLACEHOLDER: e.g., 24–48 hours].',
+              'Appointment-Day Cancellation (Patient)',
+              'Patient cancels on the scheduled calendar date of the appointment (overrides all time-based rules above).',
+              '50% refund',
             ],
             [
-              'Completed Consultation',
-              'Appointment is marked Completed and/or a digital prescription or clinical summary is issued.',
-              'Consultation fees are non-refundable once medical services are rendered, except in verified cases of duplicate billing or material service failure.',
+              'Patient No-Show',
+              'Patient fails to join or attend the confirmed online or in-person appointment.',
+              '50% refund',
+            ],
+            [
+              'Verified Technical Failure',
+              'Verified platform or audio/video connectivity failure prevents the online consultation from taking place.',
+              '100% refund or free rescheduling',
             ],
           ],
+        },
+        callout: {
+          variant: 'amber',
+          title: 'Priority Rule for Same-Day / Appointment-Day Bookings',
+          body:
+            'Time windows are measured from payment confirmation, except that appointment-day rules always take priority for patient cancellations. If a patient cancels on the calendar date of the appointment—even within 1 hour or within 5 hours of payment confirmation—the appointment-day cancellation rate of 50% refund applies. Doctor cancellations always receive a 100% refund.',
         },
       },
       {
         id: 'how-to-cancel',
-        heading: '3. How to Cancel an Appointment',
+        heading: '3. How to Cancel or Report Technical Failure',
         bullets: [
-          'Log into your Patient account and open My Appointments.',
-          'Select an appointment with status Pending, Confirmed, or Upcoming and click Cancel Appointment.',
-          'Once cancelled, the doctor’s slot is released automatically and an audit record is logged.',
-          'Doctors unable to honor a Confirmed slot must cancel/update the appointment promptly with a documented reason so the patient is notified immediately.',
+          'Cancel via Dashboard: Sign in to your Patient account, open My Appointments, choose the Pending or Confirmed appointment, and confirm cancellation. Your booked slot is released immediately.',
+          'Doctor Cancellations: If a doctor cannot honor a Confirmed appointment, they must cancel or reject promptly with a documented reason so the patient receives a 100% refund without penalty.',
+          `Report Technical Issues or No-Show Disputes: Email ${BRAND_CONTACT.email} promptly with your Booking ID, scheduled slot date/time, and details of the technical disruption or billing concern so our support team can verify and process either a 100% refund or free rescheduling.`,
         ],
       },
       {
         id: 'refund-processing-timeline',
-        heading: '4. Refund Processing Timelines & Payment Disputes',
+        heading: '4. Refund Processing & Grievance Escalation',
         bullets: [
-          'Processing Window: Approved online refunds will be initiated to the original payment method within [PLACEHOLDER: e.g., 5–7 business days], subject to banking/UPI/card issuer settlement cycles.',
-          'Direct-to-Clinic Payments: If you paid the doctor or clinic directly outside an automated gateway, refund requests must be coordinated directly with the clinic, though Jivexa Support will assist in mediating unresolved disputes.',
-          `Dispute Reporting: Report duplicate charges, technical failures, or unresolved refund requests within [PLACEHOLDER: e.g., 7 days] by emailing ${BRAND_CONTACT.email} with your Booking ID and transaction reference, or via our Grievance Redressal Policy (/grievance-policy).`,
+          'Refund Method & Timelines: Approved refunds are returned to the original payment source in accordance with standard banking, card, or UPI processing timelines (typically 5–7 business days from approval).',
+          'Direct-to-Clinic Settlements: Where a consultation fee was paid directly to a doctor or clinic outside online prepayment, refund settlement is coordinated directly with that clinic, with Jivexa Support assisting on unresolved requests.',
+          `Dispute & Grievance Escalation: For duplicate charges, technical failure reviews, or delayed refunds, email ${BRAND_CONTACT.email} or file a grievance under our Grievance Redressal Policy (/grievance-policy).`,
         ],
       },
     ],

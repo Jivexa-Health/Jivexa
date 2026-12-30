@@ -182,6 +182,7 @@ const CalloutBox: React.FC<{ callout: PolicyCallout }> = ({ callout }) => {
 
 export const LegalDocumentPage: React.FC<{ policy: LegalPolicyDocument }> = ({ policy }) => {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const hasPlaceholders = JSON.stringify(policy).includes('[PLACEHOLDER:');
 
   return (
     <div
@@ -505,7 +506,7 @@ export const LegalDocumentPage: React.FC<{ policy: LegalPolicyDocument }> = ({ p
               </section>
             ))}
 
-            {/* Bottom Legal Review & Contact Card */}
+            {/* Bottom Legal Support & Contact Card */}
             <Card
               className="gold-hairline-top"
               style={{
@@ -516,26 +517,32 @@ export const LegalDocumentPage: React.FC<{ policy: LegalPolicyDocument }> = ({ p
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--primary-dark)', fontWeight: 800, fontSize: '0.96rem' }}>
                   <FileCheck2 size={18} style={{ color: 'var(--primary)' }} />
-                  <span>Legal Review Status &amp; Contact Information</span>
+                  <span>{hasPlaceholders ? 'Legal Review Status & Contact Information' : 'Policy Support & Contact Information'}</span>
                 </div>
-                <p style={{ margin: 0, fontSize: '0.87rem', color: 'var(--text-muted)', lineHeight: 1.65 }}>
-                  Items marked with{' '}
-                  <span
-                    style={{
-                      display: 'inline-block',
-                      backgroundColor: 'var(--gold-light)',
-                      color: 'var(--gold-deep)',
-                      border: '1px dashed var(--gold-border)',
-                      borderRadius: '6px',
-                      padding: '0 6px',
-                      fontSize: '0.82em',
-                      fontWeight: 700,
-                    }}
-                  >
-                    [PLACEHOLDER: ...]
-                  </span>{' '}
-                  require official corporate details, officer designations, or legal counsel sign-off prior to commercial enforcement.
-                </p>
+                {hasPlaceholders ? (
+                  <p style={{ margin: 0, fontSize: '0.87rem', color: 'var(--text-muted)', lineHeight: 1.65 }}>
+                    Items marked with{' '}
+                    <span
+                      style={{
+                        display: 'inline-block',
+                        backgroundColor: 'var(--gold-light)',
+                        color: 'var(--gold-deep)',
+                        border: '1px dashed var(--gold-border)',
+                        borderRadius: '6px',
+                        padding: '0 6px',
+                        fontSize: '0.82em',
+                        fontWeight: 700,
+                      }}
+                    >
+                      [PLACEHOLDER: ...]
+                    </span>{' '}
+                    require official corporate details, officer designations, or legal counsel sign-off prior to commercial enforcement.
+                  </p>
+                ) : (
+                  <p style={{ margin: 0, fontSize: '0.87rem', color: 'var(--text-muted)', lineHeight: 1.65 }}>
+                    For questions regarding this policy, consultation cancellations, or platform support, reach Jivexa Health using the official channels below.
+                  </p>
+                )}
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px', marginTop: '4px', fontSize: '0.85rem', fontWeight: 700 }}>
                   <a href={`mailto:${BRAND_CONTACT.email}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--primary-dark)' }}>
                     <Mail size={15} /> {BRAND_CONTACT.email}
