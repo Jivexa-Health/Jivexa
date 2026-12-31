@@ -625,7 +625,8 @@ export const nodeAuthSubmitVerification = async (payload: Record<string, any>): 
     return {
       success: true,
       message: res.data?.message,
-      accountStatus: res.data?.accountStatus
+      accountStatus: res.data?.accountStatus,
+      user: res.data?.user
     };
   } catch (err: any) {
     return {

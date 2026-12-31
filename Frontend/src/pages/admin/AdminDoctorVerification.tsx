@@ -202,6 +202,32 @@ export const AdminDoctorVerification: React.FC = () => {
                         {doc.clinicName} — {[doc.clinicAddress, doc.city, doc.state, doc.pincode].filter(Boolean).join(', ')} • Fee: ₹{doc.consultationFee}
                       </div>
                     )}
+                    {doc.availabilityText && (
+                      <div style={{ fontSize: '0.79rem', color: 'var(--primary-dark)', marginTop: '3px', fontWeight: 600 }}>
+                        Schedule: {doc.availabilityText}
+                      </div>
+                    )}
+                    {Array.isArray(doc.doctorVerification?.verificationDocuments) && doc.doctorVerification.verificationDocuments.length > 0 && (
+                      <div style={{ marginTop: '8px', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        {doc.doctorVerification.verificationDocuments.map((cdoc: any, idx: number) => (
+                          <span
+                            key={cdoc.id || idx}
+                            style={{
+                              fontSize: '0.72rem',
+                              fontWeight: 700,
+                              padding: '3px 9px',
+                              borderRadius: '8px',
+                              backgroundColor: 'var(--primary-light)',
+                              color: 'var(--primary-dark)',
+                              border: '1px solid rgba(5, 150, 105, 0.25)'
+                            }}
+                          >
+                            {cdoc.type || 'Credential'}: {cdoc.name}
+                            {cdoc.documentNumber ? ` (${cdoc.documentNumber})` : ''}
+                          </span>
+                        ))}
+                      </div>
+                    )}
 
                     {history.length > 0 && (
                       <div style={{ marginTop: '10px', padding: '10px 12px', backgroundColor: 'var(--surface-raised)', border: '1px solid var(--border)', borderRadius: '10px', fontSize: '0.78rem', color: 'var(--text-muted)' }}>

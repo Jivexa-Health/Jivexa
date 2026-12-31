@@ -236,10 +236,10 @@ export const DoctorSettings: React.FC = () => {
           </button>
           <div>
             <h1 style={{ fontSize: '1.42rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>
-              Doctor Profile & Availability Settings
+              Doctor Profile &amp; Clinic Availability
             </h1>
             <p style={{ color: 'var(--text-muted)', fontSize: '0.86rem', marginTop: '4px', marginBottom: 0 }}>
-              Manage your photo, qualifications, clinic details, consultation fees, and appointment slots.
+              Manage your personal info, photo, medical credentials, clinic details, fees, and Clinic Availability Schedule.
             </p>
           </div>
         </div>
@@ -352,19 +352,21 @@ export const DoctorSettings: React.FC = () => {
           </div>
         </Card>
 
-        {/* AVAILABILITY & AUTOMATIC SLOT SCHEDULE */}
-        <Card title={<div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Clock size={20} style={{ color: 'var(--primary)' }} /><span>Availability Schedule & Automatic Slots</span></div>}>
-          <AvailabilityScheduleEditor
-            showBlockedDates
-            value={availabilitySchedule}
-            onChange={(next) => {
-              setAvailabilitySchedule(next);
-              if (errorMsg) setErrorMsg('');
-            }}
-            blockedDates={blockedDates}
-            onBlockedDatesChange={setBlockedDates}
-          />
-        </Card>
+        {/* CLINIC AVAILABILITY SCHEDULE */}
+        <div id="availability-schedule">
+          <Card title={<div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Clock size={20} style={{ color: 'var(--primary)' }} /><span>Clinic Availability Schedule</span></div>}>
+            <AvailabilityScheduleEditor
+              showBlockedDates
+              value={availabilitySchedule}
+              onChange={(next) => {
+                setAvailabilitySchedule(next);
+                if (errorMsg) setErrorMsg('');
+              }}
+              blockedDates={blockedDates}
+              onBlockedDatesChange={setBlockedDates}
+            />
+          </Card>
+        </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
           <Button type="button" variant="outline" onClick={() => navigate('/doctor/dashboard')}>

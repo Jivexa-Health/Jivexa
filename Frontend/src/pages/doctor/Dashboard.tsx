@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useHealthData, Appointment } from '../../context/HealthDataContext';
 import {
@@ -149,6 +149,10 @@ export const DoctorDashboard: React.FC = () => {
   const displayedAppointments =
     activeTab === 'Pending' ? pendingList : activeTab === 'Confirmed' ? confirmedList : historyList;
 
+  if (user?.role === 'DOCTOR' && user?.onboarded === false) {
+    return <Navigate to="/doctor/onboarding" replace />;
+  }
+
   return (
     <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '24px' }} className="animate-fade-in">
       {/* HEADER BANNER */}
@@ -254,7 +258,7 @@ export const DoctorDashboard: React.FC = () => {
             Availability & Slots
           </Button>
           <Button
-            onClick={() => navigate('/doctor/settings')}
+            onClick={() => navigate('/doctor/profile')}
             style={{
               backgroundColor: 'white',
               color: '#065f46',
@@ -263,7 +267,7 @@ export const DoctorDashboard: React.FC = () => {
             }}
           >
             <Settings size={16} />
-            Profile Settings
+            Profile
           </Button>
         </div>
       </div>
@@ -292,12 +296,12 @@ export const DoctorDashboard: React.FC = () => {
                   : 'Practitioner Verification Pending Approval'}
               </strong>
               <span style={{ fontSize: '0.82rem', color: verificationStatus === 'REJECTED' ? '#b91c1c' : '#b45309' }}>
-                Unverified doctor profiles do not appear in Patient Find Doctor until approved. Complete your profile and credentials in Doctor Profile Management.
+                Unverified doctor profiles do not appear in Patient Find Doctor until approved. Manage your credentials and Clinic Availability Schedule in your Profile.
               </span>
             </div>
           </div>
-          <Button variant="outline" onClick={() => navigate('/doctor/settings')} style={{ borderRadius: '10px' }}>
-            Update Profile & Credentials
+          <Button variant="outline" onClick={() => navigate('/doctor/profile')} style={{ borderRadius: '10px' }}>
+            Open Profile &amp; Clinic Schedule
           </Button>
         </div>
       )}

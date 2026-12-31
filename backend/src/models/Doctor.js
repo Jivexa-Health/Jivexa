@@ -167,6 +167,19 @@ const doctorSchema = new mongoose.Schema(
       default: 'PENDING',
       index: true
     },
+    onboarded: {
+      type: Boolean,
+      default: true
+    },
+    onboardingStep: {
+      type: String,
+      enum: ['PROFILE', 'AVAILABILITY', 'SUBMITTED', 'COMPLETED'],
+      default: 'COMPLETED'
+    },
+    submittedForVerificationAt: {
+      type: Date,
+      default: null
+    },
     verificationDocuments: {
       type: [mongoose.Schema.Types.Mixed],
       default: []

@@ -42,6 +42,7 @@ export interface User {
   twoFactorEnabled?: boolean;
   accountStatus?: string;
   onboarded: boolean;
+  onboardingStep?: 'PROFILE' | 'AVAILABILITY' | 'SUBMITTED' | 'COMPLETED';
   phone?: string;
   dob?: string;
   gender?: string;
@@ -91,6 +92,8 @@ export interface AuthActionResult {
   email?: string;
   maskedEmail?: string;
   role?: UserRole;
+  onboarded?: boolean;
+  onboardingStep?: string;
   message?: string;
   previewUrl?: string;
   accountStatus?: string;
@@ -137,6 +140,7 @@ const mapNodeUserToUser = (nodeUser: any): User => ({
   twoFactorEnabled: Boolean(nodeUser.twoFactorEnabled),
   accountStatus: nodeUser.accountStatus || 'ACTIVE',
   onboarded: nodeUser.onboarded !== undefined ? Boolean(nodeUser.onboarded) : true,
+  onboardingStep: nodeUser.onboardingStep || undefined,
   phone: nodeUser.phone || '',
   dob: nodeUser.dob || '',
   gender: nodeUser.gender || '',
@@ -348,7 +352,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(userProfile);
         localStorage.setItem('jivexa_session_user', JSON.stringify(userProfile));
         setIsLoading(false);
-        return { success: true, role: userProfile.role };
+        return {
+          success: true,
+          role: userProfile.role,
+          onboarded: userProfile.onboarded,
+          onboardingStep: userProfile.onboardingStep
+        };
       } else {
         setIsLoading(false);
         return {
@@ -463,6 +472,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return {
             success: true,
             role: userProfile.role,
+            onboarded: userProfile.onboarded,
+            onboardingStep: userProfile.onboardingStep,
             requireEmailConfirmation: false,
             requireOtp: false,
             message: nodeRes.message
@@ -533,6 +544,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           success: true,
           verified: true,
           role: userProfile.role,
+          onboarded: userProfile.onboarded,
+          onboardingStep: userProfile.onboardingStep,
           otpPurpose: nodeRes.otpPurpose || purpose,
           message: nodeRes.message
         };
@@ -615,10 +628,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!nodeRes.success) {
         return { success: false, error: nodeRes.error || 'Verification submission failed.' };
       }
-      if (user) {
+      if (nodeRes.user) {
+        const updatedProfile = mapNodeUserToUser(nodeRes.user);
+        setUser(updatedProfile);
+        localStorage.setItem('jivexa_session_user', JSON.stringify(updatedProfile));
+      } else if (user) {
         await refreshUser();
       }
-      return { success: true, message: nodeRes.message || 'Verification submitted.', accountStatus: nodeRes.accountStatus || 'PENDING_VERIFICATION' };
+      return {
+        success: true,
+        message: nodeRes.message || 'Verification submitted.',
+        accountStatus: nodeRes.accountStatus || 'PENDING_VERIFICATION'
+      };
     } catch (e: any) {
       return { success: false, error: e.message || 'Failed to submit verification details.' };
     }

@@ -75,6 +75,7 @@ import { PatientAmbulanceBooking } from './pages/patient/AmbulanceBooking';
 
 // Doctor platform views
 import { DoctorDashboard } from './pages/doctor/Dashboard';
+import { DoctorOnboarding } from './pages/doctor/DoctorOnboarding';
 import { DoctorConsultation } from './pages/doctor/Consultation';
 import { DoctorSettings } from './pages/doctor/DoctorSettings';
 
@@ -771,6 +772,17 @@ export const App: React.FC = () => {
           />
 
           <Route
+            path="/doctor/onboarding"
+            element={
+              <ProtectedRoute allowedRoles={['DOCTOR']}>
+                <DashboardLayout>
+                  <DoctorOnboarding />
+                </DashboardLayout>
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
             path="/doctor/dashboard"
             element={
               <ProtectedRoute allowedRoles={['DOCTOR']}>
@@ -787,6 +799,17 @@ export const App: React.FC = () => {
               <ProtectedRoute allowedRoles={['DOCTOR']}>
                 <DashboardLayout>
                   <DoctorConsultation />
+                </DashboardLayout>
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/doctor/profile"
+            element={
+              <ProtectedRoute allowedRoles={['DOCTOR']}>
+                <DashboardLayout>
+                  <DoctorSettings />
                 </DashboardLayout>
               </ProtectedRoute>
             }

@@ -19,8 +19,14 @@ const doctorVerificationSchema = new mongoose.Schema(
       enum: ['PENDING', 'APPROVED', 'REJECTED', 'INFO_REQUESTED'],
       default: 'PENDING'
     },
+    submittedForVerification: { type: Boolean, default: false },
+    submittedAt: { type: Date, default: null },
     nmcRegistrationNumber: { type: String, trim: true, default: '' },
     stateMedicalCouncil: { type: String, trim: true, default: '' },
+    verificationDocuments: {
+      type: [mongoose.Schema.Types.Mixed],
+      default: undefined
+    },
     verifiedAt: { type: Date, default: null },
     verifiedBy: { type: String, default: '' },
     verifiedByName: { type: String, default: '' },
@@ -200,6 +206,15 @@ const userSchema = new mongoose.Schema(
     accountStatus: {
       type: String,
       default: 'ACTIVE'
+    },
+    onboarded: {
+      type: Boolean,
+      default: true
+    },
+    onboardingStep: {
+      type: String,
+      enum: ['PROFILE', 'AVAILABILITY', 'SUBMITTED', 'COMPLETED'],
+      default: undefined
     },
     adminRole: {
       type: String,
@@ -396,6 +411,8 @@ userSchema.methods.toAuthJSON = function () {
     verified: Boolean(this.verified || this.emailVerified),
     twoFactorEnabled: Boolean(this.twoFactorEnabled),
     accountStatus: this.accountStatus,
+    onboarded: this.onboarded !== undefined ? Boolean(this.onboarded) : true,
+    ...(this.onboardingStep ? { onboardingStep: this.onboardingStep } : {}),
     ...(isAdmin ? {
       adminRole: this.adminRole || 'SUPER_ADMIN',
       adminPermissions: Array.isArray(this.adminPermissions) ? this.adminPermissions : undefined

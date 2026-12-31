@@ -548,6 +548,136 @@ async function runTests() {
         'Blocking a date preserves all existing Confirmed appointments in Doctor Dashboard'
       );
     }
+
+    // 6. Streamlined Doctor Signup -> Complete Profile -> Clinic Availability -> Submit Verification -> Admin Approval
+    {
+      const onboardDocEmail = `onboard.doctor.${ts}@example.com`;
+      const minimalReg = await invokeApp('POST', '/api/auth/signup', {
+        body: {
+          name: 'Dr. Siddharth Rao',
+          email: onboardDocEmail,
+          password,
+          role: 'DOCTOR',
+          phone: '+91 98222 33444'
+        }
+      });
+      assert(
+        minimalReg.status === 201 &&
+          minimalReg.data?.user?.role === 'DOCTOR' &&
+          minimalReg.data?.user?.onboarded === false &&
+          minimalReg.data?.user?.onboardingStep === 'PROFILE',
+        'Minimal doctor signup succeeds with onboarded=false and onboardingStep=PROFILE'
+      );
+
+      const onboardToken = minimalReg.data.token;
+      const onboardDocId = minimalReg.data.user.id;
+
+      // Save Step 1: Complete Doctor Profile + Medical Credentials
+      const step1Save = await invokeApp('PUT', '/api/doctor/profile', {
+        headers: { Authorization: `Bearer ${onboardToken}` },
+        body: {
+          name: 'Dr. Siddharth Rao',
+          phone: '+91 98222 33444',
+          qualifications: 'MBBS, MS (Orthopedics)',
+          specialization: 'Orthopedic Surgeon',
+          nmcRegistrationNumber: 'NMC-ONBOARD-404',
+          stateMedicalCouncil: 'Karnataka Medical Council',
+          experienceYears: 8,
+          clinicName: 'Metro Ortho Care',
+          clinicAddress: 'Koramangala 4th Block',
+          city: 'Bengaluru',
+          consultationFee: 800,
+          consultationTypes: ['In-Person', 'Video'],
+          verificationDocuments: [
+            {
+              id: 'doc_cert_1',
+              name: 'NMC_Cert.pdf',
+              type: 'Medical Registration Certificate (NMC / SMC)',
+              documentNumber: 'NMC-ONBOARD-404'
+            }
+          ],
+          onboardingStep: 'AVAILABILITY'
+        }
+      });
+      assert(
+        step1Save.status === 200 &&
+          step1Save.data?.profile?.onboardingStep === 'AVAILABILITY' &&
+          step1Save.data?.profile?.nmcRegistrationNumber === 'NMC-ONBOARD-404',
+        'Onboarding Step 1 persists Doctor Profile and medical credentials cleanly'
+      );
+
+      // Submit Verification prematurely fails if missing required data? It has profile + schedule, so let's test Step 2 Availability update first
+      const step2Save = await invokeApp('PUT', '/api/doctor/availability', {
+        headers: { Authorization: `Bearer ${onboardToken}` },
+        body: {
+          availabilitySchedule: {
+            slotDurationMinutes: 20,
+            workingDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
+            weeklyOffDays: ['Sat', 'Sun'],
+            openingTime: '10:00',
+            closingTime: '18:00',
+            breaks: [{ startTime: '13:00', endTime: '14:00', label: 'Lunch Break' }]
+          },
+          onboardingStep: 'AVAILABILITY'
+        }
+      });
+      assert(
+        step2Save.status === 200 &&
+          step2Save.data?.availabilitySchedule?.slotDurationMinutes === 20,
+        'Onboarding Step 2 saves Clinic Availability Schedule cleanly'
+      );
+
+      // Step 3: Submit for Verification -> Pending Verification
+      const submitRes = await invokeApp('POST', '/api/auth/submit-verification', {
+        headers: { Authorization: `Bearer ${onboardToken}` },
+        body: {}
+      });
+      assert(
+        submitRes.status === 200 &&
+          submitRes.data?.user?.onboarded === true &&
+          submitRes.data?.user?.onboardingStep === 'SUBMITTED' &&
+          submitRes.data?.verificationStatus === 'PENDING' &&
+          submitRes.data?.doctorVerification?.submittedForVerification === true,
+        'Submit for Verification marks onboarded=true, onboardingStep=SUBMITTED, status=PENDING'
+      );
+
+      // Submitted unapproved doctor must remain hidden from Patient Find Doctor
+      const beforeApproveList = await invokeApp('GET', '/api/doctors');
+      assert(
+        beforeApproveList.status === 200 &&
+          !beforeApproveList.data.doctors.some((d) => d.id === onboardDocId),
+        'Submitted Pending Verification doctor stays hidden from Patient Find Doctor until Admin approval'
+      );
+
+      // Admin reviews and approves -> doctor goes live with 20-min automatic slots
+      const adminDoctors = await invokeApp('GET', '/api/admin/doctors', {
+        headers: { Authorization: `Bearer ${adminToken}` }
+      });
+      const queuedDoc = (adminDoctors.data?.doctors || []).find((d) => d.id === onboardDocId);
+      assert(
+        Boolean(queuedDoc) &&
+          Array.isArray(queuedDoc.doctorVerification?.verificationDocuments) &&
+          queuedDoc.doctorVerification.verificationDocuments.length === 1,
+        'Admin review queue displays submitted doctor profile and attached credentials'
+      );
+
+      const approveOnboarded = await invokeApp('PATCH', `/api/admin/doctors/${onboardDocId}/verify`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        body: { status: 'APPROVED', notes: 'Credentials verified in onboarding flow test' }
+      });
+      assert(approveOnboarded.status === 200, 'Admin approves onboarded doctor');
+
+      const wedDate = findUpcomingDateByWeekday('Wed', 2);
+      const liveSlotsRes = await invokeApp('GET', `/api/doctors/${onboardDocId}/slots?date=${wedDate}`);
+      // 10 AM - 6 PM (8h) minus 1h break = 7h = 420m / 20m = 21 slots
+      assert(
+        liveSlotsRes.status === 200 &&
+          liveSlotsRes.data.slotDurationMinutes === 20 &&
+          liveSlotsRes.data.slots.length === 21,
+        'Approved doctor goes live immediately with auto-generated 20-min slots',
+        `slots=${liveSlotsRes.data?.slots?.length}`
+      );
+    }
   } catch (err) {
     console.error('Test runner error:', err);
     failed++;

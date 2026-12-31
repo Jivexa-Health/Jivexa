@@ -52,10 +52,12 @@ const mergeDoctorUserAndProfile = (docUser, docProfile) => {
     email: profDoc?.email || base.email || '',
     phone: profDoc?.phone || base.phone || '',
     role: 'DOCTOR',
+    onboarded: base.onboarded !== undefined ? Boolean(base.onboarded) : profDoc?.onboarded !== undefined ? Boolean(profDoc.onboarded) : true,
+    onboardingStep: base.onboardingStep || profDoc?.onboardingStep || 'COMPLETED',
     professionalDetails: {
       ...existingProf,
-      specialization: profDoc?.specialization || existingProf.specialization || 'General Physician',
-      qualifications: profDoc?.qualification || existingProf.qualifications || existingProf.qualification || 'MBBS',
+      specialization: profDoc?.specialization || existingProf.specialization || '',
+      qualifications: profDoc?.qualification || existingProf.qualifications || existingProf.qualification || '',
       experienceYears: Number(profDoc?.experience ?? existingProf.experienceYears ?? existingProf.experience ?? 0),
       clinicName: profDoc?.clinicName || existingProf.clinicName || '',
       clinicAddress: profDoc?.clinicAddress || existingProf.clinicAddress || '',
@@ -101,7 +103,16 @@ const mergeDoctorUserAndProfile = (docUser, docProfile) => {
       rejectionReason: profDoc?.rejectionReason ?? base.doctorVerification?.rejectionReason ?? '',
       requestedInfoReason: profDoc?.requestedInfoReason ?? base.doctorVerification?.requestedInfoReason ?? '',
       infoRequestedAt: profDoc?.infoRequestedAt ?? base.doctorVerification?.infoRequestedAt ?? null,
-      verificationDocuments: profDoc?.verificationDocuments || [],
+      submittedForVerification: Boolean(
+        base.doctorVerification?.submittedForVerification || profDoc?.submittedForVerificationAt || docUser?.onboarded !== false
+      ),
+      submittedAt: profDoc?.submittedForVerificationAt ?? base.doctorVerification?.submittedAt ?? null,
+      verificationDocuments:
+        Array.isArray(profDoc?.verificationDocuments) && profDoc.verificationDocuments.length > 0
+          ? profDoc.verificationDocuments
+          : Array.isArray(base.doctorVerification?.verificationDocuments)
+            ? base.doctorVerification.verificationDocuments
+            : [],
       verificationHistory: Array.isArray(profDoc?.verificationHistory) && profDoc.verificationHistory.length > 0
         ? profDoc.verificationHistory
         : (base.doctorVerification?.verificationHistory || [])
@@ -201,9 +212,9 @@ const formatPublicDoctor = (user) => {
     name: user.name,
     fullName: user.fullName || user.name,
     avatarUrl: user.avatarUrl || prof.avatarUrl || '',
-    qualifications: prof.qualifications || prof.qualification || 'MBBS',
-    qualification: prof.qualifications || prof.qualification || 'MBBS',
-    specialization: prof.specialization || 'General Physician',
+    qualifications: prof.qualifications || prof.qualification || (user.onboarded === false ? '' : 'MBBS'),
+    qualification: prof.qualifications || prof.qualification || (user.onboarded === false ? '' : 'MBBS'),
+    specialization: prof.specialization || (user.onboarded === false ? '' : 'General Physician'),
     experienceYears: Number(prof.experienceYears ?? prof.experience ?? 0),
     experience: Number(prof.experienceYears ?? prof.experience ?? 0),
     clinicName: prof.clinicName || '',
@@ -234,6 +245,8 @@ const formatPublicDoctor = (user) => {
     approvedBy: user.doctorVerification?.verifiedBy || '',
     approvedByName: user.doctorVerification?.verifiedByName || '',
     rejectionReason: user.doctorVerification?.rejectionReason || '',
+    onboarded: user.onboarded !== undefined ? Boolean(user.onboarded) : true,
+    onboardingStep: user.onboardingStep || 'COMPLETED',
     isVerified: isDoctorApproved(user),
     verificationStatus: user.verificationStatus || user.doctorVerification?.status || 'PENDING'
   };
@@ -566,7 +579,7 @@ const getDoctorSlotsForDate = async (req, res) => {
 const getOwnDoctorProfile = async (req, res) => {
   try {
     const { merged: docUser } = await resolveDoctorRecord(req.user._id || req.user.id);
-    if (!docUser || docUser.role !== 'DOCTOR') {
+    if (!docUser || !getUserRoles(docUser).includes('DOCTOR')) {
       return res.status(403).json({ success: false, error: 'Doctor account required' });
     }
 
@@ -578,7 +591,10 @@ const getOwnDoctorProfile = async (req, res) => {
         email: docUser.email,
         phone: docUser.phone || '',
         accountStatus: docUser.accountStatus,
+        onboarded: docUser.onboarded !== undefined ? Boolean(docUser.onboarded) : true,
+        onboardingStep: docUser.onboardingStep || 'COMPLETED',
         doctorVerification: docUser.doctorVerification || { status: 'PENDING' },
+        verificationDocuments: docUser.doctorVerification?.verificationDocuments || [],
         isVerified: isDoctorApproved(docUser)
       }
     });
@@ -700,14 +716,41 @@ const persistDoctorProfileAndSchedule = async ({ docId, docUser, data }) => {
     docUser.markModified('professionalDetails');
   }
 
+  if (data.onboardingStep !== undefined) {
+    docUser.onboardingStep = data.onboardingStep;
+  }
+  if (data.onboarded !== undefined) {
+    docUser.onboarded = Boolean(data.onboarded);
+  }
+
+  const sanitizedDocs = Array.isArray(data.verificationDocuments)
+    ? data.verificationDocuments
+        .slice(0, 10)
+        .filter((d) => d && typeof d === 'object')
+        .map((d, idx) => ({
+          id: String(d.id || `doc_${Date.now()}_${idx}`),
+          name: String(d.name || d.fileName || `Credential ${idx + 1}`).trim().slice(0, 160),
+          type: String(d.type || 'Medical Registration Certificate').trim().slice(0, 80),
+          mimeType: String(d.mimeType || '').trim().slice(0, 80),
+          sizeBytes: Number(d.sizeBytes) || 0,
+          documentNumber: String(d.documentNumber || '').trim().slice(0, 80),
+          dataUrl: typeof d.dataUrl === 'string' && d.dataUrl.startsWith('data:') ? d.dataUrl : '',
+          uploadedAt: d.uploadedAt || new Date().toISOString()
+        }))
+    : undefined;
+
   // Never allow self-approval; update registration metadata while preserving verification status
   const currentVerif = docUser.doctorVerification || { status: 'PENDING' };
   docUser.doctorVerification = {
     ...currentVerif,
     status: currentVerif.status || 'PENDING',
     ...(data.nmcRegistrationNumber !== undefined ? { nmcRegistrationNumber: data.nmcRegistrationNumber } : {}),
-    ...(data.stateMedicalCouncil !== undefined ? { stateMedicalCouncil: data.stateMedicalCouncil } : {})
+    ...(data.stateMedicalCouncil !== undefined ? { stateMedicalCouncil: data.stateMedicalCouncil } : {}),
+    ...(sanitizedDocs !== undefined ? { verificationDocuments: sanitizedDocs } : {})
   };
+  if (typeof docUser.markModified === 'function') {
+    docUser.markModified('doctorVerification');
+  }
 
   await docUser.save();
 
@@ -715,6 +758,9 @@ const persistDoctorProfileAndSchedule = async ({ docId, docUser, data }) => {
   const doctorSyncFields = {
     ...(data.name ? { fullName: data.name } : {}),
     ...(data.phone !== undefined ? { phone: data.phone } : {}),
+    ...(data.onboardingStep !== undefined ? { onboardingStep: data.onboardingStep } : {}),
+    ...(data.onboarded !== undefined ? { onboarded: Boolean(data.onboarded) } : {}),
+    ...(sanitizedDocs !== undefined ? { verificationDocuments: sanitizedDocs } : {}),
     ...(updatedProf.specialization !== undefined ? { specialization: updatedProf.specialization } : {}),
     ...(updatedProf.qualifications !== undefined ? { qualification: updatedProf.qualifications } : {}),
     ...(updatedProf.experienceYears !== undefined ? { experience: updatedProf.experienceYears } : {}),

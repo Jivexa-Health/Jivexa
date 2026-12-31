@@ -373,11 +373,15 @@ const buildDoctorRegistrationPayloads = (body = {}, { name, cleanEmail, roleId, 
     };
   }
 
-  if (!phoneVal || !quals || !spec || !nmcNum || (!clinicName && !clinicAddress)) {
+  if (!phoneVal) {
     return {
-      error: 'Doctor registration requires phone number, medical qualification, specialization, registration number, and clinic/hospital details.'
+      error: 'Doctor registration requires a valid phone number.'
     };
   }
+
+  const hasCompletedProfileFields = Boolean(quals && spec && nmcNum && (clinicName || clinicAddress));
+  const onboardingComplete = hasCompletedProfileFields;
+  const onboardingStep = onboardingComplete ? 'COMPLETED' : 'PROFILE';
 
   const cTypes = Array.isArray(incomingProf.consultationTypes) && incomingProf.consultationTypes.length > 0
     ? incomingProf.consultationTypes
@@ -433,6 +437,12 @@ const buildDoctorRegistrationPayloads = (body = {}, { name, cleanEmail, roleId, 
     availText = incomingProf.availabilityText || derived.availabilityText;
   }
 
+  const verificationDocs = Array.isArray(body.verificationDocuments)
+    ? body.verificationDocuments
+    : Array.isArray(incomingProf.verificationDocuments)
+      ? incomingProf.verificationDocuments
+      : [];
+
   const professionalDetails = {
     specialization: spec,
     qualifications: quals,
@@ -459,8 +469,11 @@ const buildDoctorRegistrationPayloads = (body = {}, { name, cleanEmail, roleId, 
 
   const doctorVerification = {
     status: 'PENDING',
+    submittedForVerification: onboardingComplete,
+    submittedAt: onboardingComplete ? new Date() : null,
     nmcRegistrationNumber: nmcNum,
     stateMedicalCouncil: council,
+    verificationDocuments: verificationDocs,
     verifiedAt: null,
     verifiedBy: '',
     rejectionReason: ''
@@ -492,15 +505,25 @@ const buildDoctorRegistrationPayloads = (body = {}, { name, cleanEmail, roleId, 
     blockedDates,
     about: incomingProf.about || body.about || '',
     languages: langs,
+    onboarded: onboardingComplete,
+    onboardingStep,
+    submittedForVerificationAt: onboardingComplete ? new Date() : null,
     verificationStatus: 'PENDING',
-    verificationDocuments: Array.isArray(body.verificationDocuments) ? body.verificationDocuments : [],
+    verificationDocuments: verificationDocs,
     verificationHistory: [],
     approvedAt: null,
     approvedBy: '',
     rejectionReason: ''
   };
 
-  return { phoneVal, professionalDetails, doctorVerification, doctorPayload };
+  return {
+    phoneVal,
+    onboarded: onboardingComplete,
+    onboardingStep,
+    professionalDetails,
+    doctorVerification,
+    doctorPayload
+  };
 };
 
 // Unified Atomic Registration Handler (serves /register/patient, /register/doctor, and /signup)
@@ -646,6 +669,8 @@ const executeUnifiedRegistration = async (req, res, forcedRole = null) => {
       verified: true,
       isActive: true,
       accountStatus: userRole === 'PATIENT' ? 'ACTIVE' : 'PENDING_VERIFICATION',
+      onboarded: userRole === 'DOCTOR' && doctorPayload ? Boolean(doctorPayload.onboarded) : true,
+      ...(userRole === 'DOCTOR' && doctorPayload?.onboardingStep ? { onboardingStep: doctorPayload.onboardingStep } : {}),
       notificationPreferences: { inApp: true, email: true, appointmentReminders: true },
       privacySettings: { shareHealthSummaryOnBooking: false, allowEmergencyLookup: true, consentLogsEnabled: true },
       usage: { tokenUsed: 0, tokenLimit: 10000, totalTokenUsed: 0 }
@@ -1109,12 +1134,29 @@ const verifyOTP = async (req, res) => {
 // @desc    Submit Stage 2 Professional Verification Credentials (Authenticated Doctor Only)
 // @route   POST /api/auth/submit-verification
 // @access  Private
+const sanitizeVerificationDocuments = (docs) => {
+  if (!Array.isArray(docs)) return [];
+  return docs
+    .slice(0, 10)
+    .filter((doc) => doc && typeof doc === 'object')
+    .map((doc, idx) => ({
+      id: String(doc.id || `doc_${Date.now()}_${idx}`),
+      name: String(doc.name || doc.fileName || `Credential Document ${idx + 1}`).trim().slice(0, 160),
+      type: String(doc.type || doc.documentType || 'Medical Registration Certificate').trim().slice(0, 80),
+      mimeType: String(doc.mimeType || '').trim().slice(0, 80),
+      sizeBytes: Number(doc.sizeBytes) || 0,
+      documentNumber: String(doc.documentNumber || '').trim().slice(0, 80),
+      dataUrl: typeof doc.dataUrl === 'string' && doc.dataUrl.startsWith('data:') ? doc.dataUrl : '',
+      uploadedAt: doc.uploadedAt || new Date().toISOString()
+    }));
+};
+
 const submitRoleVerification = async (req, res) => {
   try {
     if (!req.user) {
       return res.status(401).json({ success: false, error: 'Authentication required' });
     }
-    const { nmcRegistrationNumber, stateMedicalCouncil } = req.body;
+    const body = req.body || {};
     const callerId = String(req.user._id || req.user.id);
     const targetUser = await MongoDb.users.findById(callerId);
 
@@ -1130,36 +1172,184 @@ const submitRoleVerification = async (req, res) => {
       });
     }
 
-    if (nmcRegistrationNumber) {
-      targetUser.professionalDetails = {
-        ...(targetUser.professionalDetails || {}),
-        nmcRegistrationNumber,
-        stateMedicalCouncil: stateMedicalCouncil || 'State Medical Council',
-        submittedAt: new Date()
-      };
-      // Doctors must go through Admin review before appearing as approved
-      targetUser.doctorVerification = {
-        ...(targetUser.doctorVerification || {}),
-        status: targetUser.doctorVerification?.status === 'APPROVED' ? 'APPROVED' : 'PENDING',
-        nmcRegistrationNumber,
-        stateMedicalCouncil: stateMedicalCouncil || 'State Medical Council'
-      };
-      if (targetUser.doctorVerification.status !== 'APPROVED') {
-        targetUser.accountStatus = 'PENDING_VERIFICATION';
-      }
+    const existingProf = targetUser.professionalDetails || {};
+    const existingVerif = targetUser.doctorVerification || {};
+    const existingDocProfile = await MongoDb.doctors.findOne({ userId: callerId }).catch(() => null);
 
-      const doctorProfile = await MongoDb.doctors.findOne({ userId: callerId });
-      if (doctorProfile) {
-        doctorProfile.medicalRegistrationNumber = nmcRegistrationNumber;
-        doctorProfile.registrationAuthority = stateMedicalCouncil || doctorProfile.registrationAuthority || 'State Medical Council';
-        if (doctorProfile.verificationStatus !== 'APPROVED') {
-          doctorProfile.verificationStatus = 'PENDING';
-        }
-        await doctorProfile.save();
+    const nextName = String(body.name || targetUser.name || targetUser.fullName || '').trim();
+    const nextPhone = String(body.phone || targetUser.phone || existingDocProfile?.phone || '').trim();
+    const nextQuals = String(body.qualifications || body.qualification || existingProf.qualifications || existingDocProfile?.qualification || '').trim();
+    const nextSpec = String(body.specialization || existingProf.specialization || existingDocProfile?.specialization || '').trim();
+    const nextExp = Number(body.experienceYears ?? body.experience ?? existingProf.experienceYears ?? existingDocProfile?.experience ?? 0);
+    const nextFee = Number(body.consultationFee ?? existingProf.consultationFee ?? existingDocProfile?.consultationFee ?? 500);
+    const nextNmc = String(
+      body.nmcRegistrationNumber ||
+        body.medicalRegistrationNumber ||
+        existingProf.nmcRegistrationNumber ||
+        existingVerif.nmcRegistrationNumber ||
+        existingDocProfile?.medicalRegistrationNumber ||
+        ''
+    ).trim();
+    const nextCouncil = String(
+      body.stateMedicalCouncil ||
+        body.registrationAuthority ||
+        existingProf.stateMedicalCouncil ||
+        existingVerif.stateMedicalCouncil ||
+        existingDocProfile?.registrationAuthority ||
+        'State Medical Council'
+    ).trim();
+    const nextClinicName = String(body.clinicName || existingProf.clinicName || existingDocProfile?.clinicName || '').trim();
+    const nextClinicAddress = String(body.clinicAddress || existingProf.clinicAddress || existingDocProfile?.clinicAddress || '').trim();
+    const nextCity = String(body.city ?? existingProf.city ?? existingDocProfile?.city ?? '').trim();
+    const nextState = String(body.state ?? existingProf.state ?? existingDocProfile?.state ?? '').trim();
+    const nextPincode = String(body.pincode ?? existingProf.pincode ?? existingDocProfile?.pincode ?? '').trim();
+    const nextCTypes = Array.isArray(body.consultationTypes) && body.consultationTypes.length > 0
+      ? body.consultationTypes
+      : Array.isArray(existingProf.consultationTypes) && existingProf.consultationTypes.length > 0
+        ? existingProf.consultationTypes
+        : ['In-Person', 'Video'];
+    const nextLangs = Array.isArray(body.languages) && body.languages.length > 0
+      ? body.languages
+      : Array.isArray(existingProf.languages) && existingProf.languages.length > 0
+        ? existingProf.languages
+        : ['English'];
+    const nextAbout = String(body.about ?? existingProf.about ?? existingDocProfile?.about ?? '').trim();
+
+    if (!nextPhone || !nextQuals || !nextSpec || !nextNmc || (!nextClinicName && !nextClinicAddress)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Complete your Doctor Profile (phone, qualification, specialization, NMC registration number, and clinic name/address) before submitting for verification.'
+      });
+    }
+
+    const scheduleCheck = validateAndNormalizeAvailabilitySchedule(
+      body.availabilitySchedule || existingProf.availabilitySchedule || {},
+      existingProf.availabilitySchedule || null,
+      {
+        slotDurationMinutes: body.slotDurationMinutes ?? body.availabilitySchedule?.slotDurationMinutes,
+        blockedDates: body.blockedDates,
+        blockedDateReasons: body.blockedDateReasons,
+        existingBlockedDates: Array.isArray(existingProf.blockedDates) ? existingProf.blockedDates : []
       }
+    );
+    if (scheduleCheck.error) {
+      return res.status(400).json({ success: false, error: scheduleCheck.error });
+    }
+
+    const derived = deriveLegacySummaryFields(scheduleCheck.schedule);
+    const verificationDocs =
+      body.verificationDocuments !== undefined
+        ? sanitizeVerificationDocuments(body.verificationDocuments)
+        : Array.isArray(existingVerif.verificationDocuments)
+          ? existingVerif.verificationDocuments
+          : Array.isArray(existingDocProfile?.verificationDocuments)
+            ? existingDocProfile.verificationDocuments
+            : [];
+
+    if (nextName) {
+      targetUser.name = nextName;
+      targetUser.fullName = nextName;
+    }
+    targetUser.phone = nextPhone;
+    targetUser.onboarded = true;
+    targetUser.onboardingStep = 'SUBMITTED';
+
+    targetUser.professionalDetails = {
+      ...existingProf,
+      specialization: nextSpec,
+      qualifications: nextQuals,
+      experienceYears: Number.isFinite(nextExp) ? nextExp : 0,
+      consultationFee: Number.isFinite(nextFee) ? nextFee : 500,
+      consultationTypes: nextCTypes,
+      clinicName: nextClinicName,
+      clinicAddress: nextClinicAddress,
+      city: nextCity,
+      state: nextState,
+      pincode: nextPincode,
+      languages: nextLangs,
+      about: nextAbout,
+      nmcRegistrationNumber: nextNmc,
+      stateMedicalCouncil: nextCouncil,
+      availableDays: derived.availableDays,
+      availableSlots: derived.availableSlots,
+      slotDurationMinutes: derived.slotDurationMinutes,
+      availabilityText: derived.availabilityText,
+      availabilitySchedule: scheduleCheck.schedule,
+      blockedDates: scheduleCheck.blockedDates,
+      submittedAt: new Date()
+    };
+
+    const nextVerifStatus = existingVerif.status === 'APPROVED' ? 'APPROVED' : 'PENDING';
+    targetUser.doctorVerification = {
+      ...existingVerif,
+      status: nextVerifStatus,
+      submittedForVerification: true,
+      submittedAt: new Date(),
+      nmcRegistrationNumber: nextNmc,
+      stateMedicalCouncil: nextCouncil,
+      verificationDocuments: verificationDocs
+    };
+
+    const userRoleList = Array.isArray(targetUser.roles) && targetUser.roles.length > 0 ? targetUser.roles : [targetUser.role];
+    const isMultiRole = userRoleList.some((r) => r !== 'DOCTOR');
+    if (nextVerifStatus !== 'APPROVED' && !isMultiRole) {
+      targetUser.accountStatus = 'PENDING_VERIFICATION';
+    }
+    targetUser.roleStatuses = {
+      ...(targetUser.roleStatuses && typeof targetUser.roleStatuses === 'object' ? targetUser.roleStatuses : {}),
+      DOCTOR: nextVerifStatus
+    };
+
+    if (typeof targetUser.markModified === 'function') {
+      targetUser.markModified('professionalDetails');
+      targetUser.markModified('doctorVerification');
+      targetUser.markModified('roleStatuses');
     }
 
     await targetUser.save();
+
+    await MongoDb.doctors
+      .findOneAndUpdate(
+        { userId: callerId },
+        {
+          $set: {
+            fullName: targetUser.name,
+            phone: nextPhone,
+            specialization: nextSpec,
+            qualification: nextQuals,
+            experience: Number.isFinite(nextExp) ? nextExp : 0,
+            consultationFee: Number.isFinite(nextFee) ? nextFee : 500,
+            consultationTypes: nextCTypes,
+            clinicName: nextClinicName,
+            clinicAddress: nextClinicAddress,
+            city: nextCity,
+            state: nextState,
+            pincode: nextPincode,
+            languages: nextLangs,
+            about: nextAbout,
+            medicalRegistrationNumber: nextNmc,
+            registrationAuthority: nextCouncil,
+            availableDays: derived.availableDays,
+            availableSlots: derived.availableSlots,
+            slotDurationMinutes: derived.slotDurationMinutes,
+            availabilityText: derived.availabilityText,
+            availabilitySchedule: scheduleCheck.schedule,
+            blockedDates: scheduleCheck.blockedDates,
+            onboarded: true,
+            onboardingStep: 'SUBMITTED',
+            submittedForVerificationAt: new Date(),
+            verificationDocuments: verificationDocs,
+            verificationStatus: nextVerifStatus
+          },
+          $setOnInsert: {
+            userId: callerId,
+            doctorId: targetUser.roleId || '',
+            email: targetUser.email || ''
+          }
+        },
+        { upsert: true }
+      )
+      .catch(() => {});
 
     await recordAuditLog({
       actorId: targetUser._id || targetUser.id,
@@ -1167,18 +1357,22 @@ const submitRoleVerification = async (req, res) => {
       action: 'VERIFICATION_SUBMITTED',
       targetType: 'User',
       targetId: targetUser._id || targetUser.id,
-      details: { accountStatus: targetUser.accountStatus },
+      details: { accountStatus: targetUser.accountStatus, verificationStatus: nextVerifStatus },
       req
     });
 
+    const safeUser = targetUser.toAuthJSON ? targetUser.toAuthJSON() : targetUser;
     return res.json({
       success: true,
-      message: targetUser.role === 'DOCTOR' && targetUser.doctorVerification?.status !== 'APPROVED'
-        ? 'Verification credentials submitted and pending approval review.'
-        : 'Credentials submitted successfully.',
+      message:
+        nextVerifStatus === 'APPROVED'
+          ? 'Profile and verification details updated.'
+          : 'Profile & availability schedule submitted for verification. Status is now Pending Verification.',
       roleId: targetUser.roleId,
       accountStatus: targetUser.accountStatus,
-      doctorVerification: targetUser.doctorVerification || null
+      verificationStatus: nextVerifStatus,
+      doctorVerification: targetUser.doctorVerification || null,
+      user: safeUser
     });
   } catch (error) {
     console.error('[Submit Verification Error]:', error);

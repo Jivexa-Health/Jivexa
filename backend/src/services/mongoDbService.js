@@ -232,6 +232,8 @@ const attachUserMethods = (user) => {
       twoFactorEnabled: Boolean(this.twoFactorEnabled),
       accountStatus: this.accountStatus || 'ACTIVE',
       isActive: this.isActive !== false && this.accountStatus !== 'SUSPENDED',
+      onboarded: this.onboarded !== undefined ? Boolean(this.onboarded) : true,
+      ...(this.onboardingStep ? { onboardingStep: this.onboardingStep } : {}),
       ...(isAdmin ? {
         adminRole: this.adminRole || 'SUPER_ADMIN',
         adminPermissions: Array.isArray(this.adminPermissions) ? this.adminPermissions : undefined

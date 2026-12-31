@@ -433,9 +433,11 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({ child
       { label: 'Health Timeline', path: '/patient/timeline', icon: <Activity size={18} /> },
       { label: 'Settings', path: '/patient/settings', icon: <Settings size={18} /> },
     ],
-    DOCTOR: [
+    DOCTOR: user?.onboarded === false ? [
+      { label: 'Complete Onboarding', path: '/doctor/onboarding', icon: <UserCheck size={18} /> },
+    ] : [
       { label: 'Doctor Dashboard', path: '/doctor/dashboard', icon: <Home size={18} /> },
-      { label: 'Profile & Schedule', path: '/doctor/settings', icon: <Settings size={18} /> },
+      { label: 'Profile & Schedule', path: '/doctor/profile', icon: <Settings size={18} /> },
     ],
     PHARMACY: [
       { label: 'Order Dashboard', path: '/pharmacy/dashboard', icon: <ListOrdered size={18} /> },

@@ -3,21 +3,14 @@ import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { useAuth, UserRole } from '../../context/AuthContext';
 import { Card } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
-import { Select } from '../../components/ui/Select';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
 import { OtpVerificationPanel } from '../../components/auth/OtpVerificationPanel';
 import { BrandLogo } from '../../components/common/BrandLogo';
 import { RoleIllustrationGraphic } from '../../components/common/RoleIllustrations';
-import { AvailabilityScheduleEditor } from '../../components/doctor/AvailabilityScheduleEditor';
-import {
-  AvailabilitySchedule,
-  createDefaultAvailabilitySchedule,
-  validateAvailabilityScheduleClient
-} from '../../utils/scheduleUtils';
 import {
   Check, Lock, Mail, User, Stethoscope, Pill, Siren,
-  CheckCircle2, AlertTriangle, Award, Building2, Phone, FileCheck
+  CheckCircle2, AlertTriangle, Phone
 } from 'lucide-react';
 
 // --- ROLE HIGHLIGHTS CONFIGURATION ---
@@ -324,22 +317,9 @@ const RoleSelectorCards: React.FC<{ activeRole: UserRole; onSelectRole: (role: U
   );
 };
 
-const SPECIALIZATIONS = [
-  'General Physician',
-  'Cardiologist',
-  'Dermatologist',
-  'Pediatrician',
-  'Orthopedic Surgeon',
-  'Neurologist',
-  'Gynecologist',
-  'Endocrinologist',
-  'ENT Specialist',
-  'Psychiatrist'
-].map((s) => ({ value: s, label: s }));
-
 // --- UNIFIED LOGIN VIEW (PATIENT & DOCTOR) ---
 export const Login: React.FC = () => {
-  const { isAuthenticated, role, login, sendOTP } = useAuth();
+  const { isAuthenticated, role, user, login, sendOTP } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -359,7 +339,10 @@ export const Login: React.FC = () => {
     expiresInSeconds: number;
   } | null>(null);
 
-  const routeForRole = (userRole: UserRole) => {
+  const routeForRole = (userRole: UserRole, onboardedFlag?: boolean) => {
+    if (userRole === 'DOCTOR' && onboardedFlag === false) {
+      return '/doctor/onboarding';
+    }
     const dashboardRoutes: Record<UserRole, string> = {
       PATIENT: '/patient/dashboard',
       DOCTOR: '/doctor/dashboard',
@@ -372,9 +355,9 @@ export const Login: React.FC = () => {
 
   useEffect(() => {
     if (isAuthenticated && role) {
-      navigate(routeForRole(role), { replace: true });
+      navigate(routeForRole(role, user?.onboarded), { replace: true });
     }
-  }, [isAuthenticated, role, navigate]);
+  }, [isAuthenticated, role, user?.onboarded, navigate]);
 
   const handleOtpModeSend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -449,7 +432,7 @@ export const Login: React.FC = () => {
     try {
       const res = await login(trimmedEmail, trimmedPassword);
       if (res.success && res.role) {
-        navigate(routeForRole(res.role), { replace: true });
+        navigate(routeForRole(res.role, res.onboarded), { replace: true });
       } else if (res.requireOtp || res.requireEmailConfirmation) {
         setPendingOtp({
           email: res.email || trimmedEmail,
@@ -566,7 +549,7 @@ export const Login: React.FC = () => {
                 initialCooldownSeconds={pendingOtp.cooldownSeconds}
                 initialExpiresInSeconds={pendingOtp.expiresInSeconds}
                 onVerified={(res) => {
-                  const target = routeForRole(res.role || 'PATIENT');
+                  const target = routeForRole(res.role || 'PATIENT', res.onboarded);
                   navigate(target, { replace: true });
                 }}
                 onBack={() => {
@@ -748,17 +731,6 @@ export const Signup: React.FC = () => {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
-  // Doctor Registration Fields
-  const [qualification, setQualification] = useState('');
-  const [specialization, setSpecialization] = useState('General Physician');
-  const [registrationNumber, setRegistrationNumber] = useState('');
-  const [clinicName, setClinicName] = useState('');
-  const [clinicAddress, setClinicAddress] = useState('');
-  const [availabilitySchedule, setAvailabilitySchedule] = useState<AvailabilitySchedule>(() =>
-    createDefaultAvailabilitySchedule()
-  );
-  const [scheduleError, setScheduleError] = useState('');
-
   // Inline Pre-Signup Email OTP Verification State
   const [verifiedEmail, setVerifiedEmail] = useState('');
   const [emailVerificationToken, setEmailVerificationToken] = useState('');
@@ -807,7 +779,6 @@ export const Signup: React.FC = () => {
     setMedicalAiConsent(false);
     setDoctorTermsConsent(false);
     setConsentError('');
-    setScheduleError('');
   };
 
   const handleEmailChange = (nextValue: string) => {
@@ -915,19 +886,7 @@ export const Signup: React.FC = () => {
 
     if (role === 'DOCTOR') {
       if (!trimmedPhone) {
-        setError('Please enter your phone number.');
-        hasError = true;
-      } else if (!qualification.trim()) {
-        setError('Please enter your medical qualification (e.g. MBBS, MD).');
-        hasError = true;
-      } else if (!specialization.trim()) {
-        setError('Please select your medical specialization.');
-        hasError = true;
-      } else if (!registrationNumber.trim()) {
-        setError('Please enter your medical registration number.');
-        hasError = true;
-      } else if (!clinicName.trim() || !clinicAddress.trim()) {
-        setError('Please enter your clinic/hospital name and address.');
+        setError('Please enter your mobile phone number.');
         hasError = true;
       }
     }
@@ -974,16 +933,6 @@ export const Signup: React.FC = () => {
       hasError = true;
     }
 
-    if (role === 'DOCTOR') {
-      const schedErr = validateAvailabilityScheduleClient(availabilitySchedule);
-      if (schedErr) {
-        setScheduleError(schedErr);
-        hasError = true;
-      } else {
-        setScheduleError('');
-      }
-    }
-
     if (hasError) return;
 
     setIsLoading(true);
@@ -993,17 +942,7 @@ export const Signup: React.FC = () => {
         role === 'DOCTOR'
           ? {
               emailVerificationToken,
-              phone: trimmedPhone,
-              professionalDetails: {
-                qualifications: qualification.trim(),
-                specialization: specialization.trim(),
-                nmcRegistrationNumber: registrationNumber.trim(),
-                clinicName: clinicName.trim(),
-                clinicAddress: clinicAddress.trim(),
-                consultationTypes: ['In-Person', 'Video'],
-                slotDurationMinutes: availabilitySchedule.slotDurationMinutes,
-                availabilitySchedule
-              }
+              phone: trimmedPhone
             }
           : {
               emailVerificationToken,
@@ -1014,7 +953,7 @@ export const Signup: React.FC = () => {
       if (res.success && res.role && !res.requireOtp) {
         const targetRoute =
           res.role === 'DOCTOR'
-            ? '/doctor/dashboard'
+            ? (res.onboarded === false ? '/doctor/onboarding' : '/doctor/dashboard')
             : res.role === 'ADMIN'
               ? '/admin/dashboard'
               : '/patient/dashboard';
@@ -1220,97 +1159,9 @@ export const Signup: React.FC = () => {
               />
 
               {role === 'DOCTOR' && (
-                <>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }} className="grid-2-mobile">
-                    <Input
-                      label="Medical Qualification *"
-                      placeholder="e.g. MBBS, MD (Cardiology)"
-                      icon={<Award size={16} />}
-                      value={qualification}
-                      onChange={(e) => {
-                        setQualification(e.target.value);
-                        if (error) setError('');
-                      }}
-                      required
-                    />
-                    <Select
-                      label="Specialization *"
-                      options={SPECIALIZATIONS}
-                      value={specialization}
-                      onChange={(val) => setSpecialization(val)}
-                    />
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }} className="grid-2-mobile">
-                    <Input
-                      label="Medical Registration Number *"
-                      placeholder="e.g. MCI-123456"
-                      icon={<FileCheck size={16} />}
-                      value={registrationNumber}
-                      onChange={(e) => {
-                        setRegistrationNumber(e.target.value);
-                        if (error) setError('');
-                      }}
-                      required
-                    />
-                    <Input
-                      label="Clinic / Hospital Name *"
-                      placeholder="e.g. City Care Clinic"
-                      icon={<Building2 size={16} />}
-                      value={clinicName}
-                      onChange={(e) => {
-                        setClinicName(e.target.value);
-                        if (error) setError('');
-                      }}
-                      required
-                    />
-                  </div>
-
-                  <Input
-                    label="Clinic / Hospital Address & City *"
-                    placeholder="Street, Area, City"
-                    value={clinicAddress}
-                    onChange={(e) => {
-                      setClinicAddress(e.target.value);
-                      if (error) setError('');
-                    }}
-                    required
-                  />
-
-                  <div
-                    style={{
-                      border: '1px solid rgba(5, 150, 105, 0.25)',
-                      borderRadius: '14px',
-                      padding: '14px 16px',
-                      backgroundColor: 'var(--surface-raised)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '10px'
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
-                      <strong style={{ fontSize: '0.9rem', color: 'var(--text-main)' }}>
-                        Clinic Availability Schedule *
-                      </strong>
-                      <span style={{ fontSize: '0.74rem', color: 'var(--primary-dark)', fontWeight: 700 }}>
-                        15-Min Auto Slots
-                      </span>
-                    </div>
-                    <AvailabilityScheduleEditor
-                      compact
-                      value={availabilitySchedule}
-                      onChange={(next) => {
-                        setAvailabilitySchedule(next);
-                        if (scheduleError) setScheduleError('');
-                      }}
-                      validationError={scheduleError}
-                    />
-                  </div>
-
-                  <div style={{ fontSize: '0.78rem', color: 'var(--primary-dark)', backgroundColor: 'var(--primary-light)', border: '1px solid rgba(5, 150, 105, 0.25)', borderRadius: '10px', padding: '9px 12px' }}>
-                    Doctor accounts are created with <strong>Pending Verification</strong> status and appear in Patient Find Doctor only after credential verification approval.
-                  </div>
-                </>
+                <div style={{ fontSize: '0.79rem', color: 'var(--primary-dark)', backgroundColor: 'var(--primary-light)', border: '1px solid rgba(5, 150, 105, 0.25)', borderRadius: '10px', padding: '10px 12px', lineHeight: 1.5 }}>
+                  <strong>Next steps after creating your account:</strong> Complete your Doctor Profile &amp; Medical Credentials, configure your Clinic Availability Schedule, and submit for Admin verification.
+                </div>
               )}
 
               <div className="grid-2-mobile" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
@@ -1665,7 +1516,12 @@ export const Verify: React.FC = () => {
             initialCooldownSeconds={cooldownSeconds}
             initialExpiresInSeconds={expiresInSeconds}
             onVerified={(res) => {
-              const roleTarget = res.role === 'DOCTOR' ? '/doctor/dashboard' : '/patient/dashboard';
+              const roleTarget =
+                res.role === 'DOCTOR'
+                  ? res.onboarded === false
+                    ? '/doctor/onboarding'
+                    : '/doctor/dashboard'
+                  : '/patient/dashboard';
               navigate(roleTarget, { replace: true });
             }}
             onBack={() => setOtpRequested(false)}
