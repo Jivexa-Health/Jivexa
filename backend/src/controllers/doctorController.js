@@ -3,9 +3,22 @@ const Doctor = require('../models/Doctor');
 const { getUserRoles } = require('../middleware/authMiddleware');
 const { doctorProfileUpdateSchema } = require('../validators/userValidators');
 const { recordAuditLog } = require('../services/auditService');
+const {
+  IST_TIMEZONE,
+  WEEKDAYS,
+  DEFAULT_SLOT_DURATION_MINUTES,
+  DEFAULT_WORKING_DAYS,
+  isValidDateStr,
+  getIstTodayStr,
+  addDaysToDateStr,
+  getDayAbbrev,
+  buildDefaultAvailabilitySchedule,
+  validateAndNormalizeAvailabilitySchedule,
+  deriveLegacySummaryFields,
+  buildDoctorAvailabilityForDate
+} = require('../services/doctorScheduleService');
 
-const DEFAULT_DOCTOR_SLOTS = ['09:00 AM', '09:30 AM', '10:00 AM', '10:30 AM', '11:30 AM', '02:00 PM', '03:30 PM', '05:00 PM'];
-const DEFAULT_DOCTOR_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DEFAULT_DOCTOR_DAYS = DEFAULT_WORKING_DAYS;
 const ACTIVE_APPT_STATUSES = ['Pending', 'Confirmed', 'Upcoming', 'In Consultation'];
 
 const isDoctorApproved = (user) => {
@@ -61,7 +74,13 @@ const mergeDoctorUserAndProfile = (docUser, docProfile) => {
         ? profDoc.availableSlots
         : existingProf.availableSlots,
       availabilityText: profDoc?.availabilityText || existingProf.availabilityText || '',
-      slotDurationMinutes: Number(profDoc?.slotDurationMinutes ?? existingProf.slotDurationMinutes ?? 30),
+      slotDurationMinutes: Number(profDoc?.slotDurationMinutes ?? existingProf.slotDurationMinutes ?? DEFAULT_SLOT_DURATION_MINUTES),
+      availabilitySchedule: profDoc?.availabilitySchedule || existingProf.availabilitySchedule || null,
+      blockedDates: Array.isArray(profDoc?.blockedDates)
+        ? profDoc.blockedDates
+        : Array.isArray(existingProf.blockedDates)
+          ? existingProf.blockedDates
+          : [],
       about: profDoc?.about || existingProf.about || '',
       languages: Array.isArray(profDoc?.languages) && profDoc.languages.length > 0
         ? profDoc.languages
@@ -152,12 +171,26 @@ const formatPublicDoctor = (user) => {
   const cTypes = Array.isArray(prof.consultationTypes) && prof.consultationTypes.length > 0
     ? prof.consultationTypes
     : ['In-Person', 'Video'];
+  const normalizedSchedule =
+    prof.availabilitySchedule && typeof prof.availabilitySchedule === 'object' && prof.availabilitySchedule.openingTime
+      ? validateAndNormalizeAvailabilitySchedule(prof.availabilitySchedule, prof.availabilitySchedule).schedule ||
+        buildDefaultAvailabilitySchedule()
+      : null;
+  const derivedFromSchedule = normalizedSchedule ? deriveLegacySummaryFields(normalizedSchedule) : null;
   const availDays = Array.isArray(prof.availableDays) && prof.availableDays.length > 0
     ? prof.availableDays
-    : DEFAULT_DOCTOR_DAYS;
+    : derivedFromSchedule?.availableDays || DEFAULT_DOCTOR_DAYS;
   const availSlots = Array.isArray(prof.availableSlots) && prof.availableSlots.length > 0
     ? prof.availableSlots
-    : DEFAULT_DOCTOR_SLOTS;
+    : derivedFromSchedule?.availableSlots || [];
+  const blockedDates = Array.isArray(prof.blockedDates)
+    ? prof.blockedDates
+    : Array.isArray(user.blockedDates)
+      ? user.blockedDates
+      : [];
+  const slotDurationMinutes = Number(
+    normalizedSchedule?.slotDurationMinutes || prof.slotDurationMinutes || DEFAULT_SLOT_DURATION_MINUTES
+  );
 
   return {
     id: String(user._id || user.id),
@@ -183,8 +216,14 @@ const formatPublicDoctor = (user) => {
     consultationTypes: cTypes,
     availableDays: availDays,
     availableSlots: availSlots,
-    availabilityText: prof.availabilityText || `${availDays.join(', ')} (${availSlots[0] || '9:00 AM'} - ${availSlots[availSlots.length - 1] || '5:00 PM'})`,
-    slotDurationMinutes: Number(prof.slotDurationMinutes) || 30,
+    availabilityText:
+      prof.availabilityText ||
+      derivedFromSchedule?.availabilityText ||
+      `${availDays.join(', ')} (${availSlots[0] || '9:00 AM'} - ${availSlots[availSlots.length - 1] || '8:00 PM'})`,
+    slotDurationMinutes,
+    availabilitySchedule: normalizedSchedule,
+    blockedDates,
+    timezone: IST_TIMEZONE,
     about: prof.about || '',
     languages: Array.isArray(prof.languages) && prof.languages.length > 0 ? prof.languages : ['English'],
     nmcRegistrationNumber: user.doctorVerification?.nmcRegistrationNumber || prof.nmcRegistrationNumber || '',
@@ -200,42 +239,22 @@ const formatPublicDoctor = (user) => {
   };
 };
 
-const getDayAbbrev = (dateStr) => {
-  const d = new Date(`${dateStr}T00:00:00Z`);
-  if (isNaN(d.getTime())) return null;
-  return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getUTCDay()];
-};
-
-const computeSlotsForDate = async (doctorUser, dateStr) => {
+const computeSlotsForDate = async (doctorUser, dateStr, options = {}) => {
   const doctorId = String(doctorUser._id || doctorUser.id);
-  const prof = doctorUser.professionalDetails || {};
-  const configuredSlots = Array.isArray(prof.availableSlots) && prof.availableSlots.length > 0
-    ? prof.availableSlots
-    : DEFAULT_DOCTOR_SLOTS;
-  const availableDays = Array.isArray(prof.availableDays) && prof.availableDays.length > 0
-    ? prof.availableDays
-    : DEFAULT_DOCTOR_DAYS;
+  const existingAppts = Array.isArray(options.existingAppts)
+    ? options.existingAppts
+    : await MongoDb.appointments.find({
+        doctorId,
+        date: dateStr
+      });
 
-  const dayName = getDayAbbrev(dateStr);
-  const dayAvailable = !dayName || availableDays.length === 0 || availableDays.includes(dayName);
-
-  const existingAppts = await MongoDb.appointments.find({
-    doctorId,
-    date: dateStr
+  return buildDoctorAvailabilityForDate({
+    doctorUser,
+    dateStr,
+    existingAppts,
+    now: options.now,
+    includeAppointmentDetails: Boolean(options.includeAppointmentDetails)
   });
-
-  const bookedTimes = new Set(
-    existingAppts
-      .filter((a) => ACTIVE_APPT_STATUSES.includes(a.status) && a.activeSlot !== false)
-      .map((a) => String(a.time).trim().toLowerCase())
-  );
-
-  const slots = configuredSlots.map((time) => ({
-    time,
-    available: dayAvailable && !bookedTimes.has(String(time).trim().toLowerCase())
-  }));
-
-  return { date: dateStr, dayName, dayAvailable, slots };
 };
 
 // @desc    List all verified/approved doctors (Search & Filter)
@@ -485,7 +504,11 @@ const getNearbyDoctors = async (req, res) => {
 const getApprovedDoctorById = async (req, res) => {
   try {
     const { id } = req.params;
-    const dateStr = req.query.date || new Date().toISOString().split('T')[0];
+    const dateStr = req.query.date ? String(req.query.date) : getIstTodayStr();
+
+    if (!isValidDateStr(dateStr)) {
+      return res.status(400).json({ success: false, error: 'Date must be a valid YYYY-MM-DD value' });
+    }
 
     const { merged: docUser } = await resolveDoctorRecord(id);
 
@@ -515,10 +538,10 @@ const getApprovedDoctorById = async (req, res) => {
 const getDoctorSlotsForDate = async (req, res) => {
   try {
     const { id } = req.params;
-    const dateStr = req.query.date || new Date().toISOString().split('T')[0];
+    const dateStr = req.query.date ? String(req.query.date) : getIstTodayStr();
 
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateStr))) {
-      return res.status(400).json({ success: false, error: 'Date must be in YYYY-MM-DD format' });
+    if (!isValidDateStr(dateStr)) {
+      return res.status(400).json({ success: false, error: 'Date must be a valid YYYY-MM-DD value' });
     }
 
     const { merged: docUser } = await resolveDoctorRecord(id);
@@ -526,7 +549,7 @@ const getDoctorSlotsForDate = async (req, res) => {
       return res.status(404).json({ success: false, error: 'Verified doctor not found' });
     }
 
-    const slotInfo = await computeSlotsForDate(docUser, String(dateStr));
+    const slotInfo = await computeSlotsForDate(docUser, dateStr);
     return res.status(200).json({
       success: true,
       ...slotInfo
@@ -568,6 +591,174 @@ const getOwnDoctorProfile = async (req, res) => {
 // @desc    Update authenticated doctor's own profile & availability
 // @route   PUT /api/doctor/profile
 // @access  Private (DOCTOR)
+const persistDoctorProfileAndSchedule = async ({ docId, docUser, data }) => {
+  if (data.name) docUser.name = data.name;
+  if (data.phone !== undefined) docUser.phone = data.phone;
+
+  const existingProf = docUser.professionalDetails || {};
+  const updatedProf = {
+    ...existingProf,
+    ...(data.specialization !== undefined ? { specialization: data.specialization } : {}),
+    ...(data.qualifications !== undefined ? { qualifications: data.qualifications } : {}),
+    ...(data.experienceYears !== undefined ? { experienceYears: data.experienceYears } : {}),
+    ...(data.clinicName !== undefined ? { clinicName: data.clinicName } : {}),
+    ...(data.clinicAddress !== undefined ? { clinicAddress: data.clinicAddress } : {}),
+    ...(data.city !== undefined ? { city: data.city } : {}),
+    ...(data.state !== undefined ? { state: data.state } : {}),
+    ...(data.pincode !== undefined ? { pincode: data.pincode } : {}),
+    ...(data.consultationFee !== undefined ? { consultationFee: data.consultationFee } : {}),
+    ...(data.consultationTypes !== undefined ? { consultationTypes: data.consultationTypes } : {}),
+    ...(data.availableDays !== undefined ? { availableDays: data.availableDays } : {}),
+    ...(data.availableSlots !== undefined ? { availableSlots: data.availableSlots } : {}),
+    ...(data.availabilityText !== undefined ? { availabilityText: data.availabilityText } : {}),
+    ...(data.slotDurationMinutes !== undefined ? { slotDurationMinutes: data.slotDurationMinutes } : {}),
+    ...(data.about !== undefined ? { about: data.about } : {}),
+    ...(data.languages !== undefined ? { languages: data.languages } : {}),
+    ...(data.nmcRegistrationNumber !== undefined ? { nmcRegistrationNumber: data.nmcRegistrationNumber } : {}),
+    ...(data.stateMedicalCouncil !== undefined ? { stateMedicalCouncil: data.stateMedicalCouncil } : {})
+  };
+
+  if (data.location?.coordinates && Array.isArray(data.location.coordinates)) {
+    updatedProf.location = {
+      type: 'Point',
+      coordinates: [Number(data.location.coordinates[0]), Number(data.location.coordinates[1])]
+    };
+  } else if (data.latitude !== undefined && data.longitude !== undefined) {
+    updatedProf.location = {
+      type: 'Point',
+      coordinates: [Number(data.longitude), Number(data.latitude)]
+    };
+  }
+
+  let nextBlockedDates = data.blockedDates;
+  let nextBlockedReasons = data.blockedDateReasons;
+
+  if (data.blockDate) {
+    const existingDates = Array.isArray(existingProf.blockedDates) ? [...existingProf.blockedDates] : [];
+    const existingReasons =
+      existingProf.availabilitySchedule?.blockedDateReasons && typeof existingProf.availabilitySchedule.blockedDateReasons === 'object'
+        ? { ...existingProf.availabilitySchedule.blockedDateReasons }
+        : {};
+    const dt = typeof data.blockDate === 'string' ? data.blockDate.trim() : String(data.blockDate?.date || '').trim();
+    const rsn = typeof data.blockDate === 'object' && data.blockDate?.reason ? String(data.blockDate.reason).trim() : '';
+    if (!existingDates.includes(dt)) existingDates.push(dt);
+    if (rsn) existingReasons[dt] = rsn;
+    nextBlockedDates = existingDates;
+    nextBlockedReasons = existingReasons;
+  } else if (data.unblockDate) {
+    const targetDt = String(data.unblockDate).trim();
+    const existingDates = Array.isArray(existingProf.blockedDates) ? [...existingProf.blockedDates] : [];
+    const existingReasons =
+      existingProf.availabilitySchedule?.blockedDateReasons && typeof existingProf.availabilitySchedule.blockedDateReasons === 'object'
+        ? { ...existingProf.availabilitySchedule.blockedDateReasons }
+        : {};
+    nextBlockedDates = existingDates.filter((d) => d !== targetDt);
+    delete existingReasons[targetDt];
+    nextBlockedReasons = existingReasons;
+  }
+
+  const hasStructuredUpdate = Boolean(
+    data.availabilitySchedule ||
+      nextBlockedDates !== undefined ||
+      nextBlockedReasons !== undefined ||
+      (existingProf.availabilitySchedule &&
+        (data.slotDurationMinutes !== undefined ||
+          (data.availableDays !== undefined && (!data.availableSlots || data.availableSlots.length === 0))))
+  );
+
+  if (hasStructuredUpdate) {
+    const scheduleSeed = data.availabilitySchedule
+      ? { ...data.availabilitySchedule }
+      : {
+          ...(data.availableDays !== undefined ? { workingDays: data.availableDays } : {}),
+          ...(data.slotDurationMinutes !== undefined ? { slotDurationMinutes: data.slotDurationMinutes } : {})
+        };
+    const scheduleCheck = validateAndNormalizeAvailabilitySchedule(
+      scheduleSeed,
+      existingProf.availabilitySchedule || null,
+      {
+        slotDurationMinutes: data.slotDurationMinutes,
+        blockedDates: nextBlockedDates,
+        blockedDateReasons: nextBlockedReasons,
+        existingBlockedDates: Array.isArray(existingProf.blockedDates) ? existingProf.blockedDates : []
+      }
+    );
+    if (scheduleCheck.error) {
+      return { error: scheduleCheck.error };
+    }
+    updatedProf.availabilitySchedule = scheduleCheck.schedule;
+    updatedProf.blockedDates = scheduleCheck.blockedDates;
+    const derived = deriveLegacySummaryFields(scheduleCheck.schedule);
+    updatedProf.availableDays = derived.availableDays;
+    updatedProf.availableSlots = derived.availableSlots;
+    updatedProf.slotDurationMinutes = derived.slotDurationMinutes;
+    updatedProf.availabilityText = data.availabilityText || derived.availabilityText;
+  }
+
+  docUser.professionalDetails = updatedProf;
+  if (typeof docUser.markModified === 'function') {
+    docUser.markModified('professionalDetails');
+  }
+
+  // Never allow self-approval; update registration metadata while preserving verification status
+  const currentVerif = docUser.doctorVerification || { status: 'PENDING' };
+  docUser.doctorVerification = {
+    ...currentVerif,
+    status: currentVerif.status || 'PENDING',
+    ...(data.nmcRegistrationNumber !== undefined ? { nmcRegistrationNumber: data.nmcRegistrationNumber } : {}),
+    ...(data.stateMedicalCouncil !== undefined ? { stateMedicalCouncil: data.stateMedicalCouncil } : {})
+  };
+
+  await docUser.save();
+
+  // Sync unified doctors collection profile (never self-approving)
+  const doctorSyncFields = {
+    ...(data.name ? { fullName: data.name } : {}),
+    ...(data.phone !== undefined ? { phone: data.phone } : {}),
+    ...(updatedProf.specialization !== undefined ? { specialization: updatedProf.specialization } : {}),
+    ...(updatedProf.qualifications !== undefined ? { qualification: updatedProf.qualifications } : {}),
+    ...(updatedProf.experienceYears !== undefined ? { experience: updatedProf.experienceYears } : {}),
+    ...(updatedProf.clinicName !== undefined ? { clinicName: updatedProf.clinicName } : {}),
+    ...(updatedProf.clinicAddress !== undefined ? { clinicAddress: updatedProf.clinicAddress } : {}),
+    ...(updatedProf.city !== undefined ? { city: updatedProf.city } : {}),
+    ...(updatedProf.state !== undefined ? { state: updatedProf.state } : {}),
+    ...(updatedProf.pincode !== undefined ? { pincode: updatedProf.pincode } : {}),
+    ...(updatedProf.location ? { location: updatedProf.location } : {}),
+    ...(updatedProf.consultationFee !== undefined ? { consultationFee: updatedProf.consultationFee } : {}),
+    ...(updatedProf.consultationTypes !== undefined ? { consultationTypes: updatedProf.consultationTypes } : {}),
+    ...(updatedProf.availableDays !== undefined ? { availableDays: updatedProf.availableDays } : {}),
+    ...(updatedProf.availableSlots !== undefined ? { availableSlots: updatedProf.availableSlots } : {}),
+    ...(updatedProf.availabilityText !== undefined ? { availabilityText: updatedProf.availabilityText } : {}),
+    ...(updatedProf.slotDurationMinutes !== undefined ? { slotDurationMinutes: updatedProf.slotDurationMinutes } : {}),
+    ...(updatedProf.availabilitySchedule !== undefined ? { availabilitySchedule: updatedProf.availabilitySchedule } : {}),
+    ...(updatedProf.blockedDates !== undefined ? { blockedDates: updatedProf.blockedDates } : {}),
+    ...(updatedProf.about !== undefined ? { about: updatedProf.about } : {}),
+    ...(updatedProf.languages !== undefined ? { languages: updatedProf.languages } : {}),
+    ...(updatedProf.nmcRegistrationNumber !== undefined ? { medicalRegistrationNumber: updatedProf.nmcRegistrationNumber } : {}),
+    ...(updatedProf.stateMedicalCouncil !== undefined ? { registrationAuthority: updatedProf.stateMedicalCouncil } : {})
+  };
+  await MongoDb.doctors
+    .findOneAndUpdate(
+      { userId: String(docId) },
+      {
+        $set: doctorSyncFields,
+        $setOnInsert: {
+          userId: String(docId),
+          doctorId: docUser.roleId || '',
+          email: docUser.email || '',
+          verificationStatus: docUser.doctorVerification?.status || 'PENDING'
+        }
+      },
+      { upsert: true }
+    )
+    .catch(() => {});
+
+  return { docUser, updatedProf };
+};
+
+// @desc    Update authenticated doctor's own profile & availability
+// @route   PUT /api/doctor/profile
+// @access  Private (DOCTOR)
 const updateOwnDoctorProfile = async (req, res) => {
   try {
     const parsed = doctorProfileUpdateSchema.safeParse(req.body);
@@ -580,106 +771,17 @@ const updateOwnDoctorProfile = async (req, res) => {
       });
     }
 
-    const docId = req.user._id || req.user.id;
+    const docId = String(req.user._id || req.user.id);
     const docUser = await MongoDb.users.findById(docId);
-    if (!docUser || docUser.role !== 'DOCTOR') {
+    if (!docUser || !getUserRoles(docUser).includes('DOCTOR')) {
       return res.status(403).json({ success: false, error: 'Doctor account required' });
     }
 
     const data = parsed.data;
-    if (data.name) docUser.name = data.name;
-    if (data.phone !== undefined) docUser.phone = data.phone;
-
-    const existingProf = docUser.professionalDetails || {};
-    const updatedProf = {
-      ...existingProf,
-      ...(data.specialization !== undefined ? { specialization: data.specialization } : {}),
-      ...(data.qualifications !== undefined ? { qualifications: data.qualifications } : {}),
-      ...(data.experienceYears !== undefined ? { experienceYears: data.experienceYears } : {}),
-      ...(data.clinicName !== undefined ? { clinicName: data.clinicName } : {}),
-      ...(data.clinicAddress !== undefined ? { clinicAddress: data.clinicAddress } : {}),
-      ...(data.city !== undefined ? { city: data.city } : {}),
-      ...(data.state !== undefined ? { state: data.state } : {}),
-      ...(data.pincode !== undefined ? { pincode: data.pincode } : {}),
-      ...(data.consultationFee !== undefined ? { consultationFee: data.consultationFee } : {}),
-      ...(data.consultationTypes !== undefined ? { consultationTypes: data.consultationTypes } : {}),
-      ...(data.availableDays !== undefined ? { availableDays: data.availableDays } : {}),
-      ...(data.availableSlots !== undefined ? { availableSlots: data.availableSlots } : {}),
-      ...(data.availabilityText !== undefined ? { availabilityText: data.availabilityText } : {}),
-      ...(data.slotDurationMinutes !== undefined ? { slotDurationMinutes: data.slotDurationMinutes } : {}),
-      ...(data.about !== undefined ? { about: data.about } : {}),
-      ...(data.languages !== undefined ? { languages: data.languages } : {}),
-      ...(data.nmcRegistrationNumber !== undefined ? { nmcRegistrationNumber: data.nmcRegistrationNumber } : {}),
-      ...(data.stateMedicalCouncil !== undefined ? { stateMedicalCouncil: data.stateMedicalCouncil } : {})
-    };
-
-    if (data.location?.coordinates && Array.isArray(data.location.coordinates)) {
-      updatedProf.location = {
-        type: 'Point',
-        coordinates: [Number(data.location.coordinates[0]), Number(data.location.coordinates[1])]
-      };
-    } else if (data.latitude !== undefined && data.longitude !== undefined) {
-      updatedProf.location = {
-        type: 'Point',
-        coordinates: [Number(data.longitude), Number(data.latitude)]
-      };
+    const saved = await persistDoctorProfileAndSchedule({ docId, docUser, data });
+    if (saved.error) {
+      return res.status(400).json({ success: false, error: saved.error });
     }
-
-    docUser.professionalDetails = updatedProf;
-    if (typeof docUser.markModified === 'function') {
-      docUser.markModified('professionalDetails');
-    }
-
-    // Never allow self-approval; update registration metadata while preserving verification status
-    const currentVerif = docUser.doctorVerification || { status: 'PENDING' };
-    docUser.doctorVerification = {
-      ...currentVerif,
-      status: currentVerif.status || 'PENDING',
-      ...(data.nmcRegistrationNumber !== undefined ? { nmcRegistrationNumber: data.nmcRegistrationNumber } : {}),
-      ...(data.stateMedicalCouncil !== undefined ? { stateMedicalCouncil: data.stateMedicalCouncil } : {})
-    };
-
-    await docUser.save();
-
-    // Sync unified doctors collection profile (never self-approving)
-    const doctorSyncFields = {
-      ...(data.name ? { fullName: data.name } : {}),
-      ...(data.phone !== undefined ? { phone: data.phone } : {}),
-      ...(updatedProf.specialization !== undefined ? { specialization: updatedProf.specialization } : {}),
-      ...(updatedProf.qualifications !== undefined ? { qualification: updatedProf.qualifications } : {}),
-      ...(updatedProf.experienceYears !== undefined ? { experience: updatedProf.experienceYears } : {}),
-      ...(updatedProf.clinicName !== undefined ? { clinicName: updatedProf.clinicName } : {}),
-      ...(updatedProf.clinicAddress !== undefined ? { clinicAddress: updatedProf.clinicAddress } : {}),
-      ...(updatedProf.city !== undefined ? { city: updatedProf.city } : {}),
-      ...(updatedProf.state !== undefined ? { state: updatedProf.state } : {}),
-      ...(updatedProf.pincode !== undefined ? { pincode: updatedProf.pincode } : {}),
-      ...(updatedProf.location ? { location: updatedProf.location } : {}),
-      ...(updatedProf.consultationFee !== undefined ? { consultationFee: updatedProf.consultationFee } : {}),
-      ...(updatedProf.consultationTypes !== undefined ? { consultationTypes: updatedProf.consultationTypes } : {}),
-      ...(updatedProf.availableDays !== undefined ? { availableDays: updatedProf.availableDays } : {}),
-      ...(updatedProf.availableSlots !== undefined ? { availableSlots: updatedProf.availableSlots } : {}),
-      ...(updatedProf.availabilityText !== undefined ? { availabilityText: updatedProf.availabilityText } : {}),
-      ...(updatedProf.slotDurationMinutes !== undefined ? { slotDurationMinutes: updatedProf.slotDurationMinutes } : {}),
-      ...(updatedProf.about !== undefined ? { about: updatedProf.about } : {}),
-      ...(updatedProf.languages !== undefined ? { languages: updatedProf.languages } : {}),
-      ...(updatedProf.nmcRegistrationNumber !== undefined ? { medicalRegistrationNumber: updatedProf.nmcRegistrationNumber } : {}),
-      ...(updatedProf.stateMedicalCouncil !== undefined ? { registrationAuthority: updatedProf.stateMedicalCouncil } : {})
-    };
-    await MongoDb.doctors
-      .findOneAndUpdate(
-        { userId: String(docId) },
-        {
-          $set: doctorSyncFields,
-          $setOnInsert: {
-            userId: String(docId),
-            doctorId: docUser.roleId || '',
-            email: docUser.email || '',
-            verificationStatus: docUser.doctorVerification?.status || 'PENDING'
-          }
-        },
-        { upsert: true }
-      )
-      .catch(() => {});
 
     await recordAuditLog({
       actorId: docId,
@@ -691,21 +793,207 @@ const updateOwnDoctorProfile = async (req, res) => {
       req
     });
 
+    const formatted = formatPublicDoctor(saved.docUser);
     return res.status(200).json({
       success: true,
       message: 'Doctor profile updated successfully',
-      user: docUser.toAuthJSON(),
+      user: saved.docUser.toAuthJSON(),
       profile: {
-        ...formatPublicDoctor(docUser),
-        email: docUser.email,
-        phone: docUser.phone || '',
-        accountStatus: docUser.accountStatus,
-        doctorVerification: docUser.doctorVerification
+        ...formatted,
+        email: saved.docUser.email,
+        phone: saved.docUser.phone || '',
+        accountStatus: saved.docUser.accountStatus,
+        doctorVerification: saved.docUser.doctorVerification
       }
     });
   } catch (error) {
     console.error('[Doctor Update Profile Error]:', error);
     return res.status(500).json({ success: false, error: 'Failed to update doctor profile' });
+  }
+};
+
+// @desc    Update doctor's availability schedule & blocked dates (preserves existing appointments)
+// @route   PUT /api/doctor/availability
+// @access  Private (DOCTOR)
+const updateOwnDoctorAvailability = async (req, res) => {
+  try {
+    const parsed = doctorProfileUpdateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      const issues = parsed.error.issues || [];
+      return res.status(400).json({
+        success: false,
+        error: issues[0]?.message || 'Invalid availability schedule payload',
+        details: issues
+      });
+    }
+
+    const docId = String(req.user._id || req.user.id);
+    const docUser = await MongoDb.users.findById(docId);
+    if (!docUser || !getUserRoles(docUser).includes('DOCTOR')) {
+      return res.status(403).json({ success: false, error: 'Doctor account required' });
+    }
+
+    const data = parsed.data;
+    const saved = await persistDoctorProfileAndSchedule({ docId, docUser, data });
+    if (saved.error) {
+      return res.status(400).json({ success: false, error: saved.error });
+    }
+
+    await recordAuditLog({
+      actorId: docId,
+      actorRole: 'DOCTOR',
+      action: 'DOCTOR_AVAILABILITY_UPDATED',
+      targetType: 'User',
+      targetId: docId,
+      details: {
+        workingDays: saved.updatedProf.availableDays,
+        blockedDates: saved.updatedProf.blockedDates || []
+      },
+      req
+    });
+
+    const formatted = formatPublicDoctor(saved.docUser);
+    const reasons = formatted.availabilitySchedule?.blockedDateReasons || {};
+    const blockedDateDetails = (formatted.blockedDates || []).map((dt) => ({
+      date: dt,
+      reason: reasons[dt] || ''
+    }));
+
+    return res.status(200).json({
+      success: true,
+      message: 'Availability schedule updated. Existing confirmed appointments have been preserved.',
+      availabilitySchedule: formatted.availabilitySchedule,
+      blockedDates: formatted.blockedDates || [],
+      blockedDateDetails,
+      profile: {
+        ...formatted,
+        email: saved.docUser.email,
+        phone: saved.docUser.phone || '',
+        accountStatus: saved.docUser.accountStatus,
+        doctorVerification: saved.docUser.doctorVerification
+      }
+    });
+  } catch (error) {
+    console.error('[Doctor Update Availability Error]:', error);
+    return res.status(500).json({ success: false, error: 'Failed to update availability schedule' });
+  }
+};
+
+// @desc    Get authenticated doctor's schedule, daily slots, breaks, weekly schedule, and calendar view
+// @route   GET /api/doctor/schedule?date=YYYY-MM-DD&month=YYYY-MM
+// @access  Private (DOCTOR)
+const getOwnDoctorSchedule = async (req, res) => {
+  try {
+    const doctorId = String(req.user._id || req.user.id);
+    const { docUser, merged } = await resolveDoctorRecord(doctorId);
+    if (!docUser || !getUserRoles(docUser).includes('DOCTOR')) {
+      return res.status(403).json({ success: false, error: 'Doctor account required' });
+    }
+
+    const istToday = getIstTodayStr();
+    const selectedDate = req.query.date ? String(req.query.date).trim() : istToday;
+    if (!isValidDateStr(selectedDate)) {
+      return res.status(400).json({ success: false, error: 'date query must be a valid YYYY-MM-DD string' });
+    }
+
+    const monthParam = req.query.month ? String(req.query.month).trim() : selectedDate.slice(0, 7);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthParam)) {
+      return res.status(400).json({ success: false, error: 'month query must be in YYYY-MM format' });
+    }
+
+    const activeDoc = merged || docUser;
+    const prof = activeDoc.professionalDetails || {};
+    const appointments = await MongoDb.appointments.find({ doctorId });
+    const apptsJson = appointments.map((a) => (a.toJSON ? a.toJSON() : a));
+
+    const selectedDay = buildDoctorAvailabilityForDate({
+      doctorUser: activeDoc,
+      dateStr: selectedDate,
+      existingAppts: apptsJson,
+      includeAppointmentDetails: true
+    });
+
+    const todayAvailability =
+      selectedDate === istToday
+        ? selectedDay
+        : buildDoctorAvailabilityForDate({
+            doctorUser: activeDoc,
+            dateStr: istToday,
+            existingAppts: apptsJson,
+            includeAppointmentDetails: true
+          });
+
+    const weeklyOverview = Array.from({ length: 7 }, (_, i) => {
+      const dateStr = addDaysToDateStr(istToday, i);
+      return buildDoctorAvailabilityForDate({
+        doctorUser: activeDoc,
+        dateStr,
+        existingAppts: apptsJson,
+        includeAppointmentDetails: true
+      });
+    });
+
+    const [calYear, calMonth] = monthParam.split('-').map(Number);
+    const daysInMonth = new Date(Date.UTC(calYear, calMonth, 0)).getUTCDate();
+    const calendarDays = [];
+    for (let day = 1; day <= daysInMonth; day += 1) {
+      const dateStr = `${monthParam}-${String(day).padStart(2, '0')}`;
+      const dayAvail = buildDoctorAvailabilityForDate({
+        doctorUser: activeDoc,
+        dateStr,
+        existingAppts: apptsJson,
+        includeAppointmentDetails: false
+      });
+      calendarDays.push({
+        date: dateStr,
+        dayOfMonth: day,
+        dayName: dayAvail.dayName || getDayAbbrev(dateStr),
+        isToday: dateStr === istToday,
+        isPast: dayAvail.isDatePast,
+        scheduleOpen: dayAvail.scheduleOpen,
+        isWeeklyOff: dayAvail.isWeeklyOff,
+        isBlockedDate: dayAvail.isBlockedDate,
+        blockedReason: dayAvail.blockedReason,
+        totalGenerated: dayAvail.summary.totalGenerated,
+        availableCount: dayAvail.summary.available,
+        bookedCount: dayAvail.summary.booked,
+        completedCount: dayAvail.summary.completed,
+        preservedOutsideSchedule: dayAvail.summary.preservedOutsideSchedule
+      });
+    }
+
+    const scheduleObj =
+      prof.availabilitySchedule && prof.availabilitySchedule.openingTime
+        ? prof.availabilitySchedule
+        : buildDefaultAvailabilitySchedule({
+            slotDurationMinutes: prof.slotDurationMinutes || DEFAULT_SLOT_DURATION_MINUTES,
+            workingDays: Array.isArray(prof.availableDays) && prof.availableDays.length > 0 ? prof.availableDays : WEEKDAYS.slice(0, 6)
+          });
+    const blockedDates = Array.isArray(prof.blockedDates) ? prof.blockedDates : [];
+    const blockedReasons = scheduleObj.blockedDateReasons || {};
+    const blockedDateDetails = blockedDates.map((dt) => ({
+      date: dt,
+      reason: blockedReasons[dt] || ''
+    }));
+
+    return res.status(200).json({
+      success: true,
+      timezone: IST_TIMEZONE,
+      istToday,
+      selectedDate,
+      calendarMonth: monthParam,
+      hasConfiguredSchedule: Boolean(prof.availabilitySchedule?.openingTime),
+      availabilitySchedule: scheduleObj,
+      blockedDates,
+      blockedDateDetails,
+      selectedDay,
+      todayAvailability,
+      weeklyOverview,
+      calendarDays
+    });
+  } catch (error) {
+    console.error('[Doctor Schedule Error]:', error);
+    return res.status(500).json({ success: false, error: 'Failed to load doctor schedule' });
   }
 };
 
@@ -716,12 +1004,12 @@ const getDoctorDashboard = async (req, res) => {
   try {
     const doctorId = String(req.user._id || req.user.id);
     const { docUser, merged } = await resolveDoctorRecord(doctorId);
-    if (!docUser || docUser.role !== 'DOCTOR') {
+    if (!docUser || !getUserRoles(docUser).includes('DOCTOR')) {
       return res.status(403).json({ success: false, error: 'Doctor account required' });
     }
 
     const appointments = await MongoDb.appointments.find({ doctorId });
-    const today = new Date().toISOString().split('T')[0];
+    const today = getIstTodayStr();
 
     const apptsJson = appointments.map((a) => (a.toJSON ? a.toJSON() : a));
     const stats = {
@@ -731,7 +1019,7 @@ const getDoctorDashboard = async (req, res) => {
       completed: apptsJson.filter((a) => a.status === 'Completed').length,
       rejected: apptsJson.filter((a) => a.status === 'Rejected').length,
       cancelled: apptsJson.filter((a) => a.status === 'Cancelled').length,
-      upcoming: apptsJson.filter((a) => ['Pending', 'Confirmed'].includes(a.status) && String(a.date) >= today).length
+      upcoming: apptsJson.filter((a) => ['Pending', 'Confirmed', 'Upcoming', 'In Consultation'].includes(a.status) && String(a.date) >= today).length
     };
 
     const sharedReports = await MongoDb.medicalReports.find({
@@ -739,14 +1027,24 @@ const getDoctorDashboard = async (req, res) => {
     });
 
     const activeDoc = merged || docUser;
+    const todayAvailability = buildDoctorAvailabilityForDate({
+      doctorUser: activeDoc,
+      dateStr: today,
+      existingAppts: apptsJson,
+      includeAppointmentDetails: true
+    });
+
     return res.status(200).json({
       success: true,
+      timezone: IST_TIMEZONE,
+      istToday: today,
       stats,
       appointments: apptsJson,
       sharedReportsCount: sharedReports.length,
       verificationStatus: activeDoc.verificationStatus || activeDoc.doctorVerification?.status || 'PENDING',
       isVerified: isDoctorApproved(activeDoc),
-      doctorProfile: formatPublicDoctor(activeDoc)
+      doctorProfile: formatPublicDoctor(activeDoc),
+      todayAvailability
     });
   } catch (error) {
     console.error('[Doctor Dashboard Error]:', error);
@@ -1099,6 +1397,8 @@ module.exports = {
   getDoctorSlotsForDate,
   getOwnDoctorProfile,
   updateOwnDoctorProfile,
+  updateOwnDoctorAvailability,
+  getOwnDoctorSchedule,
   getDoctorDashboard,
   getSharedRecordsForPatient,
   adminListDoctors,

@@ -71,7 +71,9 @@ const professionalDetailsSchema = new mongoose.Schema(
     availableDays: { type: [String], default: undefined },
     availableSlots: { type: [String], default: undefined },
     availabilityText: { type: String, trim: true, default: '' },
-    slotDurationMinutes: { type: Number, default: 30 },
+    slotDurationMinutes: { type: Number, default: 15 },
+    availabilitySchedule: { type: mongoose.Schema.Types.Mixed, default: undefined },
+    blockedDates: { type: [String], default: undefined },
     about: { type: String, trim: true, default: '' },
     languages: { type: [String], default: undefined },
     avatarUrl: { type: String, default: '' }

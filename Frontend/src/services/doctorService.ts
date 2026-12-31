@@ -1,4 +1,5 @@
 import { getStoredAuthHeaders, safeFetchWithFallback } from './nodeAuthService';
+import type { AvailabilitySchedule, BreakPeriod } from '../utils/scheduleUtils';
 
 export interface VerifiedDoctor {
   id: string;
@@ -26,6 +27,9 @@ export interface VerifiedDoctor {
   availableSlots: string[];
   availabilityText: string;
   slotDurationMinutes?: number;
+  availabilitySchedule?: AvailabilitySchedule | null;
+  blockedDates?: string[];
+  timezone?: string;
   about?: string;
   languages?: string[];
   nmcRegistrationNumber?: string;
@@ -34,16 +38,90 @@ export interface VerifiedDoctor {
   verificationStatus: 'PENDING' | 'APPROVED' | 'REJECTED';
 }
 
+export interface SlotAppointmentInfo {
+  id: string;
+  status: string;
+  patientName: string;
+  consultationType: string;
+  reason?: string;
+  preservedOutsideSchedule?: boolean;
+  date?: string;
+  time?: string;
+}
+
 export interface SlotAvailability {
   time: string;
+  startTime?: string;
+  endTime?: string;
   available: boolean;
+  status?: 'available' | 'booked' | 'completed' | 'past';
+  isBooked?: boolean;
+  isCompleted?: boolean;
+  isPast?: boolean;
+  appointment?: SlotAppointmentInfo;
 }
 
 export interface DoctorSlotsResponse {
   date: string;
   dayName: string;
+  timezone?: string;
+  istToday?: string;
   dayAvailable: boolean;
+  scheduleOpen?: boolean;
+  isWeeklyOff?: boolean;
+  isBlockedDate?: boolean;
+  blockedReason?: string;
+  isDatePast?: boolean;
+  slotDurationMinutes?: number;
+  openingTime?: string;
+  closingTime?: string;
+  workingDays?: string[];
+  weeklyOffDays?: string[];
+  breaks?: BreakPeriod[];
   slots: SlotAvailability[];
+  preservedAppointments?: SlotAppointmentInfo[];
+  summary?: {
+    totalGenerated: number;
+    available: number;
+    booked: number;
+    completed: number;
+    past: number;
+    preservedOutsideSchedule: number;
+  };
+}
+
+export interface DoctorCalendarDaySummary {
+  date: string;
+  dayOfMonth: number;
+  dayName: string;
+  isToday: boolean;
+  isPast: boolean;
+  scheduleOpen: boolean;
+  isWeeklyOff: boolean;
+  isBlockedDate: boolean;
+  blockedReason?: string;
+  totalGenerated: number;
+  availableCount: number;
+  bookedCount: number;
+  completedCount: number;
+  preservedOutsideSchedule: number;
+}
+
+export interface DoctorScheduleDashboardResponse {
+  success: boolean;
+  timezone: string;
+  istToday: string;
+  selectedDate: string;
+  calendarMonth: string;
+  hasConfiguredSchedule: boolean;
+  availabilitySchedule: AvailabilitySchedule;
+  blockedDates: string[];
+  blockedDateDetails: { date: string; reason: string }[];
+  selectedDay: DoctorSlotsResponse;
+  todayAvailability: DoctorSlotsResponse;
+  weeklyOverview: DoctorSlotsResponse[];
+  calendarDays: DoctorCalendarDaySummary[];
+  error?: string;
 }
 
 export const fetchApprovedDoctorsApi = async (filters?: {
@@ -162,9 +240,97 @@ export const fetchDoctorSlotsApi = async (
     availability: {
       date: res.data.date,
       dayName: res.data.dayName,
+      timezone: res.data.timezone,
+      istToday: res.data.istToday,
       dayAvailable: res.data.dayAvailable,
-      slots: res.data.slots || []
+      scheduleOpen: res.data.scheduleOpen,
+      isWeeklyOff: res.data.isWeeklyOff,
+      isBlockedDate: res.data.isBlockedDate,
+      blockedReason: res.data.blockedReason,
+      slotDurationMinutes: res.data.slotDurationMinutes,
+      openingTime: res.data.openingTime,
+      closingTime: res.data.closingTime,
+      workingDays: res.data.workingDays,
+      weeklyOffDays: res.data.weeklyOffDays,
+      breaks: res.data.breaks || [],
+      slots: res.data.slots || [],
+      preservedAppointments: res.data.preservedAppointments || [],
+      summary: res.data.summary
     }
+  };
+};
+
+export const getOwnDoctorScheduleApi = async (params?: {
+  date?: string;
+  month?: string;
+}): Promise<DoctorScheduleDashboardResponse> => {
+  const qs = new URLSearchParams();
+  if (params?.date) qs.set('date', params.date);
+  if (params?.month) qs.set('month', params.month);
+  const query = qs.toString() ? `?${qs.toString()}` : '';
+
+  const res = await safeFetchWithFallback(`/api/doctor/schedule${query}`, {
+    method: 'GET',
+    headers: getStoredAuthHeaders(),
+    credentials: 'include'
+  });
+
+  if (!res.ok) {
+    return {
+      success: false,
+      timezone: 'Asia/Kolkata',
+      istToday: '',
+      selectedDate: '',
+      calendarMonth: '',
+      hasConfiguredSchedule: false,
+      availabilitySchedule: null as any,
+      blockedDates: [],
+      blockedDateDetails: [],
+      selectedDay: { date: '', dayName: '', dayAvailable: false, slots: [] },
+      todayAvailability: { date: '', dayName: '', dayAvailable: false, slots: [] },
+      weeklyOverview: [],
+      calendarDays: [],
+      error: res.data?.error || 'Failed to load doctor schedule'
+    };
+  }
+
+  return res.data;
+};
+
+export const updateOwnDoctorAvailabilityApi = async (payload: {
+  availabilitySchedule?: AvailabilitySchedule;
+  blockedDates?: string[];
+  blockedDateReasons?: Record<string, string>;
+  blockDate?: { date: string; reason?: string } | string;
+  unblockDate?: string;
+  slotDurationMinutes?: number;
+}): Promise<{
+  success: boolean;
+  message?: string;
+  availabilitySchedule?: AvailabilitySchedule;
+  blockedDates?: string[];
+  blockedDateDetails?: { date: string; reason: string }[];
+  profile?: any;
+  error?: string;
+}> => {
+  const res = await safeFetchWithFallback('/api/doctor/availability', {
+    method: 'PUT',
+    headers: getStoredAuthHeaders(),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+
+  if (!res.ok) {
+    return { success: false, error: res.data?.error || 'Failed to update doctor availability' };
+  }
+
+  return {
+    success: true,
+    message: res.data?.message,
+    availabilitySchedule: res.data?.availabilitySchedule,
+    blockedDates: res.data?.blockedDates,
+    blockedDateDetails: res.data?.blockedDateDetails,
+    profile: res.data?.profile
   };
 };
 
@@ -209,6 +375,9 @@ export const getDoctorDashboardApi = async (): Promise<{
   verificationStatus?: 'PENDING' | 'APPROVED' | 'REJECTED';
   isVerified?: boolean;
   doctorProfile?: VerifiedDoctor;
+  todayAvailability?: DoctorSlotsResponse;
+  istToday?: string;
+  timezone?: string;
   error?: string;
 }> => {
   const res = await safeFetchWithFallback('/api/doctor/dashboard', {
@@ -226,7 +395,10 @@ export const getDoctorDashboardApi = async (): Promise<{
     sharedReportsCount: res.data.sharedReportsCount || 0,
     verificationStatus: res.data.verificationStatus,
     isVerified: Boolean(res.data.isVerified),
-    doctorProfile: res.data.doctorProfile
+    doctorProfile: res.data.doctorProfile,
+    todayAvailability: res.data.todayAvailability,
+    istToday: res.data.istToday,
+    timezone: res.data.timezone
   };
 };
 

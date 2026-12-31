@@ -129,7 +129,7 @@ const doctorSchema = new mongoose.Schema(
     },
     availableSlots: {
       type: [String],
-      default: () => ['09:00 AM', '09:30 AM', '10:00 AM', '10:30 AM', '11:30 AM', '02:00 PM', '03:30 PM', '05:00 PM']
+      default: () => []
     },
     availabilityText: {
       type: String,
@@ -138,7 +138,15 @@ const doctorSchema = new mongoose.Schema(
     },
     slotDurationMinutes: {
       type: Number,
-      default: 30
+      default: 15
+    },
+    availabilitySchedule: {
+      type: mongoose.Schema.Types.Mixed,
+      default: undefined
+    },
+    blockedDates: {
+      type: [String],
+      default: () => []
     },
     about: {
       type: String,

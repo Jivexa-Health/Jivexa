@@ -10,15 +10,19 @@ import { Button } from '../../components/ui/Button';
 import { Toast } from '../../components/ui/Toast';
 import { MultiRoleAccountCard } from '../../components/common/MultiRoleAccountCard';
 import {
-  Calendar, DollarSign, MapPin, ArrowLeft, Stethoscope,
-  Building, ShieldCheck, Save, Camera, Trash2, Clock, Plus, RefreshCw
+  AvailabilityScheduleEditor,
+  BlockedDateItem
+} from '../../components/doctor/AvailabilityScheduleEditor';
+import {
+  AvailabilitySchedule,
+  createDefaultAvailabilitySchedule,
+  hydrateScheduleFromProfile,
+  validateAvailabilityScheduleClient
+} from '../../utils/scheduleUtils';
+import {
+  DollarSign, MapPin, ArrowLeft, Stethoscope,
+  Building, Save, Camera, Trash2, Clock, RefreshCw
 } from 'lucide-react';
-
-const ALL_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const PRESET_SLOTS = [
-  '09:00 AM', '09:30 AM', '10:00 AM', '10:30 AM', '11:00 AM', '11:30 AM',
-  '12:00 PM', '02:00 PM', '02:30 PM', '03:00 PM', '03:30 PM', '04:00 PM', '05:00 PM', '06:00 PM'
-];
 
 export const DoctorSettings: React.FC = () => {
   const { user, uploadProfilePhoto, removeProfilePhoto, refreshUser } = useAuth();
@@ -30,9 +34,13 @@ export const DoctorSettings: React.FC = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [verificationStatus, setVerificationStatus] = useState<'PENDING' | 'APPROVED' | 'REJECTED'>('PENDING');
-  const [customSlotInput, setCustomSlotInput] = useState('');
   const [toastMsg, setToastMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  const [availabilitySchedule, setAvailabilitySchedule] = useState<AvailabilitySchedule>(() =>
+    createDefaultAvailabilitySchedule()
+  );
+  const [blockedDates, setBlockedDates] = useState<BlockedDateItem[]>([]);
 
   const [form, setForm] = useState({
     name: user?.name || '',
@@ -47,9 +55,6 @@ export const DoctorSettings: React.FC = () => {
     city: '',
     consultationFee: '500',
     consultationMode: 'Both' as 'In-Person' | 'Video' | 'Both',
-    availableDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
-    availableSlots: ['09:00 AM', '10:00 AM', '10:30 AM', '11:30 AM', '02:00 PM', '03:30 PM', '05:00 PM'],
-    availabilityText: '',
     languages: 'English',
     about: ''
   });
@@ -67,6 +72,14 @@ export const DoctorSettings: React.FC = () => {
             : (cTypes.includes('Video') ? 'Video' : 'In-Person');
 
         setVerificationStatus(p.doctorVerification?.status || p.verificationStatus || 'PENDING');
+        const hydratedSchedule = hydrateScheduleFromProfile(p);
+        setAvailabilitySchedule(hydratedSchedule);
+        const reasons = hydratedSchedule.blockedDateReasons || {};
+        const blockedList: BlockedDateItem[] = Array.isArray(p.blockedDates)
+          ? p.blockedDates.map((dt: string) => ({ date: dt, reason: reasons[dt] || '' }))
+          : [];
+        setBlockedDates(blockedList);
+
         setForm({
           name: p.name || user?.name || '',
           phone: p.phone || user?.phone || '',
@@ -80,9 +93,6 @@ export const DoctorSettings: React.FC = () => {
           city: p.city || '',
           consultationFee: String(p.consultationFee ?? 500),
           consultationMode: mode,
-          availableDays: Array.isArray(p.availableDays) && p.availableDays.length > 0 ? p.availableDays : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
-          availableSlots: Array.isArray(p.availableSlots) && p.availableSlots.length > 0 ? p.availableSlots : ['09:00 AM', '10:00 AM', '11:00 AM', '02:00 PM', '04:00 PM'],
-          availabilityText: p.availabilityText || '',
           languages: Array.isArray(p.languages) ? p.languages.join(', ') : 'English',
           about: p.about || ''
         });
@@ -117,38 +127,12 @@ export const DoctorSettings: React.FC = () => {
     }
   };
 
-  const toggleDay = (day: string) => {
-    setForm((prev) => ({
-      ...prev,
-      availableDays: prev.availableDays.includes(day)
-        ? prev.availableDays.filter((d) => d !== day)
-        : [...prev.availableDays, day]
-    }));
-  };
-
-  const toggleSlot = (slot: string) => {
-    setForm((prev) => ({
-      ...prev,
-      availableSlots: prev.availableSlots.includes(slot)
-        ? prev.availableSlots.filter((s) => s !== slot)
-        : [...prev.availableSlots, slot]
-    }));
-  };
-
-  const handleAddCustomSlot = () => {
-    const clean = customSlotInput.trim().toUpperCase();
-    if (!clean) return;
-    if (!form.availableSlots.includes(clean)) {
-      setForm((prev) => ({ ...prev, availableSlots: [...prev.availableSlots, clean] }));
-    }
-    setCustomSlotInput('');
-  };
-
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
-    if (form.availableSlots.length === 0) {
-      setErrorMsg('Please select at least one available appointment time slot.');
+    const scheduleErr = validateAvailabilityScheduleClient(availabilitySchedule);
+    if (scheduleErr) {
+      setErrorMsg(scheduleErr);
       return;
     }
 
@@ -157,6 +141,11 @@ export const DoctorSettings: React.FC = () => {
       form.consultationMode === 'Both'
         ? ['In-Person', 'Video']
         : [form.consultationMode];
+
+    const blockedDateReasons: Record<string, string> = {};
+    blockedDates.forEach((b) => {
+      if (b.reason) blockedDateReasons[b.date] = b.reason;
+    });
 
     const res = await updateOwnDoctorProfileApi({
       name: form.name.trim(),
@@ -171,9 +160,10 @@ export const DoctorSettings: React.FC = () => {
       city: form.city.trim(),
       consultationFee: Number(form.consultationFee) || 0,
       consultationTypes,
-      availableDays: form.availableDays,
-      availableSlots: form.availableSlots,
-      availabilityText: form.availabilityText.trim() || `${form.availableDays.join(', ')}`,
+      availabilitySchedule,
+      blockedDates: blockedDates.map((b) => b.date),
+      blockedDateReasons,
+      slotDurationMinutes: availabilitySchedule.slotDurationMinutes,
       languages: form.languages.split(',').map((l) => l.trim()).filter(Boolean),
       about: form.about.trim()
     });
@@ -182,7 +172,7 @@ export const DoctorSettings: React.FC = () => {
     if (res.success) {
       await refreshUser();
       await refreshDoctors();
-      setToastMsg('Doctor profile & availability updated successfully.');
+      setToastMsg('Doctor profile & automatic slot schedule saved. Existing confirmed appointments preserved.');
     } else {
       setErrorMsg(res.error || 'Failed to save doctor profile.');
     }
@@ -362,85 +352,18 @@ export const DoctorSettings: React.FC = () => {
           </div>
         </Card>
 
-        {/* AVAILABILITY & TIME SLOTS */}
-        <Card title={<div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Clock size={20} style={{ color: 'var(--primary)' }} /><span>Available Days & Appointment Time Slots</span></div>}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-            <div>
-              <label style={{ fontSize: '0.84rem', fontWeight: 650, color: 'var(--text-main)', display: 'block', marginBottom: '8px' }}>Practice Days</label>
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                {ALL_DAYS.map((day) => {
-                  const active = form.availableDays.includes(day);
-                  return (
-                    <button
-                      key={day}
-                      type="button"
-                      onClick={() => toggleDay(day)}
-                      style={{
-                        padding: '8px 14px',
-                        borderRadius: '10px',
-                        border: active ? '1.5px solid var(--primary)' : '1px solid var(--border)',
-                        backgroundColor: active ? 'var(--primary-light)' : 'var(--surface)',
-                        color: active ? 'var(--primary-dark)' : 'var(--text-main)',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        transition: 'all 0.15s ease'
-                      }}
-                    >
-                      {day}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div>
-              <label style={{ fontSize: '0.84rem', fontWeight: 650, color: 'var(--text-main)', display: 'block', marginBottom: '8px' }}>Available Appointment Slots</label>
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                {Array.from(new Set([...PRESET_SLOTS, ...form.availableSlots])).map((slot) => {
-                  const active = form.availableSlots.includes(slot);
-                  return (
-                    <button
-                      key={slot}
-                      type="button"
-                      onClick={() => toggleSlot(slot)}
-                      style={{
-                        padding: '7px 12px',
-                        borderRadius: '9px',
-                        border: active ? '1.5px solid var(--primary)' : '1px solid var(--border)',
-                        backgroundColor: active ? 'var(--primary)' : 'var(--surface)',
-                        color: active ? 'white' : 'var(--text-main)',
-                        fontWeight: 650,
-                        fontSize: '0.8rem',
-                        cursor: 'pointer',
-                        transition: 'all 0.15s ease'
-                      }}
-                    >
-                      {slot}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div style={{ display: 'flex', gap: '8px', marginTop: '12px', maxWidth: '320px' }}>
-                <Input
-                  placeholder="Add custom slot (e.g. 07:00 PM)"
-                  value={customSlotInput}
-                  onChange={(e) => setCustomSlotInput(e.target.value)}
-                />
-                <Button type="button" variant="outline" onClick={handleAddCustomSlot} style={{ borderRadius: '10px' }}>
-                  <Plus size={15} />
-                  Add
-                </Button>
-              </div>
-            </div>
-
-            <Input
-              label="Availability Summary Text"
-              placeholder="e.g., Mon - Fri (9:00 AM - 5:00 PM)"
-              value={form.availabilityText}
-              onChange={(e) => setForm({ ...form, availabilityText: e.target.value })}
-            />
-          </div>
+        {/* AVAILABILITY & AUTOMATIC SLOT SCHEDULE */}
+        <Card title={<div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Clock size={20} style={{ color: 'var(--primary)' }} /><span>Availability Schedule & Automatic Slots</span></div>}>
+          <AvailabilityScheduleEditor
+            showBlockedDates
+            value={availabilitySchedule}
+            onChange={(next) => {
+              setAvailabilitySchedule(next);
+              if (errorMsg) setErrorMsg('');
+            }}
+            blockedDates={blockedDates}
+            onBlockedDatesChange={setBlockedDates}
+          />
         </Card>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>

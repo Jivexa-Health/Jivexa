@@ -12,6 +12,7 @@ import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
 import { Input } from '../../components/ui/Input';
 import { Toast } from '../../components/ui/Toast';
+import { DoctorAvailabilitySection } from '../../components/doctor/DoctorAvailabilitySection';
 import {
   Calendar, Clock, Settings, CheckCircle2, XCircle,
   AlertTriangle, FileText, RefreshCw, Eye, ShieldCheck,
@@ -44,7 +45,7 @@ export const DoctorDashboard: React.FC = () => {
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [verificationStatus, setVerificationStatus] = useState<'PENDING' | 'APPROVED' | 'REJECTED'>('PENDING');
   const [doctorProfile, setDoctorProfile] = useState<VerifiedDoctor | null>(null);
-  const [activeTab, setActiveTab] = useState<'Pending' | 'Confirmed' | 'History' | 'SharedReports'>('Pending');
+  const [activeTab, setActiveTab] = useState<'Pending' | 'Confirmed' | 'History' | 'Availability' | 'SharedReports'>('Pending');
 
   // Detail & Action Modals
   const [detailAppt, setDetailAppt] = useState<Appointment | null>(null);
@@ -239,6 +240,20 @@ export const DoctorDashboard: React.FC = () => {
             Refresh
           </Button>
           <Button
+            variant="outline"
+            onClick={() => setActiveTab('Availability')}
+            style={{
+              backgroundColor: activeTab === 'Availability' ? 'rgba(254, 243, 199, 0.28)' : 'rgba(255,255,255,0.16)',
+              color: 'white',
+              border: '1px solid rgba(255,255,255,0.45)',
+              borderRadius: '12px',
+              fontWeight: 700
+            }}
+          >
+            <Clock size={15} />
+            Availability & Slots
+          </Button>
+          <Button
             onClick={() => navigate('/doctor/settings')}
             style={{
               backgroundColor: 'white',
@@ -248,7 +263,7 @@ export const DoctorDashboard: React.FC = () => {
             }}
           >
             <Settings size={16} />
-            Manage Profile & Slots
+            Profile Settings
           </Button>
         </div>
       </div>
@@ -318,6 +333,7 @@ export const DoctorDashboard: React.FC = () => {
           { id: 'Pending', label: `Incoming Requests (${pendingList.length})` },
           { id: 'Confirmed', label: `Confirmed Appointments (${confirmedList.length})` },
           { id: 'History', label: `Appointment History (${historyList.length})` },
+          { id: 'Availability', label: 'Availability & Slots' },
           { id: 'SharedReports', label: `Shared Reports (${sharedReports.length})` }
         ].map((tab) => (
           <button
@@ -330,8 +346,15 @@ export const DoctorDashboard: React.FC = () => {
         ))}
       </div>
 
-      {/* SHARED REPORTS TAB */}
-      {activeTab === 'SharedReports' ? (
+      {/* AVAILABILITY & SLOTS TAB */}
+      {activeTab === 'Availability' ? (
+        <DoctorAvailabilitySection
+          onScheduleSaved={(msg) => {
+            setToastMsg(msg);
+            loadDashboard();
+          }}
+        />
+      ) : activeTab === 'SharedReports' ? (
         <Card title="Patient Medical Reports Explicitly Shared With You" style={{ borderRadius: '20px' }}>
           {sharedReports.length === 0 ? (
             <div style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>

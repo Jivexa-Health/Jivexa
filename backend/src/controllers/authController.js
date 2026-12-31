@@ -4,6 +4,13 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const { MongoDb, isDatabaseConnected } = require('../services/mongoDbService');
 const { registerAtomicAccountWithProfile, applyAdditionalRoleWithProfile } = require('../services/identityRegistrationService');
+const {
+  DEFAULT_SLOT_DURATION_MINUTES,
+  DEFAULT_WORKING_DAYS,
+  validateAndNormalizeAvailabilitySchedule,
+  deriveLegacySummaryFields,
+  normalizeBlockedDates
+} = require('../services/doctorScheduleService');
 const { getUserRoles } = require('../middleware/authMiddleware');
 const User = require('../models/User');
 const HealthId = require('../models/HealthId');
@@ -36,9 +43,6 @@ const generateCanonicalHealthId = () => {
   const numPart = Math.floor(100000 + Math.random() * 900000);
   return `JIV-${new Date().getFullYear()}-${numPart}`;
 };
-
-const DEFAULT_DOCTOR_SLOTS = ['09:00 AM', '09:30 AM', '10:00 AM', '10:30 AM', '11:30 AM', '02:00 PM', '03:30 PM', '05:00 PM'];
-const DEFAULT_DOCTOR_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 // Controlled by OTP_ENABLED flag or automatically active whenever BREVO_API_KEY is configured
 const isOtpEnabled = () => {
@@ -378,15 +382,56 @@ const buildDoctorRegistrationPayloads = (body = {}, { name, cleanEmail, roleId, 
   const cTypes = Array.isArray(incomingProf.consultationTypes) && incomingProf.consultationTypes.length > 0
     ? incomingProf.consultationTypes
     : ['In-Person', 'Video'];
-  const availDays = Array.isArray(incomingProf.availableDays) && incomingProf.availableDays.length > 0
-    ? incomingProf.availableDays
-    : DEFAULT_DOCTOR_DAYS;
-  const availSlots = Array.isArray(incomingProf.availableSlots) && incomingProf.availableSlots.length > 0
-    ? incomingProf.availableSlots
-    : DEFAULT_DOCTOR_SLOTS;
-  const availText = incomingProf.availabilityText || `${availDays.join(', ')} (9:00 AM - 5:00 PM)`;
-  const slotMins = Number(incomingProf.slotDurationMinutes) || 30;
-  const langs = Array.isArray(incomingProf.languages) ? incomingProf.languages : ['English'];
+  const langs = Array.isArray(incomingProf.languages) && incomingProf.languages.length > 0
+    ? incomingProf.languages
+    : ['English'];
+
+  const incomingSchedule = incomingProf.availabilitySchedule || body.availabilitySchedule;
+  const incomingBlockedDates = incomingProf.blockedDates ?? body.blockedDates;
+  const explicitLegacySlots = Array.isArray(incomingProf.availableSlots) && incomingProf.availableSlots.length > 0 && !incomingSchedule;
+
+  let availabilitySchedule = undefined;
+  let blockedDates = [];
+  let availDays = [];
+  let availSlots = [];
+  let availText = '';
+  let slotMins = Number(incomingProf.slotDurationMinutes ?? body.slotDurationMinutes) || DEFAULT_SLOT_DURATION_MINUTES;
+
+  if (explicitLegacySlots) {
+    availDays = Array.isArray(incomingProf.availableDays) && incomingProf.availableDays.length > 0
+      ? incomingProf.availableDays
+      : DEFAULT_WORKING_DAYS;
+    availSlots = incomingProf.availableSlots;
+    availText = incomingProf.availabilityText || `${availDays.join(', ')} (9:00 AM - 8:00 PM)`;
+    if (incomingBlockedDates !== undefined) {
+      const blockedCheck = normalizeBlockedDates(incomingBlockedDates);
+      if (blockedCheck.error) return { error: blockedCheck.error };
+      blockedDates = blockedCheck.blockedDates;
+    }
+  } else {
+    const scheduleSeed = incomingSchedule
+      ? incomingSchedule
+      : {
+          ...(Array.isArray(incomingProf.availableDays) && incomingProf.availableDays.length > 0
+            ? { workingDays: incomingProf.availableDays }
+            : {}),
+          slotDurationMinutes: slotMins
+        };
+    const scheduleCheck = validateAndNormalizeAvailabilitySchedule(scheduleSeed, null, {
+      slotDurationMinutes: incomingProf.slotDurationMinutes ?? body.slotDurationMinutes,
+      blockedDates: incomingBlockedDates
+    });
+    if (scheduleCheck.error) {
+      return { error: scheduleCheck.error };
+    }
+    availabilitySchedule = scheduleCheck.schedule;
+    blockedDates = scheduleCheck.blockedDates;
+    const derived = deriveLegacySummaryFields(availabilitySchedule);
+    availDays = derived.availableDays;
+    availSlots = derived.availableSlots;
+    slotMins = derived.slotDurationMinutes;
+    availText = incomingProf.availabilityText || derived.availabilityText;
+  }
 
   const professionalDetails = {
     specialization: spec,
@@ -406,6 +451,8 @@ const buildDoctorRegistrationPayloads = (body = {}, { name, cleanEmail, roleId, 
     availableSlots: availSlots,
     availabilityText: availText,
     slotDurationMinutes: slotMins,
+    ...(availabilitySchedule ? { availabilitySchedule } : {}),
+    blockedDates,
     about: incomingProf.about || '',
     languages: langs
   };
@@ -441,6 +488,8 @@ const buildDoctorRegistrationPayloads = (body = {}, { name, cleanEmail, roleId, 
     availableSlots: availSlots,
     availabilityText: availText,
     slotDurationMinutes: slotMins,
+    ...(availabilitySchedule ? { availabilitySchedule } : {}),
+    blockedDates,
     about: incomingProf.about || body.about || '',
     languages: langs,
     verificationStatus: 'PENDING',

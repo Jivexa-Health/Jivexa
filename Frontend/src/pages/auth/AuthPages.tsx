@@ -9,6 +9,12 @@ import { Modal } from '../../components/ui/Modal';
 import { OtpVerificationPanel } from '../../components/auth/OtpVerificationPanel';
 import { BrandLogo } from '../../components/common/BrandLogo';
 import { RoleIllustrationGraphic } from '../../components/common/RoleIllustrations';
+import { AvailabilityScheduleEditor } from '../../components/doctor/AvailabilityScheduleEditor';
+import {
+  AvailabilitySchedule,
+  createDefaultAvailabilitySchedule,
+  validateAvailabilityScheduleClient
+} from '../../utils/scheduleUtils';
 import {
   Check, Lock, Mail, User, Stethoscope, Pill, Siren,
   CheckCircle2, AlertTriangle, Award, Building2, Phone, FileCheck
@@ -748,6 +754,10 @@ export const Signup: React.FC = () => {
   const [registrationNumber, setRegistrationNumber] = useState('');
   const [clinicName, setClinicName] = useState('');
   const [clinicAddress, setClinicAddress] = useState('');
+  const [availabilitySchedule, setAvailabilitySchedule] = useState<AvailabilitySchedule>(() =>
+    createDefaultAvailabilitySchedule()
+  );
+  const [scheduleError, setScheduleError] = useState('');
 
   // Inline Pre-Signup Email OTP Verification State
   const [verifiedEmail, setVerifiedEmail] = useState('');
@@ -797,6 +807,7 @@ export const Signup: React.FC = () => {
     setMedicalAiConsent(false);
     setDoctorTermsConsent(false);
     setConsentError('');
+    setScheduleError('');
   };
 
   const handleEmailChange = (nextValue: string) => {
@@ -963,6 +974,16 @@ export const Signup: React.FC = () => {
       hasError = true;
     }
 
+    if (role === 'DOCTOR') {
+      const schedErr = validateAvailabilityScheduleClient(availabilitySchedule);
+      if (schedErr) {
+        setScheduleError(schedErr);
+        hasError = true;
+      } else {
+        setScheduleError('');
+      }
+    }
+
     if (hasError) return;
 
     setIsLoading(true);
@@ -979,7 +1000,9 @@ export const Signup: React.FC = () => {
                 nmcRegistrationNumber: registrationNumber.trim(),
                 clinicName: clinicName.trim(),
                 clinicAddress: clinicAddress.trim(),
-                consultationTypes: ['In-Person', 'Video']
+                consultationTypes: ['In-Person', 'Video'],
+                slotDurationMinutes: availabilitySchedule.slotDurationMinutes,
+                availabilitySchedule
               }
             }
           : {
@@ -1253,6 +1276,36 @@ export const Signup: React.FC = () => {
                     }}
                     required
                   />
+
+                  <div
+                    style={{
+                      border: '1px solid rgba(5, 150, 105, 0.25)',
+                      borderRadius: '14px',
+                      padding: '14px 16px',
+                      backgroundColor: 'var(--surface-raised)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '10px'
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+                      <strong style={{ fontSize: '0.9rem', color: 'var(--text-main)' }}>
+                        Clinic Availability Schedule *
+                      </strong>
+                      <span style={{ fontSize: '0.74rem', color: 'var(--primary-dark)', fontWeight: 700 }}>
+                        15-Min Auto Slots
+                      </span>
+                    </div>
+                    <AvailabilityScheduleEditor
+                      compact
+                      value={availabilitySchedule}
+                      onChange={(next) => {
+                        setAvailabilitySchedule(next);
+                        if (scheduleError) setScheduleError('');
+                      }}
+                      validationError={scheduleError}
+                    />
+                  </div>
 
                   <div style={{ fontSize: '0.78rem', color: 'var(--primary-dark)', backgroundColor: 'var(--primary-light)', border: '1px solid rgba(5, 150, 105, 0.25)', borderRadius: '10px', padding: '9px 12px' }}>
                     Doctor accounts are created with <strong>Pending Verification</strong> status and appear in Patient Find Doctor only after credential verification approval.

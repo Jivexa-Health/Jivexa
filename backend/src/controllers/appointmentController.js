@@ -3,16 +3,22 @@ const { getUserRoles } = require('../middleware/authMiddleware');
 const { appointmentCreateSchema } = require('../validators/userValidators');
 const { isDoctorApproved, resolveDoctorRecord, computeSlotsForDate } = require('./doctorController');
 const { recordAuditLog } = require('../services/auditService');
+const {
+  getIstTodayStr,
+  getIstNowParts,
+  findMatchingSlot,
+  extractSlotStartMinutes
+} = require('../services/doctorScheduleService');
 
 const ACTIVE_STATUSES = ['Pending', 'Confirmed', 'Upcoming', 'In Consultation'];
 const TERMINAL_STATUSES = ['Rejected', 'Cancelled', 'Completed'];
 
-const getLocalTodayStr = () => {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+const isAppointmentSlotInFutureIst = (dateStr, timeStr, now = new Date()) => {
+  const istNow = getIstNowParts(now);
+  if (String(dateStr) > istNow.dateStr) return true;
+  if (String(dateStr) < istNow.dateStr) return false;
+  const startMins = extractSlotStartMinutes(timeStr);
+  return startMins !== null && startMins > istNow.minutesOfDay;
 };
 
 // @desc    Create / Book a new Appointment (Atomic double-booking prevention)
@@ -40,8 +46,8 @@ const createAppointment = async (req, res) => {
 
     const { doctorId, date, time, consultationType, reason = '', notes = '', sharedReportIds = [] } = parsed.data;
 
-    // Validate date is not in the past
-    const todayStr = getLocalTodayStr();
+    // Validate date is not in the past (Asia/Kolkata)
+    const todayStr = getIstTodayStr();
     if (date < todayStr) {
       return res.status(400).json({
         success: false,
@@ -77,22 +83,29 @@ const createAppointment = async (req, res) => {
       });
     }
 
-    // Validate slot against doctor schedule & existing active bookings
+    // Validate slot against doctor schedule, weekly offs, blocked dates, IST past cutoff, & existing bookings
     const slotInfo = await computeSlotsForDate(mergedDoc, date);
-    if (!slotInfo.dayAvailable) {
+    if (!slotInfo.scheduleOpen) {
+      const reasonMsg = slotInfo.isBlockedDate
+        ? `Dr. ${docUser.name} is unavailable on ${date}${slotInfo.blockedReason ? ` (${slotInfo.blockedReason})` : ''}`
+        : `Dr. ${docUser.name} does not accept appointments on ${slotInfo.dayName}`;
       return res.status(400).json({
         success: false,
-        error: `Dr. ${docUser.name} does not accept appointments on ${slotInfo.dayName}`
+        error: reasonMsg
       });
     }
 
-    const matchedSlot = slotInfo.slots.find(
-      (s) => s.time.trim().toLowerCase() === time.trim().toLowerCase()
-    );
+    const matchedSlot = findMatchingSlot(slotInfo.slots, time);
     if (!matchedSlot) {
       return res.status(400).json({
         success: false,
         error: 'Selected time slot is not in this doctor\'s schedule'
+      });
+    }
+    if (matchedSlot.isPast) {
+      return res.status(400).json({
+        success: false,
+        error: 'Selected time slot has already passed in Asia/Kolkata timezone. Please select a future slot.'
       });
     }
     if (!matchedSlot.available) {
@@ -431,8 +444,8 @@ const updateAppointment = async (req, res) => {
         });
       }
       const nextDate = date || appointment.date;
-      const nextTime = time || appointment.time;
-      if (nextDate < getLocalTodayStr()) {
+      let nextTime = time || appointment.time;
+      if (nextDate < getIstTodayStr()) {
         return res.status(400).json({
           success: false,
           error: 'Rescheduled date cannot be in the past'
@@ -440,33 +453,46 @@ const updateAppointment = async (req, res) => {
       }
 
       // Validate rescheduled date & slot against doctor's configured schedule
-      const docUser = await MongoDb.users.findById(appointment.doctorId);
-      if (docUser) {
-        const slotInfo = await computeSlotsForDate(docUser, nextDate);
-        if (!slotInfo.dayAvailable) {
-          return res.status(400).json({
-            success: false,
-            error: `Dr. ${docUser.name} does not accept appointments on ${slotInfo.dayName}`
-          });
-        }
-        const matchedSlot = slotInfo.slots.find(
-          (s) => s.time.trim().toLowerCase() === String(nextTime).trim().toLowerCase()
-        );
-        if (!matchedSlot) {
-          return res.status(400).json({
-            success: false,
-            error: 'Selected time slot is not in this doctor\'s schedule'
-          });
-        }
-        const isSameSlot = String(appointment.date) === String(nextDate) &&
-          String(appointment.time).trim().toLowerCase() === String(nextTime).trim().toLowerCase();
-        if (!isSameSlot && !matchedSlot.available) {
-          return res.status(409).json({
-            success: false,
-            error: 'The selected date/time slot is already booked. Please choose another available slot.'
-          });
-        }
+      const { docUser, merged: mergedDoc } = await resolveDoctorRecord(appointment.doctorId);
+      if (!docUser || !mergedDoc || !isDoctorApproved(mergedDoc)) {
+        return res.status(400).json({
+          success: false,
+          error: 'Selected doctor is not verified or unavailable for rescheduling'
+        });
       }
+
+      const slotInfo = await computeSlotsForDate(mergedDoc, nextDate);
+      if (!slotInfo.scheduleOpen) {
+        const reasonMsg = slotInfo.isBlockedDate
+          ? `Dr. ${docUser.name} is unavailable on ${nextDate}${slotInfo.blockedReason ? ` (${slotInfo.blockedReason})` : ''}`
+          : `Dr. ${docUser.name} does not accept appointments on ${slotInfo.dayName}`;
+        return res.status(400).json({
+          success: false,
+          error: reasonMsg
+        });
+      }
+      const matchedSlot = findMatchingSlot(slotInfo.slots, nextTime);
+      if (!matchedSlot) {
+        return res.status(400).json({
+          success: false,
+          error: 'Selected time slot is not in this doctor\'s schedule'
+        });
+      }
+      const isSameSlot = String(appointment.date) === String(nextDate) &&
+        String(appointment.time).trim().toLowerCase() === String(matchedSlot.time).trim().toLowerCase();
+      if (!isSameSlot && matchedSlot.isPast) {
+        return res.status(400).json({
+          success: false,
+          error: 'Selected time slot has already passed in Asia/Kolkata timezone. Please select a future slot.'
+        });
+      }
+      if (!isSameSlot && !matchedSlot.available) {
+        return res.status(409).json({
+          success: false,
+          error: 'The selected date/time slot is already booked. Please choose another available slot.'
+        });
+      }
+      nextTime = matchedSlot.time;
 
       updates.date = nextDate;
       updates.time = nextTime;
@@ -510,6 +536,10 @@ const updateAppointment = async (req, res) => {
     const auditAction = updates.status
       ? `APPOINTMENT_${updates.status.toUpperCase()}`
       : 'APPOINTMENT_UPDATED';
+    const slotReleased =
+      updates.status === 'Cancelled' || updates.status === 'Rejected'
+        ? isAppointmentSlotInFutureIst(finalAppt.date || appointment.date, finalAppt.time || appointment.time)
+        : undefined;
 
     await recordAuditLog({
       actorId: currentUserId,
@@ -517,13 +547,14 @@ const updateAppointment = async (req, res) => {
       action: auditAction,
       targetType: 'Appointment',
       targetId: String(id),
-      details: updates,
+      details: slotReleased !== undefined ? { ...updates, slotReleased } : updates,
       req
     });
 
     return res.status(200).json({
       success: true,
       message: 'Appointment updated successfully',
+      ...(slotReleased !== undefined ? { slotReleased } : {}),
       appointment: finalAppt
     });
   } catch (error) {
@@ -582,19 +613,24 @@ const deleteAppointment = async (req, res) => {
       }
     );
 
+    const slotReleased = isAppointmentSlotInFutureIst(appointment.date, appointment.time);
+
     await recordAuditLog({
       actorId: currentUserId,
       actorRole: userRole,
       action: 'APPOINTMENT_CANCELLED',
       targetType: 'Appointment',
       targetId: String(id),
-      details: { previousStatus: appointment.status },
+      details: { previousStatus: appointment.status, slotReleased },
       req
     });
 
     return res.status(200).json({
       success: true,
-      message: 'Appointment cancelled successfully',
+      message: slotReleased
+        ? 'Appointment cancelled and future slot released for booking'
+        : 'Appointment cancelled (past slot remains closed)',
+      slotReleased,
       appointment: updated ? (updated.toJSON ? updated.toJSON() : updated) : appointment
     });
   } catch (error) {
